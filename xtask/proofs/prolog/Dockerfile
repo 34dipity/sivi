@@ -1,1 +1,1 @@
-FROM docker.io/library/swipl:10.1.16@sha256:7c5f436905b725ced323818c96b07b1e971fe52dbcc25de91b9332cb20f98615
+FROM docker.io/library/swipl:11.1.2@sha256:ab8811ca691f769affadaa046d6fe256f9f77dc7823a9ae65999d899196e11ae
