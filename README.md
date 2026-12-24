@@ -5,7 +5,7 @@ A Markdown to PDF slide compiler that refuses any slide its master cannot hold.
 ## Installation
 
 ```sh
-git clone https://github.com/P4suta/sivi.git
+git clone https://github.com/34dipity/sivi.git
 cd sivi
 cargo install --locked --path crates/sivi
 ```
