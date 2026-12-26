@@ -368,7 +368,6 @@ impl Emitter<'_> {
             "#show raw: set text(font: {})\n",
             self.families(&theme.code.font)
         ));
-        self.push("#show raw.line: it => box(it)\n");
     }
 
     fn slide(&mut self, bound: &BoundSlide) {
@@ -759,7 +758,7 @@ impl Emitter<'_> {
         });
         // The raw element sets its own font, so only a show-set rule reaches it.
         let rules = format!(
-            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left);{scheme_rule}",
+            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw.line: it => box(it);{scheme_rule}",
             self.families(&theme.code.font),
             theme.code.size
         );
@@ -1597,6 +1596,24 @@ mod tests {
             crate::ir::plain_text(&[Inline::Mark(vec![Inline::Text(String::from("m"))])]).as_str(),
             "m"
         );
+    }
+
+    #[test]
+    fn an_inline_code_span_uses_the_paragraphs_line_breaks() {
+        let theme = theme();
+        let span = Inline::Code(String::from("one two"));
+        let body = block(BlockBody::Paragraph(Paragraph {
+            inlines: vec![span],
+        }));
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![body])],
+        };
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        assert!(source.contains("text(\"one two\")"));
+        assert!(!source.contains("show raw.line:"));
     }
 
     #[test]
