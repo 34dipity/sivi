@@ -1,53 +1,64 @@
-// The slot binding automaton of `crates/sivi-core/src/binder.rs`, over one master of five slots.
-// `crates/sivi/tests/binder_replay.rs` runs the traces of this model through `binder::step` and compares every state.
-// The master mirrors a figure master with a section: the title, the subtitle, a text flow slot holding two blocks,
-// an image slot that follows the text slot and holds one block, and a section slot holding two blocks.
 module binder_model {
   // Whether a slot's capacity refuses a block, which the probe switches off.
   const CAPACITY: bool
 
-  type Kind = Paragraph | ListBlock | Image | Code
+  type Kind = Paragraph | ListBlock | LongList | DeepList | Image | Code | Table | Quote
   type Binding = Title | Subtitle | Section(int) | Flow
   type Phase = Start | Titled | Flowing | InSection(int)
   type Input = TitleHeading | SectionHeading | Block(Kind)
 
-  pure val SLOTS = 0.to(4)
-  pure val KINDS = Set(Paragraph, ListBlock, Image, Code)
+  var master: str
+  var missing: int
+  var previous: int
+  pure def slotsOf(name: str): Set[int] = if (name == "synthetic") 0.to(4) else 0.to(2)
+  val SLOTS = slotsOf(master)
+  pure val OTHER_KINDS = Set(ListBlock, LongList, DeepList, Code, Table, Quote)
   pure val NONE = -1
   // Where a count stops growing, which keeps the state finite; no trace reaches it.
   pure val SATURATION = 16
 
-  pure def binds(s: int): Binding =
-    if (s == 0) Title else if (s == 1) Subtitle else if (s == 4) Section(1) else Flow
+  pure def firstMissing(name: str, counts: int -> int): int =
+    if (name == "synthetic") NONE
+    else if (counts.get(0) == 0) 0
+    else if (name == "figure" and counts.get(1) == 0) 1 else NONE
 
-  pure def accepts(s: int, k: Kind): bool =
+  def binds(s: int): Binding =
+    if (s == 0) Title
+    else if (master == "comparison") Section(s)
+    else if (master == "figure") Flow
+    else if (s == 1) Subtitle else if (s == 4) Section(1) else Flow
+
+  pure def listKind(k: Kind): bool = k == ListBlock or k == LongList or k == DeepList
+  def accepts(s: int, k: Kind): bool =
     if (s == 0) false
+    else if (master == "figure") (if (s == 1) k == Image else k == Paragraph)
+    else if (master == "comparison") k == Paragraph or listKind(k) or k == Table
     else if (s == 1) k == Paragraph
-    else if (s == 2) k == Paragraph or k == ListBlock
     else if (s == 3) k == Image
-    else k == Paragraph or k == ListBlock
+    else k == Paragraph or listKind(k)
 
   // The most blocks a slot holds, or NONE for no limit.
-  pure def capacity(s: int): int =
-    if (s == 2) 2 else if (s == 3) 1 else if (s == 4) 2 else NONE
+  def capacity(s: int): int =
+    if (master == "comparison" or s == 0) NONE
+    else if (master == "figure") 1
+    else if (s == 2) 2 else if (s == 3) 1 else if (s == 4) 2 else NONE
 
-  // The slot whose content this slot's content follows directly, or NONE.
-  pure def follows(s: int): int = if (s == 3) 2 else NONE
+  def follows(s: int): int =
+    if (master == "figure" and s == 2) 1 else if (s == 3) 2 else NONE
 
-  pure def sectionSlot(number: int): int =
+  def sectionSlot(number: int): int =
     SLOTS.fold(NONE, (acc, s) => if (acc == NONE and binds(s) == Section(number)) s else acc)
 
   pure def firstSlot(candidates: Set[int]): int =
     candidates.fold(NONE, (acc, s) => if (acc == NONE or s < acc) s else acc)
 
-  pure def hasRoom(s: int, count: int): bool =
+  def hasRoom(s: int, count: int): bool =
     not(CAPACITY) or capacity(s) == NONE or count < capacity(s)
 
-  pure def admits(s: int, count: int, k: Kind): bool = accepts(s, k) and hasRoom(s, count)
+  def admits(s: int, count: int, k: Kind): bool = accepts(s, k) and hasRoom(s, count)
+    and (master != "comparison" or (k != LongList and k != DeepList))
 
-  // `slot_rules::choose`: the follower of the last slot when it is a flow slot that admits the block,
-  // else the first flow slot in order that admits it; NONE when no flow slot accepts the kind or every one is full.
-  pure def choose(count: int -> int, lastSlot: int, k: Kind): int = {
+  def choose(count: int -> int, lastSlot: int, k: Kind): int = {
     val follower = firstSlot(SLOTS.filter(s => follows(s) == lastSlot))
     if (lastSlot != NONE and follower != NONE and binds(follower) == Flow and admits(follower, count.get(follower), k))
       follower
@@ -55,7 +66,7 @@ module binder_model {
       firstSlot(SLOTS.filter(s => binds(s) == Flow and admits(s, count.get(s), k)))
   }
 
-  pure def anyFlowAccepts(k: Kind): bool = SLOTS.exists(s => binds(s) == Flow and accepts(s, k))
+  def anyFlowAccepts(k: Kind): bool = SLOTS.exists(s => binds(s) == Flow and accepts(s, k))
 
   var phase: Phase
   var filled: int -> int
@@ -68,16 +79,27 @@ module binder_model {
   pure def grow(count: int -> int, s: int): int -> int =
     count.set(s, if (count.get(s) < SATURATION) count.get(s) + 1 else SATURATION)
 
-  action init = all {
+  action startWith(name: str): bool = all {
+    master' = name,
+    previous' = NONE,
+    missing' = firstMissing(name, slotsOf(name).mapBy(_ => 0)),
     phase' = Start,
-    filled' = SLOTS.mapBy(_ => 0),
+    filled' = slotsOf(name).mapBy(_ => 0),
     last' = NONE,
     input' = TitleHeading,
     bound' = NONE,
     refusal' = "",
   }
 
+  action init = {
+    nondet name = Set("synthetic", "figure", "comparison").oneOf()
+    startWith(name)
+  }
+
   action bind(read: Input, s: int, after: Phase, fills: bool): bool = all {
+    master' = master,
+    previous' = last,
+    missing' = firstMissing(master, if (fills) grow(filled, s) else filled),
     phase' = after,
     filled' = if (fills) grow(filled, s) else filled,
     last' = s,
@@ -87,6 +109,9 @@ module binder_model {
   }
 
   action refuse(read: Input, code: str): bool = all {
+    master' = master,
+    previous' = last,
+    missing' = missing,
     phase' = phase,
     filled' = filled,
     last' = last,
@@ -117,7 +142,7 @@ module binder_model {
 
   // A block of the flow: the subtitle right after the title, else the slot the slot rules choose.
   action readFlow(k: Kind): bool =
-    if (phase == Titled and k == Paragraph and filled.get(1) == 0)
+    if (phase == Titled and binds(1) == Subtitle and k == Paragraph and filled.get(1) == 0)
       bind(Block(k), 1, Flowing, true)
     else {
       val s = choose(filled, last, k)
@@ -132,7 +157,9 @@ module binder_model {
   action step = any {
     readTitle,
     readSection,
-    nondet k = KINDS.oneOf()
+    readBlock(Paragraph),
+    readBlock(Image),
+    nondet k = OTHER_KINDS.oneOf()
     readBlock(k),
   }
 
@@ -142,14 +169,14 @@ module binder_model {
   // The title and the subtitle bind at most once, and the title only as the first block.
   val headingsOnce = and {
     filled.get(0) <= 1,
-    filled.get(1) <= 1,
+    (binds(1) == Subtitle) implies (filled.get(1) <= 1),
     (bound == 0) implies (phase == Titled and SLOTS.forall(s => s == 0 or filled.get(s) == 0)),
   }
 
   // A bound block went to a slot that accepts its kind, except a section heading, which labels its slot.
   val boundAccepted = match input {
     | Block(k) => bound == NONE or accepts(bound, k)
-    | SectionHeading => bound == NONE or binds(bound) == Section(1)
+    | SectionHeading => bound == NONE or binds(bound) == Section(1) or binds(bound) == Section(2)
     | TitleHeading => bound == NONE or bound == 0
   }
 
@@ -163,10 +190,21 @@ module binder_model {
     | _ => true
   }
 
-  val safe = capacityKept and headingsOnce and boundAccepted and refusalNamed and sectionKept
+  val requiredKept = and {
+    missing == NONE or missing == 0 or missing == 1,
+    (missing == 0) == (master != "synthetic" and filled.get(0) == 0),
+    (missing == 1) == (master == "figure" and filled.get(0) == 1 and filled.get(1) == 0),
+  }
+
+  val safe = capacityKept and headingsOnce and boundAccepted and refusalNamed and sectionKept and requiredKept
 
   // The outcomes every simulation must reach.
-  val boundFollower = bound == 3 and last == 3 and input == Block(Image)
+  val boundFollower = previous != NONE and bound != NONE and follows(bound) == previous
+  val fallback = master == "synthetic" and previous == 2 and bound == 2
+  val imageMissing = master == "figure" and missing == 1
+  val subtitleBound = master == "synthetic" and bound == 1
+  val sectionRefused = refusal == "E0305"
+  val secondSection = master == "comparison" and phase == InSection(2) and bound == 2
   val refusedCapacity = refusal == "E0306"
   val refusedNoSlot = refusal == "E0303"
   val sectionBound = bound == 4
@@ -177,7 +215,27 @@ module binder_model {
 module binder {
   import binder_model(CAPACITY = true).*
 
-  run figureTest = init
+  run figureTest = startWith("figure")
+    .then(readTitle)
+    .then(all { assert(imageMissing), readBlock(Image) })
+    .then(readBlock(Paragraph))
+    .then(all { assert(boundFollower and missing == NONE), init })
+
+  run comparisonTest = startWith("comparison")
+    .then(readSection)
+    .then(readBlock(Table))
+    .then(readSection)
+    .then(all { assert(secondSection), readBlock(DeepList) })
+    .then(all { assert(refusedCapacity), readBlock(LongList) })
+    .then(all { assert(refusedCapacity), readBlock(ListBlock) })
+    .then(all { assert(filled.get(1) == 1 and filled.get(2) == 1), init })
+
+  run fallbackTest = startWith("synthetic")
+    .then(readBlock(ListBlock))
+    .then(readBlock(Paragraph))
+    .then(all { assert(fallback), init })
+
+  run subtitleTest = startWith("synthetic")
     .then(readTitle)
     .then(readBlock(Paragraph))
     .then(readBlock(Image))
@@ -190,7 +248,7 @@ module binder {
       init,
     })
 
-  run sectionTest = init
+  run sectionTest = startWith("synthetic")
     .then(readTitle)
     .then(readSection)
     .then(readBlock(ListBlock))
@@ -207,7 +265,7 @@ module binder_probe {
   import binder_model(CAPACITY = false).*
 
   // Without capacities a second image fills the image slot past its one block.
-  run overfillTest = init
+  run overfillTest = startWith("synthetic")
     .then(readTitle)
     .then(readBlock(Image))
     .then(readBlock(Image))

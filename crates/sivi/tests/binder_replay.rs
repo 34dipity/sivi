@@ -1,14 +1,16 @@
 //! Replays the traces of `specs/binder.qnt` through `binder::step` and compares the full state after every step.
 //!
-//! The model's master mirrors a figure master with a section, which this test builds slot for slot.
+//! The synthetic master exercises fallback, and the bundled masters supply their actual slot grammars.
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
-use sivi_core::binder::{BindState, Input, Phase, Step, step};
+use sivi_core::bind::grammar;
+use sivi_core::binder::{BindState, Input, Phase, Step, step, unfilled};
 use sivi_core::diagnostic::Code;
 use sivi_core::ir::{BlockKind, HeadingLevel};
 use sivi_core::slot_rules::{BlockFacts, MAX_SLOTS, SlotGrammar};
 use sivi_core::theme::{Binding, BlockKindSet, Capacity};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// The directory of the committed traces, which `cargo xtask gen --traces` writes and `cargo xtask proofs` compares.
@@ -16,6 +18,7 @@ const TRACES: &str = "../../specs/traces";
 
 /// How many traces of the model the manifest commits.
 const TRACE_COUNT: usize = 100;
+const TRACE_STEPS: usize = 12;
 
 /// The model's slots in order: the title, the subtitle, the text flow, the image that follows it, and the section.
 const MODEL_SLOTS: usize = 5;
@@ -42,8 +45,8 @@ const fn slot(
     }
 }
 
-/// The master of `specs/binder.qnt`, as `binds`, `accepts`, `capacity`, and `follows` spell it.
-const fn master() -> [SlotGrammar; MODEL_SLOTS] {
+/// The synthetic master of `specs/binder.qnt`.
+const fn synthetic() -> [SlotGrammar; MODEL_SLOTS] {
     let text = BlockKindSet::EMPTY
         .with(BlockKind::Paragraph)
         .with(BlockKind::List);
@@ -64,6 +67,23 @@ const fn master() -> [SlotGrammar; MODEL_SLOTS] {
         ),
         slot(Binding::Section(1), text, None, Some(2)),
     ]
+}
+
+fn master(name: &str) -> Result<Vec<SlotGrammar>> {
+    match name {
+        "synthetic" => Ok(synthetic().to_vec()),
+        "figure" | "comparison" => {
+            let theme = sivi_theme::parse(sivi_theme::PLAIN)
+                .map_err(|errors| anyhow::anyhow!("invalid plain theme: {errors:?}"))?;
+            theme
+                .masters
+                .iter()
+                .find(|item| item.name.as_str() == name)
+                .map(grammar)
+                .with_context(|| format!("missing master {name}"))
+        }
+        _ => bail!("unknown master {name}"),
+    }
 }
 
 /// The model's variables carry the module path as a prefix, which the replay drops.
@@ -88,7 +108,7 @@ fn integer(value: &Value) -> Result<i64> {
 /// A slot index, or `None` where the model writes minus one.
 fn slot_index(value: &Value) -> Result<Option<usize>> {
     let number = integer(value)?;
-    Ok(if number < 0 {
+    Ok(if number == -1 {
         None
     } else {
         Some(usize::try_from(number)?)
@@ -114,13 +134,28 @@ fn phase(value: &Value) -> Result<Phase> {
     })
 }
 
-fn kind(value: &Value) -> Result<BlockKind> {
-    Ok(match tag(value)? {
-        "Paragraph" => BlockKind::Paragraph,
-        "ListBlock" => BlockKind::List,
-        "Image" => BlockKind::Image,
-        "Code" => BlockKind::Code,
+/// Exercise the comparison master's list limits at the boundary and one step past it.
+fn block(name: &str) -> Result<BlockFacts> {
+    const ITEMS: u32 = 6;
+    const DEPTH: u32 = 2;
+    let (kind, items, depth) = match name {
+        "Paragraph" => (BlockKind::Paragraph, 0, 0),
+        "ListBlock" => (BlockKind::List, ITEMS, DEPTH),
+        "LongList" => (BlockKind::List, ITEMS + 1, DEPTH),
+        "DeepList" => (BlockKind::List, ITEMS, DEPTH + 1),
+        "Image" => (BlockKind::Image, 0, 0),
+        "Code" => (BlockKind::Code, 0, 0),
+        "Table" => (BlockKind::Table, 0, 0),
+        "Quote" => (BlockKind::Quote, 0, 0),
         other => bail!("unknown kind {other}"),
+    };
+    Ok(BlockFacts {
+        kind,
+        items,
+        depth,
+        rows: 0,
+        columns: 0,
+        lines: 0,
     })
 }
 
@@ -128,25 +163,21 @@ fn input(value: &Value) -> Result<Input> {
     Ok(match tag(value)? {
         "TitleHeading" => Input::Heading(HeadingLevel::Title),
         "SectionHeading" => Input::Heading(HeadingLevel::Section),
-        "Block" => Input::Block(BlockFacts {
-            kind: kind(value.get("value").context("a block kind")?)?,
-            items: 0,
-            depth: 0,
-            rows: 0,
-            columns: 0,
-            lines: 0,
-        }),
+        "Block" => Input::Block(block(tag(value.get("value").context("a block kind")?)?)?),
         other => bail!("unknown input {other}"),
     })
 }
 
 /// The fill counts of the model's map from slot to count, each slot once and in order.
-fn filled(value: &Value) -> Result<[u32; MAX_SLOTS]> {
+fn filled(value: &Value, size: usize) -> Result<[u32; MAX_SLOTS]> {
     let pairs = value
         .get("#map")
         .and_then(Value::as_array)
         .context("a map over the slots")?;
-    ensure!(pairs.len() == MODEL_SLOTS, "a map over every slot");
+    ensure!(
+        pairs.len() == size && size <= MAX_SLOTS,
+        "a map over every slot"
+    );
     let mut counts = [0; MAX_SLOTS];
     for (index, pair) in pairs.iter().enumerate() {
         let Some([key, count]) = pair.as_array().map(Vec::as_slice) else {
@@ -161,12 +192,18 @@ fn filled(value: &Value) -> Result<[u32; MAX_SLOTS]> {
 }
 
 /// The binder state one state of a trace records.
-fn decode(value: &Value) -> Result<BindState> {
-    Ok(BindState {
+fn decode(value: &Value, name: &str, slots: &[SlotGrammar]) -> Result<BindState> {
+    let state = BindState {
         phase: phase(variable(value, "phase")?)?,
-        filled: filled(variable(value, "filled")?)?,
+        filled: filled(variable(value, "filled")?, slots.len())?,
         last: slot_index(variable(value, "last")?)?,
-    })
+    };
+    ensure!(variable(value, "master")? == name, "the master changed");
+    ensure!(
+        slot_index(variable(value, "missing")?)? == unfilled(slots, state),
+        "the first empty required slot differs"
+    );
+    Ok(state)
 }
 
 fn code(name: &str) -> Result<Code> {
@@ -179,15 +216,85 @@ fn code(name: &str) -> Result<Code> {
     })
 }
 
-/// Replays one trace: every step of the model agrees with `binder::step` on the slot or the refusal and on the state.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Outcome {
+    Bound(usize),
+    Labelled(usize),
+    Refused(Code),
+    Missing(Option<usize>),
+    Followed,
+    Fallback,
+}
+
+type Coverage = HashMap<String, HashSet<Outcome>>;
+
+fn expected(name: &str) -> Result<HashSet<Outcome>> {
+    let mut outcomes = HashSet::from([
+        Outcome::Missing(None),
+        Outcome::Refused(Code::NoSlotForBlock),
+        Outcome::Refused(Code::SectionCount),
+        Outcome::Refused(Code::CapacityExceeded),
+        Outcome::Refused(Code::TitlePosition),
+    ]);
+    for (index, slot) in master(name)?.iter().enumerate() {
+        outcomes.insert(Outcome::Bound(index));
+        if matches!(slot.binds, Binding::Section(_)) {
+            outcomes.insert(Outcome::Labelled(index));
+        }
+        if slot.required {
+            outcomes.insert(Outcome::Missing(Some(index)));
+        }
+        if slot.follows.is_some() {
+            outcomes.insert(Outcome::Followed);
+        }
+    }
+    if name == "synthetic" {
+        outcomes.insert(Outcome::Fallback);
+    }
+    Ok(outcomes)
+}
+
+fn require_coverage(coverage: &Coverage) -> Result<()> {
+    for name in ["comparison", "figure", "synthetic"] {
+        let seen = coverage
+            .get(name)
+            .with_context(|| format!("no {name} traces"))?;
+        let required = expected(name)?;
+        ensure!(
+            seen == &required,
+            "{name}: missing outcomes {:?}",
+            required.difference(seen).collect::<Vec<_>>()
+        );
+    }
+    Ok(())
+}
+
 fn replay(text: &str) -> Result<usize> {
+    collect(text, &mut Coverage::new())
+}
+
+/// Count only outcomes that the model and the binder agree on.
+fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
     let document: Value = serde_json::from_str(text)?;
     let states = document
         .get("states")
         .and_then(Value::as_array)
         .context("a trace holds states")?;
-    let slots = master();
+    let initial = states.first().context("a trace needs an initial state")?;
+    let name = variable(initial, "master")?
+        .as_str()
+        .context("a master name")?;
+    let slots = master(name)?;
+    ensure!(
+        decode(initial, name, &slots)? == BindState::default()
+            && slot_index(variable(initial, "previous")?)?.is_none()
+            && slot_index(variable(initial, "bound")?)?.is_none()
+            && variable(initial, "refusal")? == "",
+        "the binder must start empty"
+    );
     let mut replayed: usize = 0;
+    let seen = coverage.entry(name.to_owned()).or_default();
+    seen.insert(Outcome::Missing(unfilled(&slots, BindState::default())));
     for (index, pair) in states.windows(2).enumerate() {
         let (Some(before), Some(after)) = (pair.first(), pair.get(1)) else {
             continue;
@@ -197,8 +304,14 @@ fn replay(text: &str) -> Result<usize> {
         let refusal = variable(after, "refusal")?
             .as_str()
             .context("a refusal is text")?;
-        let expected_state = decode(after)?;
-        match step(&slots, decode(before)?, read) {
+        let expected_state = decode(after, name, &slots)?;
+        seen.insert(Outcome::Missing(unfilled(&slots, expected_state)));
+        let prior = decode(before, name, &slots)?;
+        ensure!(
+            slot_index(variable(after, "previous")?)? == prior.last,
+            "step {index}: the previous slot differs"
+        );
+        match step(&slots, prior, read) {
             Step::Bound { slot, state } => {
                 ensure!(
                     expected_bound == Some(slot) && refusal.is_empty(),
@@ -208,6 +321,21 @@ fn replay(text: &str) -> Result<usize> {
                     state == expected_state,
                     "step {index}: the states differ after binding"
                 );
+                if read == Input::Heading(HeadingLevel::Section) {
+                    seen.insert(Outcome::Labelled(slot));
+                } else {
+                    seen.insert(Outcome::Bound(slot));
+                }
+                if matches!(read, Input::Block(_))
+                    && let Some(last) = prior.last
+                    && let Some(follower) = slots.iter().position(|item| item.follows == Some(last))
+                {
+                    seen.insert(if slot == follower {
+                        Outcome::Followed
+                    } else {
+                        Outcome::Fallback
+                    });
+                }
             }
             Step::Refused { code: found, state } => {
                 ensure!(
@@ -218,6 +346,7 @@ fn replay(text: &str) -> Result<usize> {
                     state == expected_state,
                     "step {index}: a refusal changed the state"
                 );
+                seen.insert(Outcome::Refused(found));
             }
         }
         replayed = replayed.saturating_add(1);
@@ -226,9 +355,99 @@ fn replay(text: &str) -> Result<usize> {
 }
 
 #[test]
+fn only_minus_one_can_stand_for_a_missing_slot() {
+    let slot = |value: &str| slot_index(&serde_json::json!({"#bigint": value}));
+    slot("-2").unwrap_err();
+    assert_eq!(slot("-1").unwrap(), None);
+    assert_eq!(slot("0").unwrap(), Some(0));
+}
+
+#[test]
+fn the_figure_master_requires_its_image_after_the_title() {
+    let number = |value: i32| serde_json::json!({"#bigint": value.to_string()});
+    let state = |title, last, phase, missing| {
+        serde_json::json!({
+            "master": "figure", "phase": {"tag": phase},
+            "previous": number(-1),
+            "filled": {"#map": [[number(0), number(title)], [number(1), number(0)], [number(2), number(0)]]},
+            "last": number(last), "missing": number(missing),
+            "input": {"tag": "TitleHeading"}, "bound": number(last), "refusal": "",
+        })
+    };
+    let mut trace = serde_json::json!({
+        "states": [state(0, -1, "Start", 0), state(1, 0, "Titled", 1)]
+    });
+    assert_eq!(replay(&trace.to_string()).unwrap(), 1);
+    trace["states"][1]["previous"] = number(1);
+    replay(&trace.to_string()).unwrap_err();
+    trace["states"][1]["previous"] = number(-1);
+    trace["states"][1]["missing"] = number(-1);
+    replay(&trace.to_string()).unwrap_err();
+    trace["states"][1]["missing"] = number(1);
+    trace["states"][1]["master"] = serde_json::json!("comparison");
+    replay(&trace.to_string()).unwrap_err();
+    trace["states"][1]["master"] = serde_json::json!("figure");
+    trace["states"][0].as_object_mut().unwrap().remove("master");
+    replay(&trace.to_string()).unwrap_err();
+}
+
+#[test]
+fn comparison_sections_enforce_both_list_limits() {
+    let slots = master("comparison").unwrap();
+    let mut state = BindState::default();
+    for section in 1..=2 {
+        let Step::Bound { state: next, .. } =
+            step(&slots, state, Input::Heading(HeadingLevel::Section))
+        else {
+            panic!("missing comparison section");
+        };
+        state = next;
+        assert_eq!(state.phase, Phase::Section(section));
+        let decide = |name| {
+            let block = serde_json::json!({"tag":"Block","value":{"tag":name}});
+            input(&block).map(|read| step(&slots, state, read))
+        };
+        assert!(matches!(decide("Table"), Ok(Step::Bound { .. })));
+        assert!(matches!(decide("ListBlock"), Ok(Step::Bound { .. })));
+        for name in ["LongList", "DeepList"] {
+            assert!(matches!(
+                decide(name),
+                Ok(Step::Refused {
+                    code: Code::CapacityExceeded,
+                    ..
+                })
+            ));
+        }
+        assert!(matches!(
+            decide("Quote"),
+            Ok(Step::Refused {
+                code: Code::NoSlotForBlock,
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn every_outcome_is_required_for_its_own_master() {
+    let complete = Coverage::from(
+        ["comparison", "figure", "synthetic"]
+            .map(|name| (name.to_owned(), expected(name).unwrap())),
+    );
+    require_coverage(&complete).unwrap();
+    for (name, outcomes) in &complete {
+        for outcome in outcomes {
+            let mut incomplete = complete.clone();
+            assert!(incomplete.get_mut(name).unwrap().remove(outcome));
+            require_coverage(&incomplete).unwrap_err();
+        }
+    }
+}
+
+#[test]
 fn every_committed_trace_replays_through_the_binder() -> Result<()> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join(TRACES);
-    let mut steps = 0;
+    let mut coverage = Coverage::new();
     for index in 0..TRACE_COUNT {
         let path = directory.join(format!("binder.{index}.itf.json"));
         let text = sivi::io::read_to_string(&path).with_context(|| {
@@ -237,10 +456,61 @@ fn every_committed_trace_replays_through_the_binder() -> Result<()> {
                 path.display()
             )
         })?;
-        steps += replay(&text).with_context(|| path.display().to_string())?;
+        let steps = collect(&text, &mut coverage).with_context(|| path.display().to_string())?;
+        ensure!(steps == TRACE_STEPS, "{} has {steps} steps", path.display());
     }
-    ensure!(steps > 0, "the traces hold steps");
+    require_coverage(&coverage)
+}
+
+fn check_probe(text: &str) -> Result<()> {
+    let mut document: Value = serde_json::from_str(text)?;
+    let states = document
+        .get_mut("states")
+        .and_then(Value::as_array_mut)
+        .context("the probe needs states")?;
+    let end = states.pop().context("the probe needs a violation")?;
+    let prior = states.last().context("missing predecessor")?;
+    let name = variable(prior, "master")?.as_str().context("master name")?;
+    let mut slots = master(name)?;
+    let before = decode(prior, name, &slots)?;
+    let after = decode(&end, name, &slots)?;
+    let read = input(variable(&end, "input")?)?;
+    let bound = slot_index(variable(&end, "bound")?)?.context("the probe must bind a block")?;
+    ensure!(
+        variable(&end, "refusal")? == "" && slot_index(variable(&end, "previous")?)? == before.last,
+        "the probe must continue from its predecessor"
+    );
+    replay(&document.to_string())?;
+    ensure!(
+        step(&slots, before, read)
+            == Step::Refused {
+                code: Code::CapacityExceeded,
+                state: before
+            },
+        "the real binder must refuse the final block at capacity"
+    );
+    for slot in &mut slots {
+        slot.capacity.blocks = None;
+    }
+    ensure!(
+        step(&slots, before, read)
+            == Step::Bound {
+                slot: bound,
+                state: after
+            },
+        "only removing block limits should reproduce the final step"
+    );
     Ok(())
+}
+
+#[test]
+fn an_invalid_trace_cannot_substitute_for_a_capacity_violation() {
+    check_probe(r#"{"states":[]}"#).unwrap_err();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(TRACES);
+    let text = sivi::io::read_to_string(&path.join("binder_probe.itf.json")).unwrap();
+    let mut trace: Value = serde_json::from_str(&text).unwrap();
+    trace["states"][0] = Value::Null;
+    check_probe(&trace.to_string()).unwrap_err();
 }
 
 #[test]
@@ -254,9 +524,5 @@ fn the_probe_trace_ends_in_a_state_the_binder_never_reaches() -> Result<()> {
             path.display()
         )
     })?;
-    ensure!(
-        replay(&text).is_err(),
-        "the probe's violation replays through the binder, so the binder keeps no capacity"
-    );
-    Ok(())
+    check_probe(&text)
 }
