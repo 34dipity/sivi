@@ -9,11 +9,11 @@ use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect};
-use crate::measure::{Expected, Held, Leaf, Measurement, PageNumber, RegionMeasure};
+use crate::measure::{Expected, ExpectedBox, Held, Leaf, Measurement, PageNumber, RegionMeasure};
 use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
-use crate::theme::{Binding, Master, Slot, Theme};
+use crate::theme::{Binding, Decor, Master, Slot, Theme};
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
@@ -523,6 +523,41 @@ impl<'a> Reporter<'a> {
         Some((self.slide_of(*index)?, self.reference(*index)?))
     }
 
+    /// The decor that `placed` holds.
+    fn decor_of(&self, placed: &ExpectedBox) -> Option<&'a Decor> {
+        let Held::Decor(order) = placed.holds else {
+            return None;
+        };
+        let mut bound = self.bound.slides.iter();
+        let master = bound.find(|bound| bound.index == placed.slide)?.master;
+        self.theme.masters.get(master)?.decor.get(order)
+    }
+
+    /// Reports each text of the decor that passes its box, once for the deck by its largest excess.
+    fn decor(&mut self) {
+        let mut largest: BTreeMap<_, (Length, SlideIndex)> = BTreeMap::new();
+        let boxes = self.measured.expected.boxes.iter();
+        for (expected, placed) in boxes.zip(&self.measured.measurement.boxes) {
+            if let Some(Decor::Field { field, .. }) = self.decor_of(expected) {
+                let by = overrun(placed.frame, expected.bounds).height;
+                let known = largest.entry(field.key()).or_default();
+                if by > known.0.max(EPSILON) {
+                    *known = (by, expected.slide);
+                }
+            }
+        }
+        for (key, (by, index)) in largest {
+            if let Some(slide) = self.slide_of(index).filter(|_| by > Length::ZERO) {
+                let message = format!("the {key} in the decor is {by} taller than its box");
+                let mut found = Diagnostic::new(Code::DecorOverflow, message)
+                    .at(slide.span, String::from("this slide shows it"))
+                    .help(format!("shorten or remove `{key}` in the front matter, or use a theme with more room for it"));
+                found.slide = self.reference(index);
+                self.diagnostics.push(found);
+            }
+        }
+    }
+
     /// Reports the first item that lies in no box, because the emitter labels each box it places.
     fn unowned(&mut self) {
         let Some(item) = self.items.get(&None).and_then(|items| items.first()) else {
@@ -657,6 +692,7 @@ pub fn diagnose(
     for measure in &measured.measurement.regions {
         reporter.region(measure);
     }
+    reporter.decor();
     reporter.unowned();
     reporter.missing_glyphs();
     reporter.diagnostics
@@ -679,9 +715,11 @@ mod tests {
     };
     use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
     use crate::span::Span;
-    use crate::text::Identifier;
+    use crate::text::{Identifier, ShortText};
     use crate::theme::fixture::{master, slot, tiny};
-    use crate::theme::{Binding, BlockKindSet, Capacity, Slot, Theme, VerticalAlign};
+    use crate::theme::{
+        Align, Binding, BlockKindSet, Capacity, Decor, Field, Slot, StyleName, Theme, VerticalAlign,
+    };
     use alloc::format;
     use alloc::string::String;
     use alloc::vec;
@@ -907,6 +945,25 @@ mod tests {
         report_on(&theme(), deck, measurement)
     }
 
+    /// The report on three titled slides that draw `decor`, whose frames are as tall as `heights` say.
+    fn report_on_decor(decor: &Decor, heights: [i64; 3], leaves: Vec<Leaf>) -> Vec<Diagnostic> {
+        let mut theme = theme();
+        for master in &mut theme.masters {
+            master.decor = vec![decor.clone()];
+        }
+        let slide = |number| slide_of(number, "page", vec![paragraph(1, "a")]);
+        let mut deck = deck_of((1..=3).map(slide).collect());
+        deck.head.title = ShortText::new("a").ok();
+        let mut measured = measurement(Vec::new(), leaves);
+        measured.pages = PageCount(3);
+        for height in heights.into_iter().flat_map(|tall| [tall, 40_000]) {
+            let (page, mut frame) = (PageNumber(1), decor.region());
+            frame.size.height = mp(height);
+            measured.boxes.push(PlacedBox { page, frame });
+        }
+        report_on(&theme, &deck, &measured)
+    }
+
     #[test]
     fn content_that_fits_earns_nothing_and_a_nearly_full_region_a_warning() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
@@ -1114,6 +1171,30 @@ mod tests {
                 Code::HorizontalOverflow,
                 Code::MarkerMissing,
             ]
+        );
+    }
+
+    #[test]
+    fn a_head_field_taller_than_its_decor_is_reported_once_by_its_largest_excess() {
+        let decor = Decor::Field {
+            region: leaf((500_000, 500_000), (100_000, 20_000)).bounds,
+            text: StyleName::new("body").unwrap(),
+            align: Align::Right,
+            field: Field::Title,
+        };
+        let report = |heights| report_on_decor(&decor, heights, Vec::new());
+        assert_eq!(report([20_000, 20_010, 19_000]), Vec::new());
+        let found = report([20_000, 44_000, 32_000]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code.as_str(), "E0404");
+        assert_eq!(
+            found[0].message,
+            "the title in the decor is 24.000pt taller than its box"
+        );
+        assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
+        assert_eq!(
+            found[0].helps,
+            ["shorten or remove `title` in the front matter, or use a theme with more room for it"]
         );
     }
 

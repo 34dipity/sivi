@@ -625,6 +625,18 @@ pub enum Field {
     Date,
 }
 
+impl Field {
+    /// The front matter key that sets the value.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Author => "author",
+            Self::Date => "date",
+        }
+    }
+}
+
 /// Something a master draws that binds no content.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum Decor {

@@ -103,8 +103,8 @@ pub enum Code {
     HorizontalOverflow,
     /// E0403: a slide that spilled onto a second page.
     MultiplePages,
-    /// E0404: an item laid out beyond the page.
-    OutsidePage,
+    /// E0404: a text of the decor that passes its box.
+    DecorOverflow,
     /// E0405: more lines than the slot allows.
     TooManyLines,
     /// E0501: a theme file that is not TOML.
@@ -235,7 +235,7 @@ impl Code {
         Self::VerticalOverflow,
         Self::HorizontalOverflow,
         Self::MultiplePages,
-        Self::OutsidePage,
+        Self::DecorOverflow,
         Self::TooManyLines,
         Self::ThemeToml,
         Self::ThemeSchema,
@@ -325,7 +325,7 @@ impl Code {
             Self::VerticalOverflow => "E0401",
             Self::HorizontalOverflow => "E0402",
             Self::MultiplePages => "E0403",
-            Self::OutsidePage => "E0404",
+            Self::DecorOverflow => "E0404",
             Self::TooManyLines => "E0405",
             Self::ThemeToml => "E0501",
             Self::ThemeSchema => "E0502",
