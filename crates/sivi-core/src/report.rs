@@ -236,7 +236,22 @@ impl<'a> Reporter<'a> {
         let expected = self.measured.expected;
         let measurement = self.measured.measurement;
         match pages(expected.slides, measurement.pages.0) {
-            PageVerdict::Matches => {}
+            PageVerdict::Matches => {
+                let markers: BTreeMap<_, _> = measurement.slide_pages.iter().copied().collect();
+                for (held, drawn) in expected.boxes.iter().zip(&measurement.boxes) {
+                    if let Some(page) = markers.get(&held.slide)
+                        && *page != drawn.page
+                    {
+                        let message = format!(
+                            "a box appears on page {} but its slide starts on page {}",
+                            drawn.page.0, page.0
+                        );
+                        let found = Diagnostic::new(Code::OracleDisagreement, message);
+                        self.show(Some(held.slide), found.help(String::from(DEFECT)));
+                        break;
+                    }
+                }
+            }
             PageVerdict::Extra(extra) => {
                 let spilled = measurement
                     .slide_pages
@@ -1040,10 +1055,15 @@ mod tests {
         deck.head.title = ShortText::new("a").ok();
         let mut measured = measurement(Vec::new(), leaves);
         measured.pages = PageCount(3);
-        for height in heights.into_iter().flat_map(|tall| [tall, 40_000, 40_000]) {
-            let (page, mut frame) = (PageNumber(1), decor.region());
-            frame.size.height = mp(height);
-            measured.boxes.push(PlacedBox { page, frame });
+        measured.slide_pages.clear();
+        for (index, tall) in (0_u32..).zip(heights) {
+            let page = PageNumber(index.saturating_add(1));
+            measured.slide_pages.push((SlideIndex(index), page));
+            for height in [tall, 40_000, 40_000] {
+                let mut frame = decor.region();
+                frame.size.height = mp(height);
+                measured.boxes.push(PlacedBox { page, frame });
+            }
         }
         report_on(&theme, &deck, &measured)
     }
@@ -1584,6 +1604,37 @@ mod tests {
             masters_suggested(&sectioned_found[0].helps),
             vec!["sectioned"]
         );
+    }
+
+    #[test]
+    fn each_labelled_box_must_be_on_the_page_of_its_slide() {
+        let deck = deck_of(vec![
+            slide_of(1, "page", vec![paragraph(1, "first")]),
+            slide_of(2, "page", vec![paragraph(3, "second")]),
+        ]);
+        let mut measured = measurement(Vec::new(), Vec::new());
+        measured.pages = PageCount(2);
+        measured.slide_pages.push((SlideIndex(1), PageNumber(2)));
+        let frame = leaf((0, 0), (REGION_WIDTH, 40_000)).bounds;
+        let boxes = [1, 1, 2, 2].map(|n| PlacedBox {
+            page: PageNumber(n),
+            frame,
+        });
+        measured.boxes = boxes.to_vec();
+        assert_eq!(report(&deck, &measured), Vec::new());
+        for index in [2, 3] {
+            measured.boxes = boxes.to_vec();
+            measured.boxes[index].page = PageNumber(1);
+            let result = report(&deck, &measured);
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].code, Code::OracleDisagreement);
+            assert_eq!(
+                result[0].message,
+                "a box appears on page 1 but its slide starts on page 2"
+            );
+            assert_eq!(result[0].helps, [super::DEFECT]);
+            assert_eq!(result[0].slide.as_ref().unwrap().number, 2);
+        }
     }
 
     #[test]
