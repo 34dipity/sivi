@@ -10,7 +10,7 @@ use crate::ir::{
     self, Alignment, AssetRef, Block, BlockBody, CodeBlock, Deck, Heading, HeadingLevel, Image,
     Inline, LinkDest, List, ListKind, Paragraph, Slide, Table,
 };
-use crate::length::{Length, Rect};
+use crate::length::{Length, Rect, Size};
 use crate::mark_rules;
 use crate::measure::{Expected, ExpectedBackdrop, ExpectedRegion};
 use crate::protocol::{
@@ -164,6 +164,16 @@ const fn align_name(align: Align) -> &'static str {
         Align::Center => "center",
         Align::Right => "right",
     }
+}
+
+/// The number of the page between the words of `pattern`.
+fn page_number(pattern: &str) -> String {
+    let counter = format!("(context counter(page).display({}))", lit(PAGE_NUMBERING));
+    pattern
+        .split(PAGE_NUMBER_PATTERN)
+        .map(|text| format!("text({})", lit(text)))
+        .collect::<Vec<_>>()
+        .join(&format!(" + {counter} + "))
 }
 
 const fn column_alignment(alignment: Alignment) -> &'static str {
@@ -386,21 +396,21 @@ impl Emitter<'_> {
         }
     }
 
-    fn page_number(&mut self, style: &StyleName, pattern: &str) -> String {
+    /// A line of the decor over the middle of its box, at the edge that `align` names whatever its text style says.
+    fn line(&mut self, size: Size, style: &StyleName, align: Align, content: &str) -> String {
         let Some(style) = self.theme.text_style(style) else {
             self.internal(format!(
-                "a page number names the style `{style}`, which the theme lacks"
+                "a decor names the style `{style}`, which the theme lacks"
             ));
             return String::new();
         };
-        let settings = self.settings(style, None);
-        let counter = format!("(context counter(page).display({}))", lit(PAGE_NUMBERING));
-        let content = pattern
-            .split(PAGE_NUMBER_PATTERN)
-            .map(|text| format!("text({})", lit(text)))
-            .collect::<Vec<_>>()
-            .join(&format!(" + {counter} + "));
-        format!("{{ {settings} par({content}) }}")
+        let settings = self.settings(style, Some(align));
+        format!(
+            "block(width: {}, height: {}, align({} + horizon, {{ {settings} par({content}) }}))",
+            size.width,
+            size.height,
+            align_name(align)
+        )
     }
 
     fn decor(&mut self, decor: &Decor) {
@@ -428,26 +438,14 @@ impl Emitter<'_> {
                 align,
                 format: pattern,
                 ..
-            } => {
-                let body = self.page_number(text, pattern);
-                format!(
-                    "block(width: {width}, height: {height}, align({} + horizon, {body}))",
-                    align_name(*align)
-                )
-            }
+            } => self.line(region.size, text, *align, &page_number(pattern)),
             Decor::Field {
                 text, align, field, ..
             } => {
-                let (Some(value), Some(style)) = (self.field(*field), self.theme.text_style(text))
-                else {
+                let Some(value) = self.field(*field) else {
                     return;
                 };
-                let settings = self.settings(style, Some(*align));
-                format!(
-                    "block(width: {width}, height: {height}, align({} + horizon, {{ {settings} par(text({})) }}))",
-                    align_name(*align),
-                    lit(&value)
-                )
+                self.line(region.size, text, *align, &format!("text({})", lit(&value)))
             }
         };
         self.push(&format!(
@@ -1402,6 +1400,15 @@ mod tests {
             source.contains("image(\"deck/pics/a.svg\", alt: \"\", width: 100%, fit: \"contain\")"),
             "{source}"
         );
+    }
+
+    #[test]
+    fn a_page_number_takes_the_alignment_of_its_decor_and_not_of_its_text_style() {
+        let (theme, deck) = (theme(), sample());
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let held = "set align(right); par(text(\"p. \") + (context counter(page)";
+        assert_eq!(emitted.source.as_str().matches(held).count(), 2);
     }
 
     #[test]
