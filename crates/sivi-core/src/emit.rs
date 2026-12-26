@@ -114,6 +114,7 @@ const TOP_SHIFT: &str = "0.0";
 const MIDDLE_SHIFT: &str = "0.5";
 const BOTTOM_SHIFT: &str = "1.0";
 const THOUSAND: i64 = 1000;
+const HALVES: i64 = 2;
 /// The heading levels of a slide title and of a section heading, which the PDF outline nests.
 const TITLE_LEVEL: u8 = 1;
 const SECTION_LEVEL: u8 = 2;
@@ -651,16 +652,19 @@ impl Emitter<'_> {
         format!("par({})", self.inlines(&paragraph.inlines))
     }
 
+    /// A quotation behind its bar, whose center the outset moves from the edge of the block to half the width of the bar inside.
     fn quote(&mut self, style: &TextStyle, align: Option<Align>, paragraph: &Paragraph) -> String {
-        let theme = self.theme;
-        let bar = self.rgb(&theme.quotes.bar);
+        let quotes = &self.theme.quotes;
+        let (indent, width) = (quotes.indent, quotes.bar_width);
+        let half = Length::from_millipoints(width.0.checked_div(HALVES).unwrap_or(0));
+        let outset = Length::ZERO.saturating_sub(half);
+        let bar = self.rgb(&quotes.bar);
         let inner = self.paragraph(paragraph);
         self.styled(
             style,
             align,
             &format!(
-                "block(width: 100%, inset: (left: {}), stroke: (left: {} + {bar}), {inner})",
-                theme.quotes.indent, theme.quotes.bar_width
+                "block(width: 100%, inset: (left: {indent}), outset: (left: {outset}), stroke: (left: {width} + {bar}), {inner})"
             ),
         )
     }
@@ -1142,6 +1146,8 @@ mod tests {
     fn theme() -> Theme {
         let mut theme = tiny();
         theme.typography.fallback = vec![family()];
+        theme.quotes.bar_width = Length::from_millipoints(3_000);
+        theme.quotes.indent = Length::from_millipoints(24_000);
         let mut page = crate::theme::fixture::master("page", &[]);
         page.slots = vec![
             Slot {
@@ -1552,6 +1558,15 @@ mod tests {
         let bound = bind(&deck, &theme)?;
         let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default())?;
         Ok(String::from(emitted.source.as_str()))
+    }
+
+    #[test]
+    fn the_bar_of_a_quotation_starts_where_its_region_starts() {
+        let source = source_of(BlockBody::Quote(Paragraph {
+            inlines: vec![Inline::Text(String::from("q"))],
+        }));
+        let wanted = "block(width: 100%, inset: (left: 24.000pt), outset: (left: -1.500pt), stroke: (left: 3.000pt + rgb(";
+        assert_eq!(source.unwrap().matches(wanted).count(), 1);
     }
 
     #[test]

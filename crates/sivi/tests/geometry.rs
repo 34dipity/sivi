@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, anyhow};
 use sivi::build::{Request, Sink, judge};
 use sivi_core::bind::{BoundSlide, bind};
-use sivi_core::length::{Length, Rect};
+use sivi_core::length::{Length, Point, Rect};
 use sivi_core::mark_rules::OPAQUE;
 use sivi_core::measure::{ItemKind, Leaf, Measurement, PageNumber, Paint, Tint};
 use sivi_core::syntax_theme::Scheme;
@@ -24,6 +24,9 @@ const FEWEST_LINES: usize = 5;
 
 /// How far the ink of a line may stop short of the edge that its advance reaches, as after the narrow `1` of a Japanese face.
 const SIDE_BEARING: RangeInclusive<Length> = Length(-10)..=Length(5_000);
+
+/// Half of the thickness of the rule under a table row, with the tolerance of a comparison.
+const HALF_RULE: Length = Length(260);
 
 /// The names of the fixtures that build, which start with `pass-`, in order.
 fn passing() -> Result<Vec<String>> {
@@ -189,6 +192,42 @@ fn every_line_and_every_area_takes_a_color_that_the_theme_names() {
             let known = colors(&leaf).iter().all(|color| named.contains(color));
             if leaf.kind == ItemKind::Shape && !known {
                 strays.push_str(&row(&leaf));
+            }
+        }
+    }
+    assert_eq!(strays, "");
+}
+
+/// Whether `region` holds `bounds`, apart from the half of a rule that the box of a line adds on every side.
+fn holds(region: Rect, bounds: Rect) -> Option<bool> {
+    let start = Point {
+        x: bounds.origin.x.checked_add(HALF_RULE)?,
+        y: bounds.origin.y.checked_add(HALF_RULE)?,
+    };
+    let end = Point {
+        x: bounds.right()?.checked_sub(HALF_RULE)?,
+        y: bounds.bottom()?.checked_sub(HALF_RULE)?,
+    };
+    Some(region.contains(start) && region.contains(end))
+}
+
+#[test]
+fn every_line_and_every_area_lies_in_one_region_of_its_master() {
+    let mut strays = String::new();
+    for builtin in sivi_theme::BUILTINS {
+        let theme = sivi_theme::parse(builtin.text).unwrap();
+        let mut shapes = measure(SHARED, Some(builtin.name)).unwrap().leaves;
+        shapes.retain(|leaf| leaf.kind == ItemKind::Shape);
+        for (page, master) in (1..).map(PageNumber).zip(masters(&theme).unwrap()) {
+            let slots = master.slots.iter().map(|slot| slot.region);
+            let regions: Vec<Rect> = slots
+                .chain(master.decor.iter().map(Decor::region))
+                .collect();
+            for shape in shapes.iter().filter(|shape| shape.page == page) {
+                let mut held = regions.iter().map(|region| holds(*region, shape.bounds));
+                if !held.any(|held| held.unwrap()) {
+                    strays.push_str(&row(shape));
+                }
             }
         }
     }
