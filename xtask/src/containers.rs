@@ -1318,6 +1318,32 @@ mod tests {
     }
 
     #[test]
+    fn the_worker_uses_its_own_debian_suite_for_package_updates() {
+        let recipe = include_str!("../proofs/rust/Dockerfile");
+        let policy = include_str!("../../.github/renovate.json5");
+        let rule = policy
+            .split("matchFileNames: ['xtask/proofs/rust/Dockerfile']")
+            .nth(1)
+            .and_then(|tail| tail.split_once('}'))
+            .map_or("", |(rule, _)| rule);
+        assert!(rule.contains("matchDatasources: ['deb']"));
+        let (_, arch) = super::PLATFORM.split_once('/').unwrap();
+        let images = recipe
+            .lines()
+            .filter_map(|line| line.strip_prefix("FROM docker.io/library/rust:"))
+            .collect::<Vec<_>>();
+        assert_ne!(images, Vec::<&str>::new());
+        for image in images {
+            let (tag, _) = image.split_once('@').unwrap();
+            let (_, suite) = tag.rsplit_once('-').unwrap();
+            let registry = format!(
+                "https://deb.debian.org/debian?suite={suite}&components=main&binaryArch={arch}"
+            );
+            assert!(rule.contains(&registry), "{registry}");
+        }
+    }
+
+    #[test]
     fn the_boundary_image_needs_no_verifier_installation() {
         let recipe = include_str!("../proofs/rust/Dockerfile");
         let (worker, _) = recipe.split_once("FROM worker AS boundary").unwrap();
