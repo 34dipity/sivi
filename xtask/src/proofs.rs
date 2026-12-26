@@ -375,6 +375,9 @@ pub fn declaration_findings(
     manifest: &Manifest,
 ) -> Vec<String> {
     let mut findings = Vec::new();
+    if discovered.is_empty() {
+        findings.push("Kani needs at least one rule module".to_owned());
+    }
     for (source, found) in discovered {
         if found.proofs.is_empty() {
             findings.push(format!(
@@ -538,38 +541,30 @@ fn verify_kani(root: &Path) -> Result<()> {
     );
     let scratch = root.join("target/proofs/kani");
     fs::create_dir_all(&scratch)?;
-    let has_kani = manifest
+    let qualified: Vec<Harness> = manifest
         .obligation
         .iter()
-        .any(|obligation| matches!(obligation, Obligation::Kani { .. }));
-    if has_kani {
-        let qualified: Vec<Harness> = manifest
-            .obligation
-            .iter()
-            .flat_map(|obligation| match obligation {
-                Obligation::Kani {
-                    source, harnesses, ..
-                } => harnesses
-                    .iter()
-                    .map(|harness| Harness {
-                        name: qualify(source, &harness.name),
-                        ..harness.clone()
-                    })
-                    .collect::<Vec<_>>(),
-                Obligation::Verus { .. } | Obligation::Quint(_) => Vec::new(),
-            })
-            .collect();
-        let harnesses: Vec<&Harness> = qualified.iter().collect();
-        let report = scratch.join("proofs.json");
-        let mut command = kani_command(root, None, &scratch.join("target"), &report);
-        for harness in &harnesses {
-            command.args(["--harness", &harness.name]);
-        }
-        tool::succeed(&mut command, "cargo kani")?;
-        check_positive(&read_report(&report)?, &harnesses)?;
-    } else {
-        eprintln!("kani: the core defines no rule module yet, so only the fixture runs");
+        .flat_map(|obligation| match obligation {
+            Obligation::Kani {
+                source, harnesses, ..
+            } => harnesses
+                .iter()
+                .map(|harness| Harness {
+                    name: qualify(source, &harness.name),
+                    ..harness.clone()
+                })
+                .collect::<Vec<_>>(),
+            Obligation::Verus { .. } | Obligation::Quint(_) => Vec::new(),
+        })
+        .collect();
+    let harnesses: Vec<&Harness> = qualified.iter().collect();
+    let report = scratch.join("proofs.json");
+    let mut command = kani_command(root, None, &scratch.join("target"), &report);
+    for harness in &harnesses {
+        command.args(["--harness", &harness.name]);
     }
+    tool::succeed(&mut command, "cargo kani")?;
+    check_positive(&read_report(&report)?, &harnesses)?;
     run_kani_fixture(root, &scratch).context("the Kani fixture must be refused")
 }
 
@@ -630,14 +625,59 @@ fn fuzz_run(root: &Path, directory: &str, target: &str, arguments: &[&str]) -> C
     command
 }
 
-fn fuzz_targets(root: &Path, directory: &str) -> Result<Vec<String>> {
+#[derive(Deserialize)]
+struct FuzzWorkspace {
+    #[serde(default)]
+    bin: Vec<FuzzBinary>,
+}
+
+#[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+struct FuzzBinary {
+    name: String,
+    path: String,
+}
+
+fn fuzz_target_names(root: &Path, directory: &str) -> Result<Vec<String>> {
+    let manifest = root.join(directory).join("Cargo.toml");
+    ensure!(
+        fs::is_file(&manifest)?,
+        "missing fuzz workspace manifest {}",
+        portable(&manifest)
+    );
+    let workspace = root.join(directory);
     let mut targets = Vec::new();
-    for path in fs::files_with_suffix(&root.join(directory).join("fuzz_targets"), ".rs")? {
+    for path in fs::files_with_suffix(&workspace.join("fuzz_targets"), ".rs")? {
         let stem = path
             .file_stem()
             .and_then(|stem| stem.to_str())
             .context("a fuzz target has a UTF-8 name")?;
-        targets.push(stem.to_owned());
+        targets.push(FuzzBinary {
+            name: stem.to_owned(),
+            path: portable(path.strip_prefix(&workspace)?),
+        });
+    }
+    ensure!(!targets.is_empty(), "the fuzz workspace defines no target");
+    let mut declared: FuzzWorkspace = toml::from_str(&fs::read_to_string(&manifest)?)
+        .with_context(|| format!("parse {}", portable(&manifest)))?;
+    targets.sort_unstable();
+    declared.bin.sort_unstable();
+    ensure!(
+        targets == declared.bin,
+        "{} must match the fuzz target sources by name and path",
+        portable(&manifest)
+    );
+    Ok(targets.into_iter().map(|target| target.name).collect())
+}
+
+fn fuzz_targets(root: &Path, directory: &str) -> Result<Vec<String>> {
+    let targets = fuzz_target_names(root, directory)?;
+    for target in &targets {
+        let corpus = root.join(directory).join("corpus").join(target);
+        ensure!(
+            !fs::files_with_suffix(&corpus, "")?.is_empty(),
+            "the fuzz target {target} has no corpus file under {}",
+            portable(&corpus)
+        );
     }
     Ok(targets)
 }
@@ -648,23 +688,11 @@ fn verify_fuzz(root: &Path) -> Result<()> {
         "cargo-fuzz",
         FUZZ_VERSION,
     )?;
-    if fs::is_file(&root.join(FUZZ).join("Cargo.toml"))? {
-        let targets = fuzz_targets(root, FUZZ)?;
-        ensure!(!targets.is_empty(), "the fuzz workspace defines no target");
-        for target in targets {
-            let corpus = root.join(FUZZ).join("corpus").join(&target);
-            ensure!(
-                !fs::entries(&corpus)?.is_empty(),
-                "the fuzz target {target} has no committed corpus under {}",
-                portable(&corpus)
-            );
-            tool::succeed(
-                &mut fuzz_run(root, FUZZ, &target, &["-runs=0"]),
-                "cargo fuzz run",
-            )?;
-        }
-    } else {
-        eprintln!("fuzz: the product defines no fuzz workspace yet, so only the fixture runs");
+    for target in fuzz_targets(root, FUZZ)? {
+        tool::succeed(
+            &mut fuzz_run(root, FUZZ, &target, &["-runs=0"]),
+            "cargo fuzz run",
+        )?;
     }
     let refused = tool::output(
         &mut fuzz_run(root, FUZZ_FIXTURE, FUZZ_FIXTURE_TARGET, &["-runs=0"]),
@@ -1050,7 +1078,7 @@ pub fn fuzz_worker(root: &Path, target: &str, runs: &str) -> Result<()> {
     containers::require_worker()?;
     let runs: u64 = runs.parse().context("the run count is a whole number")?;
     ensure!(
-        fuzz_targets(root, FUZZ)?
+        fuzz_target_names(root, FUZZ)?
             .iter()
             .any(|known| known == target),
         "{target} is not a target of the fuzz workspace"
@@ -1085,6 +1113,46 @@ mod tests {
             ]}"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn the_fuzz_check_requires_product_targets_and_corpus_files() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join(super::FUZZ);
+        let inputs = || super::fuzz_targets(root.path(), super::FUZZ);
+        assert!(matches!(inputs(), Err(error) if error.to_string().contains("Cargo.toml")));
+        let manifest = br#"[[bin]]
+name = "sample"
+path = "fuzz_targets/sample.rs"
+"#;
+        crate::fs::write(&directory.join("Cargo.toml"), manifest).unwrap();
+        assert!(matches!(inputs(), Err(error) if error.to_string().contains("no target")));
+        crate::fs::write(&directory.join("fuzz_targets/sample.rs"), b"").unwrap();
+        let corpus = directory.join("corpus/sample");
+        crate::fs::create_dir_all(&corpus.join("empty")).unwrap();
+        assert!(matches!(inputs(), Err(error) if error.to_string().contains("sample")));
+        crate::fs::write(&corpus.join("input"), b"example").unwrap();
+        assert_eq!(inputs().unwrap(), ["sample"]);
+        let actual = crate::root().unwrap();
+        super::fuzz_targets(&actual, super::FUZZ).unwrap();
+    }
+
+    #[test]
+    fn every_fuzz_binary_needs_its_source_and_name() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join(super::FUZZ);
+        crate::fs::write(&directory.join("fuzz_targets/sample.rs"), b"").unwrap();
+        let binary = "[[bin]]\nname = \"sample\"\npath = \"fuzz_targets/sample.rs\"\n";
+        for manifest in [
+            String::new(),
+            binary.replace("sample.rs", "missing.rs"),
+            binary.replacen("sample", "other", 1),
+            binary.repeat(2),
+        ] {
+            crate::fs::write(&directory.join("Cargo.toml"), manifest.as_bytes()).unwrap();
+            let names = super::fuzz_target_names(root.path(), super::FUZZ);
+            assert!(matches!(names, Err(error) if error.to_string().contains("target sources")));
+        }
     }
 
     #[test]
