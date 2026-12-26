@@ -33,13 +33,6 @@ pub enum Obligation {
     },
     /// The model must hold its invariant in every reachable state, witness every outcome, and reproduce its traces.
     Quint(QuintModel),
-    /// The reference must bind every fixture slide and every generated slide as the binder does.
-    Prolog {
-        spec: String,
-        /// How many slides the seeded generator adds to the fixtures.
-        generated: u32,
-        seed: u64,
-    },
 }
 
 /// A Quint model, its probe, and the runs that bind it to the implementation.
@@ -124,6 +117,38 @@ mod tests {
                 Obligation::Kani { source, harnesses, .. }
                     if source == "crates/sivi-core/src/theme_rules.rs"
                         && harnesses.iter().any(|harness| harness.name == name)
+            )));
+        }
+    }
+
+    #[test]
+    fn the_manifest_rejects_the_retired_binding_reference() {
+        let source = r#"
+[[obligation]]
+verifier = "prolog"
+spec = "specs/binding.pl"
+generated = 200
+seed = 42
+"#;
+        assert!(matches!(
+            toml::from_str::<Manifest>(source),
+            Err(error) if error.message().contains("unknown variant `prolog`")
+        ));
+    }
+
+    #[test]
+    fn both_replay_models_keep_their_required_outcomes() {
+        let manifest = super::load(&crate::root().unwrap()).unwrap();
+        for (name, outcomes) in [
+            ("binder", &["fallback", "imageMissing", "secondSection"][..]),
+            ("ui", &["pendingBuild", "quitWhileBuilding"][..]),
+        ] {
+            assert!(manifest.obligation.iter().any(|entry| matches!(
+                entry,
+                Obligation::Quint(model)
+                    if model.main == name
+                        && outcomes.iter().all(|outcome|
+                            model.witnesses.iter().any(|witness| witness == outcome))
             )));
         }
     }

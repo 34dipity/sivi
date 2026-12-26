@@ -472,9 +472,7 @@ fn verify_kani(root: &Path) -> Result<()> {
                         ..harness.clone()
                     })
                     .collect::<Vec<_>>(),
-                Obligation::Verus { .. } | Obligation::Quint(_) | Obligation::Prolog { .. } => {
-                    Vec::new()
-                }
+                Obligation::Verus { .. } | Obligation::Quint(_) => Vec::new(),
             })
             .collect();
         let harnesses: Vec<&Harness> = qualified.iter().collect();
@@ -797,7 +795,6 @@ fn receipt(root: &Path, step: Step, plan: &Plan, campaign: &Campaign<'_>) -> Res
         Step::Kani => KANI_VERSION,
         Step::Verus => verus::VERSION,
         Step::Quint => crate::quint::QUINT_VERSION,
-
         Step::Miri => tool::NIGHTLY,
         Step::Fuzz => FUZZ_VERSION,
         Step::Mutants => MUTANTS_VERSION,
@@ -808,7 +805,6 @@ fn receipt(root: &Path, step: Step, plan: &Plan, campaign: &Campaign<'_>) -> Res
         "inputs": containers::source_digest(root)?,
         "image": match step {
             Step::Quint => crate::quint::image(root)?,
-
             Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => containers::rust_image(root)?,
         },
         "target": "linux/amd64",
@@ -861,7 +857,6 @@ pub fn run(root: &Path, options: Options) -> Result<()> {
             eprintln!("proofs: {}", step.name());
             match step {
                 Step::Quint => crate::quint::verify(root, &campaign)?,
-
                 Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => {
                     containers::rust_worker(root, &campaign, &["proof-worker", step.name()])?;
                 }
