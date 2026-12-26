@@ -92,14 +92,9 @@ fn options(broken: Arc<BrokenLinks>) -> Options<'static> {
 fn kind_of(value: &NodeValue) -> NodeKind {
     match value {
         NodeValue::Document => NodeKind::Document,
-        NodeValue::FrontMatter(_) => NodeKind::FrontMatter,
         NodeValue::BlockQuote => NodeKind::BlockQuote,
         NodeValue::List(_) => NodeKind::List,
         NodeValue::Item(_) => NodeKind::Item,
-        NodeValue::DescriptionList => NodeKind::DescriptionList,
-        NodeValue::DescriptionItem(_) => NodeKind::DescriptionItem,
-        NodeValue::DescriptionTerm => NodeKind::DescriptionTerm,
-        NodeValue::DescriptionDetails => NodeKind::DescriptionDetails,
         NodeValue::CodeBlock(block) => NodeKind::CodeBlock {
             fenced: block.fenced,
         },
@@ -111,7 +106,7 @@ fn kind_of(value: &NodeValue) -> NodeKind {
             level: heading.level,
             setext: heading.setext,
         },
-        NodeValue::ThematicBreak => NodeKind::ThematicBreak,
+        NodeValue::ThematicBreak(_) => NodeKind::ThematicBreak,
         NodeValue::FootnoteDefinition(_) => NodeKind::FootnoteDefinition,
         NodeValue::Table(_) => NodeKind::Table,
         NodeValue::TableRow(_) => NodeKind::TableRow,
@@ -125,26 +120,39 @@ fn kind_of(value: &NodeValue) -> NodeKind {
             comment: html.starts_with(HTML_COMMENT_START),
         },
         NodeValue::Raw(_) => NodeKind::Raw,
-        NodeValue::Emph => NodeKind::Emph,
-        NodeValue::Strong => NodeKind::Strong,
-        NodeValue::Strikethrough => NodeKind::Strikethrough,
+        NodeValue::Emph(_) => NodeKind::Emph,
+        NodeValue::Strong(_) => NodeKind::Strong,
+        NodeValue::Strikethrough(_) => NodeKind::Strikethrough,
         NodeValue::Highlight => NodeKind::Highlight,
-        NodeValue::Insert => NodeKind::Insert,
-        NodeValue::Superscript => NodeKind::Superscript,
         NodeValue::Link(_) => NodeKind::Link,
         NodeValue::Image(_) => NodeKind::Image,
         NodeValue::FootnoteReference(_) => NodeKind::FootnoteReference,
         NodeValue::Math(_) => NodeKind::Math,
-        NodeValue::MultilineBlockQuote(_) => NodeKind::MultilineBlockQuote,
-        NodeValue::Escaped => NodeKind::Escaped,
-        NodeValue::WikiLink(_) => NodeKind::WikiLink,
-        NodeValue::Underline => NodeKind::Underline,
-        NodeValue::Subscript => NodeKind::Subscript,
-        NodeValue::SpoileredText => NodeKind::SpoileredText,
-        NodeValue::EscapedTag(_) => NodeKind::EscapedTag,
-        NodeValue::Alert(_) => NodeKind::Alert,
-        NodeValue::Subtext => NodeKind::Subtext,
-        NodeValue::BlockDirective(_) => NodeKind::BlockDirective,
+        NodeValue::FrontMatter(_)
+        | NodeValue::DescriptionList
+        | NodeValue::DescriptionItem(_)
+        | NodeValue::DescriptionTerm
+        | NodeValue::DescriptionDetails
+        | NodeValue::LinkReferenceDefinition(_)
+        | NodeValue::Insert
+        | NodeValue::Superscript
+        | NodeValue::MathBlock(_)
+        | NodeValue::MultilineBlockQuote(_)
+        | NodeValue::Escaped
+        | NodeValue::WikiLink(_)
+        | NodeValue::Underline
+        | NodeValue::Subscript
+        | NodeValue::SpoileredText
+        | NodeValue::EscapedTag(_)
+        | NodeValue::Alert(_)
+        | NodeValue::Callout(_)
+        | NodeValue::CalloutTitle
+        | NodeValue::Subtext
+        | NodeValue::BlockDirective(_)
+        | NodeValue::BlockId(_)
+        | NodeValue::CommentInline(_)
+        | NodeValue::MultilineComment(_)
+        | _ => NodeKind::DisabledExtension,
     }
 }
 
@@ -543,7 +551,7 @@ impl<'a> Converter<'a> {
             return None;
         }
         let data = row.data.borrow();
-        let NodeValue::TableRow(is_header) = data.value else {
+        let NodeValue::TableRow(kind) = &data.value else {
             return None;
         };
         let span = self.span(data.sourcepos);
@@ -562,7 +570,7 @@ impl<'a> Converter<'a> {
             );
         }
         let cells = row.children().map(|cell| self.inlines(cell)).collect();
-        Some((is_header, TableRow { span, cells }))
+        Some((kind.header, TableRow { span, cells }))
     }
 
     fn table(&mut self, node: &'a AstNode<'a>, table: &NodeTable, span: Span) {
@@ -665,11 +673,11 @@ impl<'a> Converter<'a> {
 
 /// The inline a mark node wraps its children in, for the marks the subset admits, or `None` for every other node.
 fn wrapper(value: &NodeValue) -> Option<fn(Vec<Inline>) -> Inline> {
-    if matches!(value, NodeValue::Emph) {
+    if matches!(value, NodeValue::Emph(_)) {
         Some(Inline::Emph)
-    } else if matches!(value, NodeValue::Strong) {
+    } else if matches!(value, NodeValue::Strong(_)) {
         Some(Inline::Strong)
-    } else if matches!(value, NodeValue::Strikethrough) {
+    } else if matches!(value, NodeValue::Strikethrough(_)) {
         Some(Inline::Strike)
     } else if matches!(value, NodeValue::Highlight) {
         Some(Inline::Mark)
@@ -730,12 +738,26 @@ pub fn convert(raw: &RawSlide, number: usize, meta: SlideMeta) -> Converted {
 
 #[cfg(test)]
 mod tests {
-    use super::{Converted, convert};
+    use super::{Converted, convert, kind_of};
     use crate::scanner::RawSlide;
+    use comrak::nodes::NodeValue;
     use sivi_core::diagnostic::Code;
     use sivi_core::front_matter::SlideMeta;
     use sivi_core::ir::{BlockBody, BlockKind, HeadingLevel, Inline, LinkDest, ListKind};
     use sivi_core::span::{LineColumn, Span};
+    use sivi_core::subset_rules::NodeKind;
+
+    #[test]
+    fn every_kind_of_a_disabled_extension_reads_as_the_one_the_core_refuses() {
+        for value in [
+            NodeValue::DescriptionList,
+            NodeValue::Insert,
+            NodeValue::Subtext,
+            NodeValue::Underline,
+        ] {
+            assert_eq!(kind_of(&value), NodeKind::DisabledExtension);
+        }
+    }
 
     fn slide(text: &str) -> Converted {
         let raw = RawSlide {
@@ -848,6 +870,22 @@ mod tests {
                     Inline::Text(String::from("marked ")),
                     Inline::Emph(vec![Inline::Text(String::from("deep"))]),
                 ]),
+            ]
+        );
+    }
+
+    #[test]
+    fn tildes_of_unequal_length_leave_the_emphasis_after_them() {
+        let converted = slide("~~a~ *b*\n");
+        assert_eq!(codes(&converted), Vec::<Code>::new());
+        let BlockBody::Paragraph(paragraph) = &converted.slide.blocks[0].body else {
+            panic!("a paragraph");
+        };
+        assert_eq!(
+            paragraph.inlines,
+            vec![
+                Inline::Text(String::from("~~a~ ")),
+                Inline::Emph(vec![Inline::Text(String::from("b"))]),
             ]
         );
     }
