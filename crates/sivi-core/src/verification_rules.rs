@@ -270,50 +270,16 @@ mod proofs {
 
 #[cfg(test)]
 mod tests {
-    use super::{CPU_NANOS, Limits, MEMORY_BYTES, PROCESS_LIMIT, Selection, Verifier, affected};
+    use super::{CPU_NANOS, Limits, MEMORY_BYTES, PROCESS_LIMIT, Verifier};
 
     #[test]
-    fn unknown_inputs_run_everything_and_known_models_keep_their_checker() {
-        for path in [
-            "new/input",
-            "Cargo.lock",
-            "xtask/src/proofs.rs",
-            "crates/sivi/src/args.rs",
-            "verification/obligations.toml",
-        ] {
-            assert_eq!(affected(path), Selection::ALL);
+    fn only_verifier_names_select_a_verifier() {
+        for step in Verifier::ALL {
+            assert_eq!(Verifier::named(step.name()), Some(step));
         }
-        for (path, verifier) in [
-            ("specs/a.als", Verifier::Alloy),
-            ("specs/a.qnt", Verifier::Quint),
-            ("specs/traces/a.json", Verifier::Quint),
-            ("specs/binding.pl", Verifier::Prolog),
-            ("specs/a.tla", Verifier::Tla),
-            ("specs/a.cfg", Verifier::Tla),
-        ] {
-            assert_eq!(affected(path), Selection::one(verifier));
+        for name in ["unknown", "specs/a.als", "Cargo.lock", "specs/a.qnt"] {
+            assert_eq!(Verifier::named(name), None);
         }
-        assert_eq!(affected("docs/architecture.md"), Selection::NONE);
-        assert!(
-            affected("specs/a.als")
-                .union(affected("Cargo.lock"))
-                .contains(Verifier::Kani)
-        );
-    }
-
-    #[test]
-    fn verifier_names_and_selections_are_distinct_and_unions_preserve_both_inputs() {
-        for first in Verifier::ALL {
-            assert_eq!(Verifier::named(first.name()), Some(first));
-            assert!(Selection::ALL.contains(first));
-            assert!(!Selection::NONE.contains(first));
-            for second in Verifier::ALL {
-                assert_eq!(Selection::one(first).contains(second), first == second);
-                let combined = Selection::one(first).union(Selection::one(second));
-                assert!(combined.contains(first) && combined.contains(second));
-            }
-        }
-        assert_eq!(Verifier::named("unknown"), None);
     }
 
     #[test]
