@@ -103,6 +103,22 @@ fn clippy(root: &Path) -> Result<()> {
     )
 }
 
+fn doc(root: &Path) -> Result<()> {
+    succeed(
+        Tool::Cargo
+            .command(root)
+            .env("RUSTDOCFLAGS", "-D warnings")
+            .args([
+                "doc",
+                "--locked",
+                "--workspace",
+                "--no-deps",
+                "--document-private-items",
+            ]),
+        "cargo doc",
+    )
+}
+
 fn tests(root: &Path) -> Result<()> {
     succeed(
         Tool::Cargo.command(root).args([
@@ -211,7 +227,7 @@ static GENERATED: [Step; 4] = [
     ("repository", |root| repository(root, "check")),
 ];
 
-static SOURCES: [Step; 12] = [
+static SOURCES: [Step; 13] = [
     ("rustfmt", |root| rustfmt(root, None)),
     ("taplo", |root| taplo(root, None)),
     ("typos", |root| typos(root, None)),
@@ -221,6 +237,7 @@ static SOURCES: [Step; 12] = [
     ("adr", adr::check),
     ("workflows", workflows),
     ("clippy", clippy),
+    ("doc", doc),
     ("tests", tests),
     ("deny", deny),
     ("audit", audit),
@@ -337,6 +354,32 @@ mod tests {
             let refusal = check(copy.path()).unwrap_err().to_string();
             assert!(refusal.contains(path), "{refusal}");
         }
+    }
+
+    #[test]
+    fn the_fast_gate_refuses_a_broken_documentation_link() {
+        let steps: Vec<_> = fast_gate().filter(|(step, _)| *step == "doc").collect();
+        assert_eq!(steps.len(), 1, "the fast gate runs doc once");
+        let (_, doc) = steps[0];
+        let fixture = tempfile::tempdir().unwrap();
+        let package = "name = \"fixture\"\nversion = \"0.0.0\"\n";
+        for (path, text) in [
+            (
+                "Cargo.toml",
+                format!("[package]\n{package}edition = \"2024\"\n"),
+            ),
+            (
+                "Cargo.lock",
+                format!("version = 4\n\n[[package]]\n{package}"),
+            ),
+        ] {
+            fs::write(&fixture.path().join(path), text.as_bytes()).unwrap();
+        }
+        let source = fixture.path().join("src/lib.rs");
+        fs::write(&source, b"//! Holds [`Present`].\npub struct Present;\n").unwrap();
+        doc(fixture.path()).unwrap();
+        fs::write(&source, b"//! Holds [`Absent`].\n").unwrap();
+        doc(fixture.path()).unwrap_err();
     }
 
     #[test]
