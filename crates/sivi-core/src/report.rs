@@ -8,7 +8,7 @@ use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect, Size};
-use crate::measure::{Expected, ExpectedBox, Held, Leaf, Measurement, PageNumber, RegionMeasure};
+use crate::measure::{Expected, Held, Leaf, Measurement, PageNumber, RegionMeasure};
 use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
@@ -524,13 +524,10 @@ impl<'a> Reporter<'a> {
         self.diagnostics.push(found);
     }
 
-    /// The decor that `placed` holds.
-    fn decor_of(&self, placed: &ExpectedBox) -> Option<&'a Decor> {
-        let Held::Decor(order) = placed.holds else {
-            return None;
-        };
+    /// The decor at `order` of the master that `slide` takes.
+    fn decor_of(&self, slide: SlideIndex, order: usize) -> Option<&'a Decor> {
         let mut bound = self.bound.slides.iter();
-        let master = bound.find(|bound| bound.index == placed.slide)?.master;
+        let master = bound.find(|bound| bound.index == slide)?.master;
         self.theme.masters.get(master)?.decor.get(order)
     }
 
@@ -554,13 +551,18 @@ impl<'a> Reporter<'a> {
         let expected = self.measured.expected.boxes.iter();
         let boxes = expected.zip(&self.measured.measurement.boxes).enumerate();
         for (index, (held, placed)) in boxes {
+            let decor = match held.holds {
+                Held::Region(_) | Held::Block(..) => continue,
+                Held::Backdrop(_) => None,
+                Held::Decor(order) => self.decor_of(held.slide, order),
+            };
             let past = self.excess(index, placed.frame, held.bounds);
-            let key = match self.decor_of(held) {
+            let key = match decor {
                 Some(Decor::Field { field, .. }) => Some(field.key()),
                 Some(Decor::PageNumber { .. }) => None,
                 Some(Decor::Rect { .. } | Decor::Image { .. }) | None => {
                     let by = past.width.max(past.height);
-                    if by > EPSILON && !matches!(held.holds, Held::Region(_) | Held::Block(..)) {
+                    if by > EPSILON {
                         displaced.get_or_insert((held, by));
                     }
                     continue;
@@ -592,13 +594,21 @@ impl<'a> Reporter<'a> {
         }
     }
 
-    /// Reports the first item that lies in no box, because the emitter labels each box it places.
+    /// Reports the first item that belongs to no block and to no decor, because the emitter labels each of them.
     fn unowned(&mut self) {
-        let Some(item) = self.items.get(&None).and_then(|items| items.first()) else {
+        let Measured {
+            expected,
+            measurement,
+        } = self.measured;
+        let stray = measurement.leaves.iter().find(|item| {
+            let held = item.owner.and_then(|index| expected.boxes.get(index.0));
+            held.is_none_or(|held| matches!(held.holds, Held::Region(_)))
+        });
+        let Some(item) = stray else {
             return;
         };
         let Point { x, y } = item.bounds.origin;
-        let message = format!("an item at ({x}, {y}) lies in no box that sivi placed");
+        let message = format!("an item at ({x}, {y}) belongs to no block and to no decor");
         let found = Diagnostic::new(Code::MarkerMissing, message).help(String::from(DEFECT));
         self.show(self.landed_on(item.page), found);
     }
@@ -1162,21 +1172,35 @@ mod tests {
     }
 
     #[test]
-    fn an_item_outside_every_box_is_a_defect_wherever_it_lies() {
-        let deck = deck(vec![paragraph(1, "a")]);
-        let content = region(40_000, &[40_000], &[]);
-        for (x, y) in [(0, 30_000), (500_000, 300_000), (-20_000, 0), (0, 600_000)] {
+    fn an_item_that_belongs_to_no_block_is_a_defect_wherever_it_lies() {
+        let shown = [1, 2].map(|number| slide_of(number, "page", vec![paragraph(number, "a")]));
+        let deck = deck_of(shown.to_vec());
+        let contents = [0, 1].map(|index| RegionMeasure {
+            slide: SlideIndex(index),
+            ..region(40_000, &[40_000], &[])
+        });
+        let (whole_region, unknown) = (Some(BoxIndex(3)), Some(BoxIndex(4)));
+        for (owner, x, y) in [
+            (None, 0, 30_000),
+            (None, 500_000, 300_000),
+            (whole_region, -20_000, 0),
+            (unknown, 0, 600_000),
+        ] {
             let stray = Leaf {
-                owner: None,
+                page: PageNumber(2),
+                owner,
                 ..leaf((x, y), (10_000, 10_000))
             };
-            let measured = measurement(vec![content.clone()], vec![stray.clone(), stray]);
+            let mut measured = measurement(contents.to_vec(), vec![stray.clone(), stray]);
+            measured.pages = PageCount(2);
+            measured.slide_pages.push((SlideIndex(1), PageNumber(2)));
             let found = report(&deck, &measured);
-            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found.len(), 1, "{owner:?}: {found:?}");
             assert_eq!(found[0].code, Code::MarkerMissing);
-            let place = format!("an item at ({}, {}) lies in no box", mp(x), mp(y));
-            assert!(found[0].message.starts_with(&place), "{found:?}");
-            assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(1));
+            let (x, y) = (mp(x), mp(y));
+            let message = format!("an item at ({x}, {y}) belongs to no block and to no decor");
+            assert_eq!(found[0].message, message);
+            assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
         }
     }
 
