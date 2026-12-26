@@ -812,24 +812,30 @@ impl Outcomes {
     }
 }
 
-fn campaign(
-    root: &Path,
-    manifest: Option<&Path>,
-    package: Option<&str>,
-    output: &Path,
-) -> Result<Outcomes> {
+fn select(command: &mut Command, root: &Path, package: Option<(&str, bool)>) {
+    if let Some((name, changed)) = package {
+        command.args(["--package", name, "--test-package", name]);
+        if changed {
+            command.arg("--in-diff").arg(format!(
+                "{}/{}",
+                crate::quint::OUTPUT,
+                crate::mutation::PATCH
+            ));
+        }
+    } else {
+        command
+            .arg("--manifest-path")
+            .arg(root.join(MUTANTS_FIXTURE).join("Cargo.toml"));
+    }
+}
+
+fn campaign(root: &Path, package: Option<(&str, bool)>, output: &Path) -> Result<Outcomes> {
     fs::remove_dir_all(output)?;
     fs::create_dir_all(output)?;
     let mut command = Tool::Cargo.command(root);
     command.env("RUST_TEST_THREADS", MUTANT_TEST_THREADS);
     command.args(["mutants", "--no-shuffle", "--jobs", MUTANT_JOBS]);
-    if let Some(manifest) = manifest {
-        command.arg("--manifest-path").arg(manifest);
-    }
-    if let Some(package) = package {
-        // The crate's own tests decide every outcome, so a mutant survives whatever another crate happens to exercise.
-        command.args(["--package", package, "--test-package", package]);
-    }
+    select(&mut command, root, package);
     command.arg("--output").arg(output);
     let exit = tool::exit_code(&mut command, "cargo mutants")?;
     let reports = output.join("mutants.out");
@@ -895,7 +901,7 @@ fn package_findings(package: &str, outcomes: &Outcomes) -> Vec<String> {
     findings
 }
 
-fn verify_mutants(root: &Path, packages: &[&str]) -> Result<()> {
+fn verify_mutants(root: &Path, packages: &[&str], changed: bool) -> Result<()> {
     tool::require_version(
         Tool::Cargo.command(root).arg("mutants"),
         "cargo-mutants",
@@ -905,8 +911,7 @@ fn verify_mutants(root: &Path, packages: &[&str]) -> Result<()> {
     for &package in packages {
         let outcomes = campaign(
             root,
-            None,
-            Some(package),
+            Some((package, changed)),
             &root.join(MUTANTS_OUTPUT).join(package),
         )?;
         let package_results = package_findings(package, &outcomes);
@@ -915,12 +920,7 @@ fn verify_mutants(root: &Path, packages: &[&str]) -> Result<()> {
         }
         findings.extend(package_results);
     }
-    let fixture = campaign(
-        root,
-        Some(&root.join(MUTANTS_FIXTURE).join("Cargo.toml")),
-        None,
-        &root.join(FIXTURE_OUTPUT).join("mutants"),
-    )?;
+    let fixture = campaign(root, None, &root.join(FIXTURE_OUTPUT).join("mutants"))?;
     ensure!(
         fixture.missed >= 1,
         crate::worker::refusal("the negative fixture left no missed mutant".into())
@@ -935,7 +935,7 @@ fn verify_mutants(root: &Path, packages: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn verify_native(root: &Path, step: Step, packages: &[&str]) -> Result<()> {
+fn verify_native(root: &Path, step: Step, packages: &[&str], changed: bool) -> Result<()> {
     containers::require_worker()?;
     match step {
         Step::Kani => verify_kani(root)?,
@@ -943,7 +943,7 @@ fn verify_native(root: &Path, step: Step, packages: &[&str]) -> Result<()> {
         Step::Quint => bail!("Quint runs through the campaign controller"),
         Step::Miri => verify_miri(root)?,
         Step::Fuzz => verify_fuzz(root)?,
-        Step::Mutants => verify_mutants(root, packages)?,
+        Step::Mutants => verify_mutants(root, packages, changed)?,
     }
     Ok(())
 }
@@ -1003,6 +1003,12 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
 /// Reports a refused proof or an unbounded execution environment.
 pub fn worker(root: &Path, step: &str, packages: &[&str]) -> Result<()> {
     let step = Step::named(step).context("unknown proof worker")?;
+    let (packages, changed) = if let ["--in-diff", rest @ ..] = packages {
+        ensure!(step == Step::Mutants, "only mutation checks accept a patch");
+        (rest, true)
+    } else {
+        (packages, false)
+    };
     ensure!(
         packages.is_empty() == (step != Step::Mutants),
         "only the mutation worker requires packages"
@@ -1014,7 +1020,7 @@ pub fn worker(root: &Path, step: &str, packages: &[&str]) -> Result<()> {
             "unknown or repeated mutation package: {package}"
         );
     }
-    verify_native(root, step, packages)
+    verify_native(root, step, packages, changed)
 }
 
 /// Fuzzes one product target beyond its corpus for `runs` runs with a fixed seed.
@@ -1340,6 +1346,37 @@ mod tests {
         assert_eq!(focused["verifier_seconds"].as_object().unwrap().len(), 1);
         assert_eq!(focused["verifier_seconds"]["mutants"], limits["mutants"]);
         assert!(limits["mutants"].as_u64().unwrap() > OBSERVED_MUTATION_SECONDS);
+    }
+
+    #[test]
+    fn the_mutation_fixture_always_runs_without_filters() {
+        let root = crate::root().unwrap();
+        let args = |selection| {
+            let mut command = crate::tool::Tool::Cargo.command(&root);
+            super::select(&mut command, &root, selection);
+            command
+                .get_args()
+                .map(|word| word.to_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let name = "sivi-theme";
+        assert_eq!(
+            args(Some((name, true))),
+            [
+                "--package",
+                name,
+                "--test-package",
+                name,
+                "--in-diff",
+                "/out/mutation.diff"
+            ]
+        );
+        assert_eq!(
+            args(Some((name, false))),
+            ["--package", name, "--test-package", name]
+        );
+        let fixture = root.join("xtask/proofs/mutants-fixture/Cargo.toml");
+        assert_eq!(args(None), ["--manifest-path", fixture.to_str().unwrap()]);
     }
 
     #[test]
