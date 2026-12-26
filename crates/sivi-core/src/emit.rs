@@ -857,7 +857,7 @@ impl Emitter<'_> {
             }
         }
         format!(
-            "table(columns: {columns}, align: ({},), inset: {}, stroke: (bottom: {TABLE_RULE} + {rule}), table.header({},), {})",
+            "table(columns: {columns}, align: ({},), inset: {}, stroke: (rest: none, bottom: {TABLE_RULE} + {rule}), table.header({},), {})",
             alignments.join(", "),
             theme.tables.padding,
             header.join(", "),
@@ -1103,9 +1103,10 @@ pub fn typst_source(
 mod tests {
     use super::{AssetOrigin, DECK_ASSET_PREFIX, LineBoxes, typst_source};
     use crate::bind::bind;
+    use crate::diagnostic::Diagnostic;
     use crate::ir::{
-        AssetRef, Block, BlockBody, CodeBlock, Deck, Head, Heading, HeadingLevel, Image, Inline,
-        LinkDest, List, ListItem, ListKind, Paragraph, PlainText, Slide,
+        Alignment, AssetRef, Block, BlockBody, CodeBlock, Deck, Head, Heading, HeadingLevel, Image,
+        Inline, LinkDest, List, ListItem, ListKind, Paragraph, PlainText, Slide, Table, TableRow,
     };
     use crate::length::{Length, Point, Rect, Size};
     use crate::protocol::{RegionIndex, SlideIndex};
@@ -1536,6 +1537,36 @@ mod tests {
                 .unwrap()
                 .contains("<key>name</key><string>Dracula</string>")
         );
+    }
+
+    /// The Typst source of one slide of the master `page` that holds `body` alone.
+    fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
+        let mut theme = theme();
+        for slot in theme.masters.iter_mut().flat_map(|page| &mut page.slots) {
+            slot.accepts = slot.accepts.with(body.kind());
+        }
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![block(body)])],
+        };
+        let bound = bind(&deck, &theme)?;
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default())?;
+        Ok(String::from(emitted.source.as_str()))
+    }
+
+    #[test]
+    fn a_table_draws_one_rule_under_each_row_and_no_other_line() {
+        let row = || TableRow {
+            span: Span::line(1, 1),
+            cells: vec![vec![Inline::Text(String::from("c"))]],
+        };
+        let source = source_of(BlockBody::Table(Table {
+            alignments: vec![Alignment::Unset],
+            header: row(),
+            rows: vec![row()],
+        }));
+        let wanted = "stroke: (rest: none, bottom: 0.5pt + rgb(\"#010203\")), table.header(";
+        assert_eq!(source.unwrap().matches(wanted).count(), 1);
     }
 
     #[test]
