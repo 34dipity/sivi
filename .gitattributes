@@ -13,6 +13,5 @@ crates/sivi/tests/snapshots/** linguist-generated
 crates/sivi-core/src/color_tables.rs linguist-generated
 docs/diagnostics.md linguist-generated
 fonts/catalog.toml linguist-generated
-specs/smt/** linguist-generated
 specs/traces/** linguist-generated
 themes/code/schemes.toml linguist-generated
