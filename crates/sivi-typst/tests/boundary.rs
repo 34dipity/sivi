@@ -707,6 +707,53 @@ fn a_leaf_carries_the_paint_that_fills_it_and_the_paint_of_its_edge() {
     assert_eq!(text.fill, Some(Shown::Solid(blue)));
 }
 
+/// The boxes of the items of `kind` that `body` draws from the point (20pt, 30pt) of a page.
+fn drawn(kind: ItemKind, body: &str) -> Result<Vec<Rect>, String> {
+    let source = format!("{PAGE}#place(top + left, dx: 20pt, dy: 30pt, {body})\n");
+    let compiled = build(&source).map_err(|error| error.to_string())?;
+    let measurement = measure(&compiled.document, &Expected::default());
+    let leaves = measurement.map_err(|error| error.to_string())?.leaves;
+    let items = leaves.iter().filter(|leaf| leaf.kind == kind);
+    Ok(items.map(|leaf| leaf.bounds).collect())
+}
+
+#[test]
+fn a_period_at_the_end_of_a_right_aligned_line_stays_inside_the_block_without_overhang() {
+    let end = |overhang: bool| {
+        let body = format!(
+            "block(width: 100pt, {{ set text(overhang: {overhang}); set align(right); [The end.] }})"
+        );
+        let lines = drawn(ItemKind::Text, &body).unwrap();
+        lines.iter().filter_map(|line| line.right()).max().unwrap()
+    };
+    assert!(end(true) > pt(120), "{}", end(true));
+    assert!(end(false) <= pt(120), "{}", end(false));
+}
+
+#[test]
+fn the_line_beside_a_block_is_centered_on_its_edge_until_an_outset_moves_it_inside() {
+    let bar = |outset: &str| {
+        let body = format!(
+            "block(width: 100pt, height: 50pt, outset: (left: {outset}), stroke: (left: 4pt + black))"
+        );
+        drawn(ItemKind::Shape, &body).unwrap()[0]
+    };
+    let (centered, inside) = (bar("0pt"), bar("-2pt"));
+    assert!(near(centered.origin.x, pt(18)), "{centered:?}");
+    assert!(near(inside.origin.x, pt(20)), "{inside:?}");
+    assert!(near(inside.right().unwrap(), pt(24)), "{inside:?}");
+}
+
+#[test]
+fn a_table_stroke_that_names_one_side_keeps_the_default_line_on_the_others() {
+    let lines = |stroke: &str| {
+        let body = format!("table(columns: 2, stroke: {stroke}, [a], [b])");
+        drawn(ItemKind::Shape, &body).unwrap().len()
+    };
+    assert_eq!(lines("(rest: none, bottom: 1pt + red)"), 1);
+    assert_ne!(lines("(bottom: 1pt + red)"), 1);
+}
+
 #[test]
 fn an_item_painted_with_a_repeated_pattern_is_an_error_and_never_a_leaf_without_paint() {
     let source = format!(
