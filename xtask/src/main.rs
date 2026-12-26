@@ -52,13 +52,15 @@ fn dispatch(root: &Path, words: &[&str]) -> ExitCode {
                 report("proofs", xtask::proofs::run(root, &options))
             }),
         ["fuzz", target, runs] => report("fuzz", xtask::proofs::fuzz(root, target, runs)),
-        ["proof-worker", step] => match xtask::proofs::worker(root, step) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("proof-worker: {error:#}");
-                ExitCode::from(xtask::worker::failure_code(step, &error))
+        ["proof-worker", step, packages @ ..] => {
+            match xtask::proofs::worker(root, step, packages) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("proof-worker: {error:#}");
+                    ExitCode::from(xtask::worker::failure_code(step, &error))
+                }
             }
-        },
+        }
         ["fuzz-worker", target, runs] => report(
             "fuzz-worker",
             xtask::proofs::fuzz_worker(root, target, runs),

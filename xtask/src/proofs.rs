@@ -106,7 +106,14 @@ impl Options {
 
     fn selection(&self, root: &Path) -> Result<Plan> {
         let selected = self.selected();
+        let packages = if selected.contains(&Step::Mutants) {
+            self.package
+                .map_or_else(|| MUTANT_PACKAGES.to_vec(), |package| vec![package])
+        } else {
+            Vec::new()
+        };
         Ok(Plan {
+            packages,
             inputs: containers::source_digest(root)?,
             steps: selected.iter().map(|step| step.name()).collect(),
             preparation_seconds: containers::PREPARATION_LIMIT.as_secs(),
@@ -122,8 +129,20 @@ impl Options {
 struct Plan {
     inputs: String,
     steps: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    packages: Vec<&'static str>,
     preparation_seconds: u64,
     verifier_seconds: std::collections::BTreeMap<&'static str, u64>,
+}
+
+impl Plan {
+    fn worker_words(&self, step: Step) -> Vec<&'static str> {
+        let mut words = vec!["proof-worker", step.name()];
+        if step == Step::Mutants {
+            words.extend(&self.packages);
+        }
+        words
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -862,14 +881,14 @@ fn package_findings(package: &str, outcomes: &Outcomes) -> Vec<String> {
     findings
 }
 
-fn verify_mutants(root: &Path) -> Result<()> {
+fn verify_mutants(root: &Path, packages: &[&str]) -> Result<()> {
     tool::require_version(
         Tool::Cargo.command(root).arg("mutants"),
         "cargo-mutants",
         MUTANTS_VERSION,
     )?;
     let mut findings = Vec::new();
-    for package in MUTANT_PACKAGES {
+    for &package in packages {
         let outcomes = campaign(
             root,
             None,
@@ -902,7 +921,7 @@ fn verify_mutants(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn verify_native(root: &Path, step: Step) -> Result<()> {
+fn verify_native(root: &Path, step: Step, packages: &[&str]) -> Result<()> {
     containers::require_worker()?;
     match step {
         Step::Kani => verify_kani(root)?,
@@ -910,7 +929,7 @@ fn verify_native(root: &Path, step: Step) -> Result<()> {
         Step::Quint => bail!("Quint runs through the campaign controller"),
         Step::Miri => verify_miri(root)?,
         Step::Fuzz => verify_fuzz(root)?,
-        Step::Mutants => verify_mutants(root)?,
+        Step::Mutants => verify_mutants(root, packages)?,
     }
     Ok(())
 }
@@ -951,7 +970,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         let verified = match step {
             Step::Quint => crate::quint::verify(root, &campaign),
             Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => {
-                containers::rust_worker(root, &campaign, &["proof-worker", step.name()])
+                containers::rust_worker(root, &campaign, &plan.worker_words(step))
             }
         };
         ensure!(
@@ -968,9 +987,20 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
 /// # Errors
 ///
 /// Reports a refused proof or an unbounded execution environment.
-pub fn worker(root: &Path, step: &str) -> Result<()> {
+pub fn worker(root: &Path, step: &str, packages: &[&str]) -> Result<()> {
     let step = Step::named(step).context("unknown proof worker")?;
-    verify_native(root, step)
+    ensure!(
+        packages.is_empty() == (step != Step::Mutants),
+        "only the mutation worker requires packages"
+    );
+    let mut names = std::collections::BTreeSet::new();
+    for package in packages {
+        ensure!(
+            MUTANT_PACKAGES.contains(package) && names.insert(package),
+            "unknown or repeated mutation package: {package}"
+        );
+    }
+    verify_native(root, step, packages)
 }
 
 /// Fuzzes one product target beyond its corpus for `runs` runs with a fixed seed.
@@ -1296,6 +1326,38 @@ mod tests {
         assert_eq!(focused["verifier_seconds"].as_object().unwrap().len(), 1);
         assert_eq!(focused["verifier_seconds"]["mutants"], limits["mutants"]);
         assert!(limits["mutants"].as_u64().unwrap() > OBSERVED_MUTATION_SECONDS);
+    }
+
+    #[test]
+    fn the_package_selection_reaches_only_the_mutation_worker() {
+        let root = crate::root().unwrap();
+        let words = ["--only", "mutants", "--package", "sivi-theme", "--plan"];
+        let plan = Options::from_words(&words)
+            .unwrap()
+            .selection(&root)
+            .unwrap();
+        let json = serde_json::to_value(&plan).unwrap();
+        assert_eq!(json["packages"], serde_json::json!(["sivi-theme"]));
+        assert_eq!(
+            plan.worker_words(Step::Mutants),
+            ["proof-worker", "mutants", "sivi-theme"]
+        );
+        let full = Options::default().selection(&root).unwrap();
+        assert_eq!(
+            full.worker_words(Step::Mutants),
+            [
+                "proof-worker",
+                "mutants",
+                "sivi-core",
+                "sivi-markdown",
+                "sivi-theme"
+            ]
+        );
+        for step in Step::ALL {
+            if step != Step::Mutants {
+                assert_eq!(full.worker_words(step), ["proof-worker", step.name()]);
+            }
+        }
     }
 
     #[test]
