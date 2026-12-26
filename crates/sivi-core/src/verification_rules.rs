@@ -12,18 +12,16 @@ pub enum Verifier {
     Kani,
     Verus,
     Quint,
-    Prolog,
     Miri,
     Fuzz,
     Mutants,
 }
 
 impl Verifier {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Kani,
         Self::Verus,
         Self::Quint,
-        Self::Prolog,
         Self::Miri,
         Self::Fuzz,
         Self::Mutants,
@@ -35,7 +33,6 @@ impl Verifier {
             Self::Kani => "kani",
             Self::Verus => "verus",
             Self::Quint => "quint",
-            Self::Prolog => "prolog",
             Self::Miri => "miri",
             Self::Fuzz => "fuzz",
             Self::Mutants => "mutants",
@@ -161,7 +158,13 @@ mod tests {
         for step in Verifier::ALL {
             assert_eq!(Verifier::named(step.name()), Some(step));
         }
-        for name in ["unknown", "specs/a.als", "Cargo.lock", "specs/a.qnt"] {
+        for name in [
+            "unknown",
+            "prolog",
+            "specs/a.als",
+            "Cargo.lock",
+            "specs/a.qnt",
+        ] {
             assert_eq!(Verifier::named(name), None);
         }
     }

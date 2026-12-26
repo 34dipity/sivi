@@ -797,7 +797,7 @@ fn receipt(root: &Path, step: Step, plan: &Plan, campaign: &Campaign<'_>) -> Res
         Step::Kani => KANI_VERSION,
         Step::Verus => verus::VERSION,
         Step::Quint => crate::quint::QUINT_VERSION,
-        Step::Prolog => crate::reference::SWIPL_VERSION,
+
         Step::Miri => tool::NIGHTLY,
         Step::Fuzz => FUZZ_VERSION,
         Step::Mutants => MUTANTS_VERSION,
@@ -808,7 +808,7 @@ fn receipt(root: &Path, step: Step, plan: &Plan, campaign: &Campaign<'_>) -> Res
         "inputs": containers::source_digest(root)?,
         "image": match step {
             Step::Quint => crate::quint::image(root)?,
-            Step::Prolog => containers::prolog_image(root)?,
+
             Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => containers::rust_image(root)?,
         },
         "target": "linux/amd64",
@@ -826,43 +826,11 @@ fn verify_native(root: &Path, step: Step) -> Result<()> {
     match step {
         Step::Kani => verify_kani(root)?,
         Step::Verus => verus::verify(root)?,
-        Step::Quint | Step::Prolog => {
-            bail!("model verifiers run through the campaign controller")
-        }
+        Step::Quint => bail!("Quint runs through the campaign controller"),
         Step::Miri => verify_miri(root)?,
         Step::Fuzz => verify_fuzz(root)?,
         Step::Mutants => verify_mutants(root)?,
     }
-    Ok(())
-}
-
-/// Runs every Prolog reference the manifest declares.
-fn verify_prolog(root: &Path, campaign: &Campaign<'_>) -> Result<()> {
-    campaign.build(
-        &containers::prolog_image(root)?,
-        "xtask/proofs/prolog",
-        &root.join("xtask/proofs/prolog"),
-    )?;
-    let manifest = obligations::load(root)?;
-    let mut verified: usize = 0;
-    for obligation in &manifest.obligation {
-        let Obligation::Prolog {
-            spec,
-            generated,
-            seed,
-        } = obligation
-        else {
-            continue;
-        };
-        ensure!(
-            spec == crate::reference::SPEC,
-            "the manifest names the reference {spec}, but the gate runs {}",
-            crate::reference::SPEC
-        );
-        crate::reference::verify(root, campaign, *generated, *seed)?;
-        verified = verified.saturating_add(1);
-    }
-    ensure!(verified > 0, "the manifest declares no Prolog obligation");
     Ok(())
 }
 
@@ -893,7 +861,7 @@ pub fn run(root: &Path, options: Options) -> Result<()> {
             eprintln!("proofs: {}", step.name());
             match step {
                 Step::Quint => crate::quint::verify(root, &campaign)?,
-                Step::Prolog => verify_prolog(root, &campaign)?,
+
                 Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => {
                     containers::rust_worker(root, &campaign, &["proof-worker", step.name()])?;
                 }
@@ -1010,8 +978,6 @@ mod tests {
     #[test]
     fn dedicated_images_and_artifacts_name_active_verifiers() {
         let recipes = crate::root().unwrap().join("xtask/proofs");
-        let reference = include_str!("../proofs/prolog/Dockerfile");
-        assert!(reference.contains(crate::reference::SWIPL_VERSION));
         assert!(crate::fs::is_file(&recipes.join("quint/Dockerfile")).unwrap());
         for directory in crate::fs::entries(&recipes).unwrap() {
             if !crate::fs::is_directory(&directory).unwrap() || directory.ends_with("rust") {
@@ -1083,6 +1049,7 @@ mod tests {
         assert_eq!(Options::from_words(&["--only", "tla"]), None);
         assert_eq!(Options::from_words(&["--only", "smt"]), None);
         assert_eq!(Options::from_words(&["--only", "alloy"]), None);
+        assert_eq!(Options::from_words(&["--only", "prolog"]), None);
         let two = ["--only", "miri", "--only", "kani"];
         assert_eq!(Options::from_words(&two), None);
         assert_eq!(Options::from_words(&["--verbose"]), None);
@@ -1093,14 +1060,7 @@ mod tests {
                 ..Options::default()
             }
             .selected(),
-            [
-                Step::Kani,
-                Step::Verus,
-                Step::Quint,
-                Step::Prolog,
-                Step::Miri,
-                Step::Fuzz
-            ]
+            [Step::Kani, Step::Verus, Step::Quint, Step::Miri, Step::Fuzz]
         );
         assert_eq!(
             Options {
