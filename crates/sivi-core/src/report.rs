@@ -8,7 +8,7 @@ use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
-use crate::length::{EPSILON, Length, Point, Rect};
+use crate::length::{EPSILON, Length, Point, Rect, Size};
 use crate::measure::{Expected, ExpectedBox, Held, Leaf, Measurement, PageNumber, RegionMeasure};
 use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
@@ -533,25 +533,45 @@ impl<'a> Reporter<'a> {
         self.theme.masters.get(master)?.decor.get(order)
     }
 
+    /// How far the content of the box at `index` passes `bounds`, by its frame and by its widest item.
+    fn excess(&self, index: usize, frame: Rect, bounds: Rect) -> Size {
+        let mut past = overrun(frame, bounds);
+        let items = self.items.get(&Some(BoxIndex(index)));
+        for item in items.into_iter().flatten() {
+            past.width = past.width.max(item.overrun(bounds, Length::ZERO));
+        }
+        past
+    }
+
     /// Reports each text of the decor that passes its box, once for the deck by its largest excess.
     fn decor(&mut self) {
         let mut largest: BTreeMap<_, (Length, SlideIndex)> = BTreeMap::new();
-        let boxes = self.measured.expected.boxes.iter();
-        for (expected, placed) in boxes.zip(&self.measured.measurement.boxes) {
-            if let Some(Decor::Field { field, .. }) = self.decor_of(expected) {
-                let by = overrun(placed.frame, expected.bounds).height;
-                let known = largest.entry(field.key()).or_default();
+        let expected = self.measured.expected.boxes.iter();
+        let boxes = expected.zip(&self.measured.measurement.boxes).enumerate();
+        for (index, (held, placed)) in boxes {
+            let key = match self.decor_of(held) {
+                Some(Decor::Field { field, .. }) => Some(field.key()),
+                Some(Decor::PageNumber { .. }) => None,
+                Some(Decor::Rect { .. } | Decor::Image { .. }) | None => continue,
+            };
+            let past = self.excess(index, placed.frame, held.bounds);
+            for (side, by) in [("taller", past.height), ("wider", past.width)] {
+                let known = largest.entry((key, side)).or_default();
                 if by > known.0.max(EPSILON) {
-                    *known = (by, expected.slide);
+                    *known = (by, held.slide);
                 }
             }
         }
-        for (key, (by, index)) in largest {
+        for ((key, side), (by, index)) in largest {
             if let Some(slide) = self.slide_of(index).filter(|_| by > Length::ZERO) {
-                let message = format!("the {key} in the decor is {by} taller than its box");
+                let shown = key.unwrap_or("page number");
+                let message = format!("the {shown} in the decor is {by} {side} than its box");
                 let mut found = Diagnostic::new(Code::DecorOverflow, message)
-                    .at(slide.span, String::from("this slide shows it"))
-                    .help(format!("shorten or remove `{key}` in the front matter, or use a theme with more room for it"));
+                    .at(slide.span, String::from("this slide shows it"));
+                if let Some(key) = key {
+                    found = found.help(format!("shorten or remove `{key}` in the front matter"));
+                }
+                found = found.help(String::from("use a theme with more room for it"));
                 found.slide = self.reference(index);
                 self.diagnostics.push(found);
             }
@@ -1194,8 +1214,40 @@ mod tests {
         assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
         assert_eq!(
             found[0].helps,
-            ["shorten or remove `title` in the front matter, or use a theme with more room for it"]
+            [
+                "shorten or remove `title` in the front matter",
+                "use a theme with more room for it"
+            ]
         );
+    }
+
+    #[test]
+    fn a_page_number_wider_than_its_decor_is_refused_whichever_side_it_passes() {
+        let decor = Decor::PageNumber {
+            region: leaf((500_000, 500_000), (100_000, 20_000)).bounds,
+            text: StyleName::new("body").unwrap(),
+            align: Align::Right,
+            format: String::from("{n}"),
+        };
+        let report = |x, width| {
+            let number = Leaf {
+                owner: Some(BoxIndex(4)),
+                ..leaf((x, 515_000), (width, 0))
+            };
+            report_on_decor(&decor, [20_000; 3], vec![number])
+        };
+        assert_eq!(report(500_000, 100_010), Vec::new());
+        for x in [488_000, 494_000, 500_000] {
+            let found = report(x, 112_000);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::DecorOverflow);
+            assert_eq!(
+                found[0].message,
+                "the page number in the decor is 12.000pt wider than its box"
+            );
+            assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(3));
+            assert_eq!(found[0].helps, ["use a theme with more room for it"]);
+        }
     }
 
     #[test]
