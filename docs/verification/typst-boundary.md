@@ -55,4 +55,16 @@ It lacks the tables in `JIS X 4051` and support for hanging punctuation.
 In Typst 0.15.1, a newline between two CJK characters in markup becomes a space, so the emitter joins soft breaks itself.
 
 `measure` limits the width to the region when the emitter supplies a width.
-The report checks the items in each frame and the natural width of each code block that the emitter measures without a width limit.
+The report checks the items in each frame.
+
+## Code lines
+
+The emitter measures each highlighted line of a fenced block without a width limit.
+It gives the line a box of the measured width so a space inside a long line can't create a second line.
+The calculation preserves indentation and ignores trailing spaces and tabs.
+Inline code follows the line breaks of its paragraph.
+
+The test `a_raw_block_reports_each_highlighted_line_including_blank_lines` checks that the measurements follow source order.
+The test `a_code_marker_must_hold_a_nonnegative_width_for_each_line` rejects empty measurements and invalid lengths.
+The report compares the widest line with the slot width minus the padding on both sides.
+E0402 identifies the line by its position in the block and gives both widths.

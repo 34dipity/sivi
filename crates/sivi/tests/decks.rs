@@ -99,7 +99,41 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
 }
 
 #[test]
-fn a_code_line_too_wide_is_refused_with_the_line_and_the_columns_that_fit() {
+fn a_wide_code_line_does_not_push_the_last_line_out_of_the_slot() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("deck.md");
+    let first = format!("{}end", "aaaaaaaaa ".repeat(8));
+    for theme in sivi_theme::BUILTINS {
+        let remaining = if theme.name == "editorial" { 10 } else { 11 };
+        let rest = "short\n".repeat(remaining);
+        let source = format!(
+            "---\ndefault_master: code\ntitle: Code\nlang: en\n---\n# Code\n\n```\n{first}\n{rest}```\n"
+        );
+        sivi::publish::publish(
+            &mut sivi::publish::Disk::default(),
+            &path,
+            source.as_bytes(),
+        )
+        .unwrap();
+        let outcome = run(&Request {
+            deck: &path,
+            theme: Some(theme.name),
+            sink: Sink::Nothing,
+            timestamp: None,
+            fonts_dir: None,
+        });
+        let found: Vec<_> = outcome
+            .diagnostics
+            .iter()
+            .filter(|item| item.severity() == sivi_core::diagnostic::Severity::Error)
+            .map(|item| item.code)
+            .collect();
+        assert_eq!(found, [Code::HorizontalOverflow]);
+    }
+}
+
+#[test]
+fn a_code_error_gives_the_measured_line_width_and_the_space_inside_the_padding() {
     let outcome = check("fail-code-width");
     let wide = outcome
         .diagnostics
@@ -111,12 +145,9 @@ fn a_code_line_too_wide_is_refused_with_the_line_and_the_columns_that_fit() {
         "{}",
         wide.message
     );
-    assert!(
-        wide.notes
-            .iter()
-            .any(|note| note.starts_with("the longest line is line 2 of the block, ")),
-        "{:#?}",
-        wide.notes
+    assert_eq!(
+        wide.notes[0],
+        "line 2 of the block needs 1468.800pt and has 816.000pt available"
     );
 }
 

@@ -121,7 +121,7 @@ pub struct RegionMeasure {
     pub required: Length,
     /// The cumulative heights after each split point, for the split suggestion.
     pub prefixes: Prefixes,
-    /// The natural widths of the parts that never wrap, such as code lines, with the index of each part.
+    /// The part index and measured width of each code line in source order, including blank lines.
     pub natural_widths: Vec<(u32, Length)>,
 }
 

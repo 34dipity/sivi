@@ -70,13 +70,23 @@ impl Site<'_> {
         fit(apart.max(past.height).max(sides), Length::ZERO, EPSILON) != Fit::Fits
     }
 
+    /// How much of the slot remains for code after the two horizontal insets.
+    const fn code_room(&self, padding: Length) -> Length {
+        self.bounds
+            .size
+            .width
+            .saturating_sub(padding)
+            .saturating_sub(padding)
+            .max(Length::ZERO)
+    }
+
     /// How far each block passes the two sides of its box together.
     ///
     /// A shape passes a side only beyond `bleed`.
-    fn excesses(&self, bleed: Length) -> BTreeMap<usize, Length> {
+    fn excesses(&self, bleed: Length, padding: Length) -> BTreeMap<usize, Length> {
         let natural = self.measure.natural_widths.iter().map(|(part, width)| {
             let part = usize::try_from(*part).unwrap_or(usize::MAX);
-            (part, width.saturating_sub(self.bounds.size.width))
+            (part, width.saturating_sub(self.code_room(padding)))
         });
         let drawn = self
             .boxes
@@ -401,31 +411,22 @@ impl<'a> Reporter<'a> {
         let mut diagnostic = Diagnostic::new(
             Code::HorizontalOverflow,
             format!(
-                "a code line in slot `{}` is {by} wider than its region",
+                "a code line in slot `{}` is {by} wider than the space between the insets",
                 site.slot.name
             ),
         )
         .at(block.span, String::from("this code block holds the line"));
-        if let BlockBody::Code(code) = &block.body
-            && let Some((line, text)) = code
-                .text
-                .lines()
-                .enumerate()
-                .max_by_key(|(_, text)| text.chars().count())
-            && let Some((_, natural)) = site
-                .measure
-                .natural_widths
-                .iter()
-                .find(|(index, _)| usize::try_from(*index) == Ok(part))
+        if let Some((line, (_, width))) = site
+            .measure
+            .natural_widths
+            .iter()
+            .filter(|(index, _)| usize::try_from(*index) == Ok(part))
+            .enumerate()
+            .max_by_key(|(_, (_, width))| *width)
         {
-            let characters = text.chars().count();
-            let fit = i64::try_from(characters)
-                .unwrap_or(i64::MAX)
-                .saturating_mul(site.bounds.size.width.0)
-                .checked_div(natural.0)
-                .unwrap_or(0);
+            let room = site.code_room(self.theme.code.padding);
             diagnostic = diagnostic.note(format!(
-                "the longest line is line {} of the block, {characters} characters wide; about {fit} characters fit",
+                "line {} of the block needs {width} and has {room} available",
                 line.saturating_add(1)
             ));
         }
@@ -483,7 +484,7 @@ impl<'a> Reporter<'a> {
             self.disagreement(&site);
             return;
         }
-        let excesses = site.excesses(bleed(self.theme));
+        let excesses = site.excesses(bleed(self.theme), self.theme.code.padding);
         match fit(measure.required, site.bounds.size.height, EPSILON) {
             Fit::Overflows { by } => self.vertical_overflow(&site, by),
             Fit::Fits => {
@@ -1164,10 +1165,30 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_code_line_names_the_line_and_the_columns_that_fit() {
-        let deck = deck(vec![code(1, "short\nthe longest line here")]);
+    fn the_code_must_fit_between_the_two_insets() {
+        let mut theme = theme();
+        theme.code.padding = mp(12_000);
+        let deck = deck(vec![code(1, "text")]);
+        let check = |width| {
+            let measured = measurement(vec![region(50_000, &[50_000], &[(0, width)])], Vec::new());
+            report_on(&theme, &deck, &measured)
+        };
+        assert_eq!(check(376_010), []);
+        let overflow = check(376_011);
+        assert_eq!(overflow.len(), 1);
+        assert_eq!(overflow[0].code, Code::HorizontalOverflow);
+        assert!(
+            overflow[0]
+                .message
+                .contains("0.011pt wider than the space between the insets")
+        );
+    }
+
+    #[test]
+    fn a_code_error_names_the_widest_line_even_when_it_has_fewer_characters() {
+        let deck = deck(vec![code(1, "more characters\n幅広")]);
         let wide = measurement(
-            vec![region(50_000, &[50_000], &[(0, 800_000)])],
+            vec![region(50_000, &[50_000], &[(0, 190_000), (0, 800_000)])],
             vec![leaf((10_000, 30_000), (780_000, 0))],
         );
         let found = report(&deck, &wide);
@@ -1178,11 +1199,9 @@ mod tests {
             "{}",
             found[0].message
         );
-        assert!(
-            found[0].notes[0]
-                .contains("line 2 of the block, 21 characters wide; about 10 characters fit"),
-            "{:?}",
-            found[0].notes
+        assert_eq!(
+            found[0].notes[0],
+            "line 2 of the block needs 800.000pt and has 400.000pt available"
         );
     }
 

@@ -1,0 +1,34 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::human(&outcome.diagnostics, &sources, false)"
+---
+error[E0402]: a code line in slot `code` is 102.000pt wider than the space between the insets
+  --> ../../fixtures/decks/fail-code-insets/deck.md:9:1
+   |
+ 9 | / ```rust
+10 | | let configuration = Configuration::builder().build_now(true);
+11 | |
+12 | | let label = "漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字";
+13 | | ```
+   | |___^ this code block holds the line
+   |
+   = note: slide 1, master `code`
+   = note: line 3 of the block needs 918.000pt and has 816.000pt available
+   = note: sivi never wraps or shrinks code; see docs/diagnostics.md#e0402
+   = help: break the line, or use a master with a wider slot
+
+error[E0402]: a code line in slot `code` is 4.800pt wider than the space between the insets
+  --> ../../fixtures/decks/fail-code-insets/deck.md:19:1
+   |
+19 | / ```rust
+20 | | let total = first_value + second_value + third_value + fourth_value + last;
+21 | | let total = first_value + second_value + third_value + fourth_value + fifth;
+22 | | ```
+   | |___^ this code block holds the line
+   |
+   = note: slide 2, master `code`
+   = note: line 2 of the block needs 820.800pt and has 816.000pt available
+   = note: sivi never wraps or shrinks code; see docs/diagnostics.md#e0402
+   = help: break the line, or use a master with a wider slot
+
+error: aborting due to 2 errors

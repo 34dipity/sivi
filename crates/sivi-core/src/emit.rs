@@ -128,8 +128,8 @@ const CLEAR: Thousandths = Thousandths(0);
 /// One part of a region's content, measured on its own for the split suggestion.
 struct Part {
     code: String,
-    /// An expression whose natural width is the widest line of the part, for a part that never wraps.
-    natural: Option<String>,
+    /// The label of the marker that records the width of each line in a code block.
+    code_label: Option<String>,
 }
 
 /// One bound region to place.
@@ -368,7 +368,6 @@ impl Emitter<'_> {
             "#show raw: set text(font: {})\n",
             self.families(&theme.code.font)
         ));
-        self.push("#show raw.line: it => box(it)\n");
     }
 
     fn slide(&mut self, bound: &BoundSlide) {
@@ -604,14 +603,9 @@ impl Emitter<'_> {
         let gap = self.gap(slot);
         let label = MeasureLabel::new(slide_index, region_index);
         let codes: Vec<&str> = parts.iter().map(|part| part.code.as_str()).collect();
-        let widths: Vec<String> = parts
+        let widths: Vec<&str> = parts
             .iter()
-            .map(|part| {
-                part.natural.as_ref().map_or_else(
-                    || String::from("0pt"),
-                    |natural| format!("measure({natural}).width"),
-                )
-            })
+            .map(|part| part.code_label.as_deref().unwrap_or("none"))
             .collect();
         let factor = shift_factor(slot.valign);
         let held = self.promise(ExpectedBox {
@@ -642,7 +636,7 @@ impl Emitter<'_> {
             ));
             return None;
         };
-        let mut natural = None;
+        let mut code_label = None;
         let code = match &block.body {
             BlockBody::Heading(heading) => self.heading(slot, style, heading),
             BlockBody::Paragraph(paragraph) => {
@@ -654,8 +648,8 @@ impl Emitter<'_> {
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::Code(code) => {
-                let (placed, widest) = self.code(style, code);
-                natural = Some(widest);
+                let (placed, label) = self.code(style, code);
+                code_label = Some(label);
                 placed
             }
             BlockBody::Quote(paragraph) => self.quote(outer, style, slot.align, paragraph),
@@ -672,7 +666,7 @@ impl Emitter<'_> {
                 self.styled(table_style, slot.align, &inner)
             }
         };
-        Some(Part { code, natural })
+        Some(Part { code, code_label })
     }
 
     fn heading(&mut self, slot: &Slot, style: &TextStyle, heading: &Heading) -> String {
@@ -758,18 +752,25 @@ impl Emitter<'_> {
             format!(", lang: {}", lit(language))
         });
         // The raw element sets its own font, so only a show-set rule reaches it.
+        let label = format!("<sivi-code-{}>", self.expected.boxes.len());
         let rules = format!(
-            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left);{scheme_rule}",
+            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw: it => context [#metadata(({WIDTHS_KEY}: it.lines.map(line => measure(line).width))) {label}#it]; show raw.line: it => context box(width: measure(it).width, it);{scheme_rule}",
             self.families(&theme.code.font),
             theme.code.size
         );
-        let raw = format!("raw(block: true{lang}, {})", lit(&code.text));
+        let text = code
+            .text
+            .split('\n')
+            .map(|line| line.trim_end_matches([' ', '\t']))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let raw = format!("raw(block: true{lang}, {})", lit(&text));
         (
             format!(
                 "{{ {rules} block(width: 100%, fill: {background}, inset: {}, {raw}) }}",
                 theme.code.padding
             ),
-            format!("{{ {rules} {raw} }}"),
+            label,
         )
     }
 
@@ -1075,32 +1076,44 @@ impl Emitter<'_> {
 
     /// The content of inlines as one Typst expression.
     fn inlines(&mut self, inlines: &[Inline]) -> String {
+        self.inline_run(inlines, true)
+    }
+
+    /// Only the last run of the paragraph can discard a trailing blank.
+    fn inline_run(&mut self, inlines: &[Inline], ends_line: bool) -> String {
         let theme = self.theme;
         let mut pieces = Vec::new();
         for (index, inline) in inlines.iter().enumerate() {
+            let last = ends_line && index.saturating_add(1) == inlines.len();
+            let text = |value: &str| {
+                let visible = if last {
+                    value.trim_end_matches([' ', '\t', '\u{a0}'])
+                } else {
+                    value
+                };
+                format!("text({})", lit(visible))
+            };
             let piece = match inline {
-                Inline::Text(text) => format!("text({})", lit(text)),
+                Inline::Text(value) => text(value),
                 Inline::Emph(inner) => {
-                    let inner = self.inlines(inner);
+                    let inner = self.inline_run(inner, last);
                     self.marked(&theme.inline.emphasis, inner)
                 }
                 Inline::Strong(inner) => {
-                    let inner = self.inlines(inner);
+                    let inner = self.inline_run(inner, last);
                     self.marked(&theme.inline.strong, inner)
                 }
-                Inline::Code(text) => {
-                    self.marked(&theme.inline.code, format!("text({})", lit(text)))
-                }
-                Inline::Strike(inner) => format!("strike({})", self.inlines(inner)),
+                Inline::Code(value) => self.marked(&theme.inline.code, text(value)),
+                Inline::Strike(inner) => format!("strike({})", self.inline_run(inner, last)),
                 Inline::Mark(inner) => {
-                    let inner = self.inlines(inner);
+                    let inner = self.inline_run(inner, last);
                     self.marked(&theme.inline.mark, inner)
                 }
                 Inline::Link {
                     dest,
                     inlines: inner,
                 } => {
-                    let inner = self.inlines(inner);
+                    let inner = self.inline_run(inner, last);
                     let marked = self.marked(&theme.inline.link, inner);
                     self.link(dest, marked)
                 }
@@ -1597,6 +1610,74 @@ mod tests {
             crate::ir::plain_text(&[Inline::Mark(vec![Inline::Text(String::from("m"))])]).as_str(),
             "m"
         );
+    }
+
+    #[test]
+    fn an_inline_code_span_uses_the_paragraphs_line_breaks() {
+        let theme = theme();
+        let span = Inline::Code(String::from("one two"));
+        let body = block(BlockBody::Paragraph(Paragraph {
+            inlines: vec![span],
+        }));
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![body])],
+        };
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        assert!(source.contains("text(\"one two\")"));
+        assert!(!source.contains("show raw.line:"));
+    }
+
+    #[test]
+    fn a_paragraph_drops_blanks_at_the_end_and_keeps_them_between_runs() {
+        let theme = theme();
+        let paragraph = |last| {
+            block(BlockBody::Paragraph(Paragraph {
+                inlines: vec![
+                    Inline::Strong(vec![Inline::Code(String::from("first "))]),
+                    Inline::Text(String::from("middle ")),
+                    Inline::Emph(vec![last]),
+                ],
+            }))
+        };
+        let first = paragraph(Inline::Code(String::from("code ")));
+        let second = paragraph(Inline::Text(String::from("word\u{a0} ")));
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![first, second])],
+        };
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        assert!(source.contains("text(\"first \")"));
+        assert!(source.contains("text(\"middle \")"));
+        assert!(source.contains("text(\"code\")"));
+        assert!(source.contains("text(\"word\")"));
+    }
+
+    #[test]
+    fn code_keeps_indent_and_blank_lines_but_drops_trailing_spaces_and_tabs() {
+        let mut theme = theme();
+        if let Some(page) = theme.masters.last_mut()
+            && let Some(body) = page.slots.get_mut(1)
+        {
+            body.accepts = body.accepts.with(crate::ir::BlockKind::Code);
+        }
+        let code = CodeBlock {
+            language: None,
+            text: String::from("  a b  \t\n \t\n\tc\u{a0}\t\n  "),
+        };
+        let body = block(BlockBody::Code(code));
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![body])],
+        };
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let content = super::lit("  a b\n\n\tc\u{a0}\n");
+        assert!(emitted.source.as_str().contains(&content));
     }
 
     #[test]
