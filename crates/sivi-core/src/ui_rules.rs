@@ -441,19 +441,6 @@ mod proofs {
         spec_ranges(state, event);
         kani::cover!(step(state, event).state.cursor > 0, "a cursor moves");
     }
-
-    /// A key for a build while one runs must leave the build alone; this probe claims it starts another and must fail.
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_a_second_build_while_one_runs() {
-        let mut state = State::default();
-        state.job = Job::Building;
-        let stepped = step(state, Event::Key(Action::Build));
-        kani::assert(
-            matches!(stepped.effect, Some(Effect::StartBuild { .. })),
-            "NEGATIVE_UI_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -712,5 +699,16 @@ mod tests {
             step(turning, Event::BuildDone(Verdict::Passed)).state.tick,
             0
         );
+    }
+
+    #[test]
+    fn rejects_a_second_build_while_one_runs() {
+        let state = State {
+            job: Job::Building,
+            ..State::default()
+        };
+        let result = step(state, Event::Key(Action::Build));
+        assert_eq!(result.state, state);
+        assert_eq!(result.effect, Some(Effect::Note(Message::BuildRunning)));
     }
 }

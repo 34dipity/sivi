@@ -169,20 +169,6 @@ mod proofs {
             "the home directory stands in"
         );
     }
-
-    /// An empty `SIVI_HOME` must not name the directory; this probe claims it does and must fail.
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_an_empty_sivi_home() {
-        let facts = HomeFacts {
-            sivi_home: Some(""),
-            xdg_data_home: None,
-            home: None,
-            local_app_data: None,
-            windows: false,
-        };
-        kani::assert(data_dir(&facts).is_some(), "NEGATIVE_HOME_CONTROL");
-    }
 }
 
 #[cfg(test)]
@@ -267,5 +253,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn rejects_an_empty_sivi_home() {
+        let facts = HomeFacts {
+            sivi_home: Some(""),
+            ..HomeFacts::default()
+        };
+        assert_eq!(data_dir(&facts), None);
     }
 }
