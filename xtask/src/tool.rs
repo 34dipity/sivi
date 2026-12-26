@@ -22,6 +22,15 @@ pub const MUTANTS_VERSION: &str = "27.1.0";
 pub const FUZZ_VERSION: &str = "0.13.2";
 pub const TIMEOUT_PROGRAM: &str = "/usr/bin/timeout";
 
+/// The variables besides `GIT_DIR` and `GIT_WORK_TREE` through which git ties a hook's children to its repository.
+const HOOK_REPOSITORY: [&str; 5] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+];
+
 mod raw {
     #![expect(
         clippy::disallowed_methods,
@@ -268,6 +277,39 @@ pub fn capture(command: &mut Command, what: &str) -> Result<String> {
     String::from_utf8(output.stdout).with_context(|| format!("{what} printed invalid UTF-8"))
 }
 
+/// Git on the repository in `directory` alone, whatever repository a hook exports.
+#[must_use]
+pub fn repository(directory: &Path) -> Command {
+    let mut command = Tool::Git.command(directory);
+    for exported in HOOK_REPOSITORY {
+        command.env_remove(exported);
+    }
+    command.env("GIT_DIR", ".git").env("GIT_WORK_TREE", ".");
+    command
+}
+
+/// Holds the tree of `commit` in `directory`, and reads `source` only while the commit is absent.
+///
+/// # Errors
+///
+/// Returns an error naming the commit and the source when git refuses either step.
+pub fn checkout(source: &str, commit: &str, directory: &Path) -> Result<()> {
+    let git = |words: &[&str]| succeed(repository(directory).args(words), "git");
+    crate::fs::create_dir_all(directory)?;
+    git(&["init", "--quiet"])?;
+    let object = format!("{commit}^{{commit}}");
+    let probe = output(
+        repository(directory).args(["cat-file", "-e", &object]),
+        "git",
+    )?;
+    if !probe.status.success() {
+        git(&["fetch", "--quiet", "--depth", "1", source, commit])
+            .with_context(|| format!("fetch {commit} from {source}"))?;
+    }
+    git(&["read-tree", "--reset", "-u", commit])
+        .with_context(|| format!("check out {commit} from {source}"))
+}
+
 /// Requires that `command --version` names `version`.
 ///
 /// # Errors
@@ -291,4 +333,41 @@ where
 {
     command.args(arguments);
     command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{capture, checkout, repository};
+    use crate::fs::{read_to_string, write};
+
+    #[test]
+    fn a_pinned_commit_needs_its_source_once() {
+        let work = tempfile::tempdir().unwrap();
+        let source = work.path().join("source");
+        let held = work.path().join("held");
+        let file = held.join("crates/held.md");
+        write(&source.join("crates/held.md"), b"pinned").unwrap();
+        let git = |words: &[&str]| {
+            let mut command = repository(&source);
+            for role in ["AUTHOR", "COMMITTER"] {
+                command.env(format!("GIT_{role}_NAME"), "fixture");
+                command.env(format!("GIT_{role}_EMAIL"), "fixture@localhost");
+            }
+            let printed = capture(command.args(words), "git").unwrap();
+            printed.trim().to_owned()
+        };
+        git(&["init", "--quiet"]);
+        git(&["add", "."]);
+        let tree = git(&["write-tree"]);
+        let commit = git(&["commit-tree", &tree, "-m", "pinned"]);
+
+        checkout(source.to_str().unwrap(), &commit, &held).unwrap();
+        assert_eq!(read_to_string(&file).unwrap(), "pinned");
+        write(&file, b"changed").unwrap();
+        checkout("absent", &commit, &held).unwrap();
+        assert_eq!(read_to_string(&file).unwrap(), "pinned");
+        let unknown = "0".repeat(commit.len());
+        let refusal = checkout("absent", &unknown, &held).unwrap_err();
+        assert!(refusal.to_string().contains(&unknown), "{refusal}");
+    }
 }
