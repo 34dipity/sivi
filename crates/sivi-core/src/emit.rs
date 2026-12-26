@@ -582,7 +582,7 @@ impl Emitter<'_> {
                 holds: Held::Block(region_index, parts.len()),
                 bounds: slot.region,
             };
-            if let Some(mut part) = self.part(slot, block, sole) {
+            if let Some(mut part) = self.part(placed, slot, block, sole) {
                 part.code = self.held(placed, &part.code);
                 parts.push(part);
             }
@@ -629,7 +629,7 @@ impl Emitter<'_> {
         });
     }
 
-    fn part(&mut self, slot: &Slot, block: &Block, sole: bool) -> Option<Part> {
+    fn part(&mut self, outer: ExpectedBox, slot: &Slot, block: &Block, sole: bool) -> Option<Part> {
         let theme = self.theme;
         let Some(style) = theme.text_style(&slot.text) else {
             self.internal(format!(
@@ -646,7 +646,7 @@ impl Emitter<'_> {
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::List(list) => {
-                let inner = self.list(list);
+                let inner = self.list(outer, list);
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::Code(code) => {
@@ -654,7 +654,7 @@ impl Emitter<'_> {
                 natural = Some(widest);
                 placed
             }
-            BlockBody::Quote(paragraph) => self.quote(style, slot.align, paragraph),
+            BlockBody::Quote(paragraph) => self.quote(outer, style, slot.align, paragraph),
             BlockBody::Image(image) => self.image(image, &slot.image, slot.region, sole),
             BlockBody::Table(table) => {
                 let inner = self.table(table);
@@ -705,12 +705,19 @@ impl Emitter<'_> {
     }
 
     /// A quotation behind its bar, whose center the outset moves from the edge of the block to half the width of the bar inside.
-    fn quote(&mut self, style: &TextStyle, align: Option<Align>, paragraph: &Paragraph) -> String {
+    fn quote(
+        &mut self,
+        outer: ExpectedBox,
+        style: &TextStyle,
+        align: Option<Align>,
+        paragraph: &Paragraph,
+    ) -> String {
         let quotes = &self.theme.quotes;
         let (indent, width) = (quotes.indent, quotes.bar_width);
         let outset = Length::ZERO.saturating_sub(half(width));
         let bar = self.rgb(&quotes.bar);
         let inner = self.paragraph(paragraph);
+        let inner = self.held(outer, &inner);
         self.styled(
             style,
             align,
@@ -841,15 +848,15 @@ impl Emitter<'_> {
         )
     }
 
-    fn list(&mut self, list: &List) -> String {
+    fn list(&mut self, outer: ExpectedBox, list: &List) -> String {
         let theme = self.theme;
         let mut items = Vec::new();
         for item in &list.items {
             let mut body = self.inlines(&item.inlines);
             if let Some(nested) = &item.nested {
-                body = format!("{body} + {}", self.list(nested));
+                body = format!("{body} + {}", self.list(outer, nested));
             }
-            items.push(body);
+            items.push(self.held(outer, &body));
         }
         let spacing = format!(
             "indent: 0pt, body-indent: {}, spacing: {}, tight: true",
@@ -1474,13 +1481,20 @@ mod tests {
     }
 
     #[test]
-    fn each_block_goes_down_under_a_label_over_the_width_of_its_region() {
+    fn the_blocks_and_the_list_item_take_the_width_of_their_container() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
         let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
         let source = emitted.source.as_str();
         let blocks = source.matches("[#block(width: 100%, ").count();
-        assert_eq!(blocks, 5, "{source}");
+        assert_eq!(blocks, 6, "{source}");
+        let list = Held::Block(RegionIndex(1), 1);
+        let owned = emitted
+            .expected
+            .boxes
+            .iter()
+            .filter(|placed| placed.slide == SlideIndex(0) && placed.holds == list);
+        assert_eq!(owned.count(), 2);
         let labels = source.matches("<sivi-b-").count();
         assert_eq!(emitted.expected.boxes.len(), labels, "{source}");
     }
@@ -1498,7 +1512,7 @@ mod tests {
         assert_eq!(source.matches(middle).count(), 2, "{source}");
         let labelled = "place(top + left, dy: shift, [#block(width: 400.000pt, drawn) <sivi-b-";
         assert_eq!(source.matches(labelled).count(), 2, "{source}");
-        assert_eq!(emitted.expected.boxes.len(), 10);
+        assert_eq!(emitted.expected.boxes.len(), 11);
     }
 
     #[test]
@@ -1662,6 +1676,28 @@ mod tests {
             inlines: vec![Inline::Text(String::from("p."))],
         }));
         assert_eq!(source.unwrap().matches("overhang: false").count(), 1);
+    }
+
+    #[test]
+    fn each_list_body_and_the_paragraph_inside_a_quote_keep_their_own_width() {
+        let words = || vec![Inline::Text(String::from("words"))];
+        let list = |kind, nested| List {
+            kind,
+            items: vec![ListItem {
+                span: Span::line(1, 1),
+                inlines: words(),
+                nested,
+            }],
+        };
+        let inner = list(ListKind::Bullet, None);
+        let outer = list(ListKind::Ordered { start: 1 }, Some(inner));
+        let source = source_of(BlockBody::List(outer)).unwrap();
+        for marker in ["list", "enum"] {
+            let column = alloc::format!("{marker}.item([#block(width: 100%, ");
+            assert_eq!(source.matches(&column).count(), 1);
+        }
+        let quote = source_of(BlockBody::Quote(Paragraph { inlines: words() })).unwrap();
+        assert!(quote.contains("[#block(width: 100%, par(text(\"words\"))) <sivi-b-"));
     }
 
     #[test]
