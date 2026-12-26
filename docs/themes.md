@@ -42,3 +42,5 @@ The design rules hold every theme alike: text reads at four and a half to one on
 ## A gallery
 
 `just gallery` renders every showcase fixture under `fixtures/decks/` to PNG files under `target/gallery/`, one per page, so each theme can be seen slide by slide.
+The same command renders `fixtures/decks/pass-stress/` under each carried theme.
+A reader compares the themes there over the same long titles, nested lists, table, code, and pictures.
