@@ -1745,6 +1745,104 @@ mod tests {
     }
 
     #[test]
+    fn a_block_and_a_page_number_use_the_master_of_their_own_slide() {
+        let mut theme = theme();
+        let wide = theme
+            .masters
+            .iter_mut()
+            .find(|master| master.name.as_str() == "wide")
+            .unwrap();
+        wide.decor.push(Decor::PageNumber {
+            region: leaf((500_000, 500_000), (100_000, 20_000)).bounds,
+            text: StyleName::new("body").unwrap(),
+            align: Align::Right,
+            format: String::from("{n}"),
+        });
+        let deck = deck_of(vec![
+            slide_of(1, "page", vec![paragraph(1, "first")]),
+            slide_of(2, "wide", vec![paragraph(3, "second")]),
+        ]);
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let first = region(20_000, &[20_000], &[]);
+        let mut second = first.clone();
+        second.slide = SlideIndex(1);
+        let mut measured = measurement(vec![first, second], Vec::new());
+        measured.pages = PageCount(2);
+        measured.slide_pages.push((SlideIndex(1), PageNumber(2)));
+        let block = Held::Block(RegionIndex(0), 0);
+        for (held, code) in [
+            (block, Code::HorizontalOverflow),
+            (Held::Decor(0), Code::DecorOverflow),
+        ] {
+            let (owner, expected) = emitted.expected.find(SlideIndex(1), held).unwrap();
+            let mut item = leaf((0, 0), (expected.bounds.size.width.0 + 12_000, 0));
+            item.page = PageNumber(2);
+            item.owner = Some(owner);
+            item.bounds.origin = expected.bounds.origin;
+            item.extent = item.bounds;
+            measured.leaves = vec![item];
+            let found = report_on(&theme, &deck, &measured);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, code);
+            assert!(found[0].message.contains("12.000pt"));
+            let slide = found[0].slide.as_ref().unwrap();
+            assert_eq!(slide.number, 2);
+            assert_eq!(slide.master.as_ref().unwrap().as_str(), "wide");
+        }
+    }
+
+    #[test]
+    fn the_first_largest_mark_sets_the_axis_of_the_overflow() {
+        let deck = deck(vec![paragraph(1, "marked")]);
+        let mark = |left, top| Leaf {
+            kind: ItemKind::Shape,
+            bounds: leaf((left, top), (30_000, 5_000)).bounds,
+            ..leaf((0, 0), (30_000, 0))
+        };
+        let small = mark(-1_000, 0);
+        let corner = mark(-2_000, -2_000);
+        let side = mark(-2_000, 0);
+        for (items, code) in [
+            (
+                vec![small.clone(), corner.clone(), side.clone()],
+                Code::VerticalOverflow,
+            ),
+            (vec![side, corner, small], Code::HorizontalOverflow),
+        ] {
+            let content = region(20_000, &[20_000], &[]);
+            let found = report(&deck, &measurement(vec![content], items));
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, code);
+            assert!(found[0].message.contains("2.000pt"));
+        }
+    }
+
+    #[test]
+    fn equal_page_number_excesses_keep_the_first_slide_and_its_dimensions() {
+        let number = Decor::PageNumber {
+            region: leaf((0, 0), (100_000, 20_000)).bounds,
+            text: StyleName::new("body").unwrap(),
+            align: Align::Right,
+            format: String::from("{n}"),
+        };
+        for (height, slide, excess) in [
+            (45_000, 1, "25.000pt wider"),
+            (45_001, 2, "25.001pt taller"),
+        ] {
+            let first = leaf((0, 0), (125_000, 0));
+            let found = report_on_decor(&number, [20_010, height, 20_000], vec![first]);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::DecorOverflow);
+            assert_eq!(found[0].slide.as_ref().unwrap().number, slide);
+            assert_eq!(
+                found[0].message,
+                format!("the page number in the decor is {excess} than its box")
+            );
+        }
+    }
+
+    #[test]
     fn regions_and_pages_are_matched_slide_by_slide() {
         let deck = deck_of(vec![
             slide_of(1, "page", vec![paragraph(1, "a")]),
