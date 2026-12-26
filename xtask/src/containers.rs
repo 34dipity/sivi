@@ -22,7 +22,6 @@ const BUILD_DIRECTORY: &str = "target/proofs/container-build";
 const LOG_DIRECTORY: &str = "target/proofs/containers";
 const POLL: Duration = Duration::from_secs(1);
 const BOUNDARY_LIMIT: Duration = Duration::from_mins(15);
-const WORKER_TIMEOUT: &str = "7200s";
 const LOG_LIMIT: &str = "10m";
 const PLATFORM: &str = "linux/amd64";
 const ID_DIGITS: usize = 12;
@@ -780,15 +779,13 @@ const fn limit_arguments() -> [&'static str; 12] {
 }
 
 /// Converts the command plan into a worker with mandatory resource and log ceilings.
-///
-/// # Errors
-///
-/// Refuses an ambiguous image, a changed network plan, or competing resource options.
-pub fn create_arguments(image: &str, arguments: &[OsString]) -> Result<Vec<OsString>> {
-    timed_arguments(image, arguments, WORKER_TIMEOUT)
-}
-
 fn timed_arguments(image: &str, arguments: &[OsString], deadline: &str) -> Result<Vec<OsString>> {
+    ensure!(
+        deadline
+            .strip_suffix('s')
+            .is_some_and(|seconds| seconds.parse::<std::num::NonZeroU64>().is_ok()),
+        "the worker deadline must be a positive number of seconds"
+    );
     let prefix: Vec<OsString> = ["run", "--rm", "--network", "none"]
         .map(OsString::from)
         .into();
@@ -1249,7 +1246,7 @@ pub fn boundary(root: &Path, probe: &str) -> Result<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{create_arguments, finish};
+    use super::{finish, timed_arguments};
     use std::ffi::OsString;
 
     #[test]
@@ -1383,7 +1380,7 @@ mod tests {
             .into();
         for arguments in [
             super::builder_arguments(std::path::Path::new("/config"), "lease", "900s"),
-            create_arguments("image", &input).unwrap(),
+            timed_arguments("image", &input, "900s").unwrap(),
         ] {
             let options: Vec<_> = arguments
                 .windows(2)
@@ -1427,7 +1424,17 @@ mod tests {
         let input: Vec<OsString> = ["run", "--rm", "--network", "none", "image", "false"]
             .map(OsString::from)
             .into();
-        let output = create_arguments("image", &input).unwrap();
+        for deadline in ["1s", "37s", "7200s"] {
+            let output = timed_arguments("image", &input, deadline).unwrap();
+            assert!(output.windows(3).any(
+                |window| window == ["image", "--kill-after=10s", deadline].map(OsString::from)
+            ));
+        }
+        for deadline in ["", "0s", "-1s", "none", "2m", "10"] {
+            let invalid = timed_arguments("image", &input, deadline);
+            assert!(matches!(invalid, Err(error) if error.to_string().contains("deadline")));
+        }
+        let output = timed_arguments("image", &input, "37s").unwrap();
         for pair in [
             ["--memory", "4g"],
             ["--memory-swap", "4g"],
@@ -1447,8 +1454,8 @@ mod tests {
         assert!(!output.contains(&OsString::from("--rm")));
         let mut unbounded = input.clone();
         unbounded.insert(4, "--memory=0".into());
-        create_arguments("image", &unbounded).unwrap_err();
-        create_arguments("missing", &input).unwrap_err();
+        timed_arguments("image", &unbounded, "37s").unwrap_err();
+        timed_arguments("missing", &input, "37s").unwrap_err();
     }
 
     #[cfg(unix)]
