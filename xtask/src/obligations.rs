@@ -111,6 +111,24 @@ mod tests {
     use super::{Manifest, Obligation};
 
     #[test]
+    fn the_manifest_keeps_the_section_and_follower_checks() {
+        let manifest = super::load(&crate::root().unwrap());
+        assert!(manifest.is_ok());
+        let manifest = manifest.unwrap();
+        for name in [
+            "proofs::sections_are_exactly_one_to_their_count_each_once",
+            "proofs::a_follows_chain_ends_inside_its_master_or_names_the_fault",
+        ] {
+            assert!(manifest.obligation.iter().any(|entry| matches!(
+                entry,
+                Obligation::Kani { source, harnesses, .. }
+                    if source == "crates/sivi-core/src/theme_rules.rs"
+                        && harnesses.iter().any(|harness| harness.name == name)
+            )));
+        }
+    }
+
+    #[test]
     fn the_manifest_rejects_the_retired_theme_model() {
         let source = r#"
 [[obligation]]
