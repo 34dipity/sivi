@@ -400,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_overflow_within_the_tolerance_as_fitting() {
+    fn rejects_an_excess_twice_the_tolerance() {
         let limit = Length::from_millipoints(100_000);
         let measured = Length::from_millipoints(100_020);
         assert_eq!(

@@ -1059,7 +1059,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_fourth_hue_family() {
+    fn rejects_counting_four_distant_hues_as_three_families() {
         assert_eq!(hue_families(&[0, 900, 1800, 2700]), 4);
     }
 }

@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_contrast_below_the_extreme_for_black_on_white() {
+    fn rejects_an_underestimate_of_black_on_white_contrast() {
         let gray = |channel| Color {
             red: channel,
             green: channel,
