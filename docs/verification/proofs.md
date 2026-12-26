@@ -23,6 +23,11 @@ The `TLC` model checker must confirm `safe` in every reachable state of both Qui
 The offline image must witness every outcome and reproduce the committed traces.
 The checker must refute `binder_probe` without capacities and `ui_probe` without its build guard.
 The [binder replay](../../crates/sivi/tests/binder_replay.rs) checks traces from the [binding model](../../specs/binder.qnt) through `binder::step`.
+The replay reads the `figure` and `comparison` masters from the plain theme.
+A synthetic master adds a subtitle and a flow slot that can still accept a block when its follower refuses it.
+For each master, the replay requires all slot bindings, section labels, refusal codes, and possible values of `binder::unfilled`.
+The probe must agree with the binder until its final block.
+The binder must refuse the final block at capacity and reproduce the model's decision when the test removes the block limits.
 The [interface replay](../../crates/sivi/tests/ui_replay.rs) checks traces from the [interface model](../../specs/ui.qnt) through `ui_rules::step`.
 The interface must keep quitting one key away, run one build at a time, and keep every selection within its count.
 

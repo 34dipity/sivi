@@ -180,11 +180,22 @@ spec = "specs/binder.qnt"
 main = "binder"
 probe = "binder_probe"
 invariant = "safe"
-witnesses = ["boundFollower", "refusedCapacity", "refusedNoSlot", "sectionBound", "titleRefused"]
+witnesses = [
+  "boundFollower",
+  "fallback",
+  "imageMissing",
+  "refusedCapacity",
+  "refusedNoSlot",
+  "secondSection",
+  "sectionBound",
+  "sectionRefused",
+  "subtitleBound",
+  "titleRefused",
+]
 seed = "0x2a"
 samples = 1000
 steps = 12
-distinct_states = 457
+distinct_states = 6915
 traces = 100
 
 [[obligation]]
