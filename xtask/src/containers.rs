@@ -1266,6 +1266,7 @@ mod tests {
             assert!(crate::fs::is_file(&root.join(path)).unwrap());
         }
         assert!(!crate::fs::is_file(&root.join("xtask/src/reference.rs")).unwrap());
+        assert!(!crate::fs::is_file(&root.join("specs/binding.pl")).unwrap());
     }
 
     #[test]
