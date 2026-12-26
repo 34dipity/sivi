@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 const USAGE_EXIT_CODE: u8 = 2;
 
-const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER | --affected BASE] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check | --traces] | ci check|test|proofs";
+const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | advisories | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER | --affected BASE] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check | --traces] | ci check|test|proofs";
 
 fn report(task: &str, result: anyhow::Result<()>) -> ExitCode {
     match result {
@@ -28,6 +28,7 @@ fn dispatch(root: &Path, words: &[&str]) -> ExitCode {
             xtask::check::run(root, xtask::check::Scope::Staged),
         ),
         ["push-check"] => report("push-check", xtask::check::push_check(root)),
+        ["advisories"] => report("advisories", xtask::check::newest_advisories(root)),
         ["structure"] => report("structure", xtask::structure::check(root)),
         ["fonts", "verify"] => report("fonts", xtask::fonts::verify(root)),
         ["fonts", "catalog"] => report("fonts", xtask::font_catalog::generate(root)),
@@ -103,6 +104,16 @@ mod tests {
                 "{words:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_newest_advisories_are_a_task_of_their_own() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(
+            dispatch(root.path(), &["advisories"]),
+            ExitCode::FAILURE,
+            "a directory without a checkout has no lockfile to audit"
+        );
     }
 
     #[test]

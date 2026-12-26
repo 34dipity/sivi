@@ -22,7 +22,7 @@ A heavy check that has not run is unverified.
 ## Release gate
 
 Dispatch [Release check](.github/workflows/release-check.yml) for the exact candidate ref before publishing it.
-The Linux acceptance job runs `just release-check`: the fast gate followed by the complete `just proofs` inventory, including mutation testing.
+The Linux acceptance job runs `just release-check`: the fast gate, the newest advisories, and the complete `just proofs` inventory, including mutation testing.
 The workflow also runs native tests on `macos-26` and `windows-2025`.
 `release-success` requires every candidate job to succeed.
 The workflow publishes nothing, and a failed or inconclusive check blocks release acceptance.

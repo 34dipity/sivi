@@ -20,9 +20,14 @@ check-staged: trust
 push-check: trust
     mise x -- cargo xtask push-check
 
-# The fast gate and the complete proof inventory, run for a release candidate.
+# Every lockfile against the newest advisories, which reaches the network.
+advisories: trust
+    mise x -- cargo xtask advisories
+
+# The fast gate, the newest advisories, and the complete proof inventory, run for a release candidate.
 release-check: trust
     mise x -- cargo xtask check
+    mise x -- cargo xtask advisories
     mise x -- cargo xtask proofs
 
 # The pure core keeps its boundary and every crate keeps its place.
@@ -45,7 +50,7 @@ mutants: trust
 fuzz target runs="20000": trust
     mise x -- cargo xtask fuzz {{ quote(target) }} {{ runs }}
 
-# The generated documents, such as the diagnostics catalog, or `--check` to refuse drift.
+# Write the generated files, `--check` to refuse drift, or `--traces` to write the Quint traces in a container.
 gen *args: trust
     mise x -- cargo xtask gen {{ args }}
 

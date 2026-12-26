@@ -41,11 +41,12 @@ A build never touches the network; a family the library lacks is a diagnostic th
 
 | Command | Runs |
 | --- | --- |
-| `cargo xtask check` | rustfmt, taplo, typos, clippy and rustdoc with warnings denied, `structure`, the bundled fonts and code themes, the decision records, every comparison of `cargo xtask gen --check`, actionlint and zizmor, nextest, cargo-deny, cargo-audit |
+| `cargo xtask check` | rustfmt, taplo, typos, clippy and rustdoc with warnings denied, `structure`, the bundled fonts and code themes, the decision records, every comparison of `cargo xtask gen --check`, actionlint and zizmor, nextest, cargo-deny, cargo-audit with the advisories of a pinned commit |
 | `cargo xtask check --staged` | The quick subset over the staged files |
 | `cargo xtask proofs` | Every verifier of `verification/obligations.toml` with its rejecting probe: Kani, Verus, Z3, Alloy, Quint with the trace replay, the Prolog reference, TLC over the publication model, Miri over the pure crates, every fuzz corpus replay, and the mutation campaign over the pure crates; each verifier also refuses its fixture under `xtask/proofs/` |
 | `cargo xtask push-check` | `check` on the current host, with no heavy verification |
-| `just release-check` | `check` and then the complete `proofs` inventory, including mutation testing |
+| `cargo xtask advisories` | cargo-audit with the newest advisories, once a week and at the release gate |
+| `just release-check` | `check`, `advisories`, and then the complete `proofs` inventory, including mutation testing |
 
 Pull-request CI repeats only the fast gate on `ubuntu-26.04`.
 The `required` job judges the results in the workflow itself, without a checkout or a build.

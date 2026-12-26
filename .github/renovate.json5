@@ -13,8 +13,22 @@
       datasourceTemplate: 'docker',
       versioningTemplate: 'docker',
     },
+    {
+      customType: 'regex',
+      managerFilePatterns: ['/^xtask/src/check\\.rs$/'],
+      matchStrings: ['ADVISORY_COMMIT: &str = "(?<currentDigest>[a-f0-9]{40})"'],
+      depNameTemplate: 'rustsec/advisory-db',
+      packageNameTemplate: 'https://github.com/rustsec/advisory-db',
+      currentValueTemplate: 'main',
+      datasourceTemplate: 'git-refs',
+    },
   ],
   packageRules: [
+    {
+      description: 'A commit has no release date, so any minimum age would hold the advisories back forever.',
+      matchDepNames: ['rustsec/advisory-db'],
+      minimumReleaseAge: null,
+    },
     {
       // The Typst crates move together, so one pull request carries the whole family.
       matchManagers: ['cargo'],

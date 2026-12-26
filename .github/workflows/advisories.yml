@@ -1,0 +1,57 @@
+name: Newest advisories
+
+on:
+  schedule:
+    - cron: "23 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisories
+  cancel-in-progress: false
+
+env:
+  MISE_AUTO_INSTALL: "false"
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
+jobs:
+  audit:
+    name: Audit with the newest database
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: rust aqua:rustsec/rustsec/cargo-audit
+      - run: cargo xtask advisories
+
+  report:
+    name: Report the failure
+    if: failure()
+    needs: [audit]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write # SAFETY: the pinned database hides a newer advisory from every pull request, so an issue reports it.
+    steps:
+      - name: Open an issue unless one is open
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The weekly audit with the newest advisories failed
+          BODY: |
+            `cargo xtask advisories` failed in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
+            The fast gate reads the database at a pinned commit, so pull requests pass until Renovate moves that commit.
+
+            Update the crate that the run names.
+            If no release fixes the crate, record its exposure in `.cargo/audit.toml` and `docs/adr/advisories-inside-the-pinned-typst.md`.
+        run: |
+          reported=$(gh issue list --state open --limit 1000 --json title --jq 'any(.[]; .title == env.TITLE)')
+          if [ "$reported" = false ]; then
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
