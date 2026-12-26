@@ -2,7 +2,7 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0402]: a code line in slot `code` is 628.800pt wider than its region
+error[E0402]: a code line in slot `code` is 640.800pt wider than its region
   --> ../../fixtures/decks/fail-code-width/deck.md:9:1
    |
  9 | / ```rust
