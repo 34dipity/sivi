@@ -5032,7 +5032,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "sivi-core",
- "sivi-markdown",
  "sivi-theme",
  "syn 3.0.10",
  "tempfile",
