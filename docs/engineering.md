@@ -11,7 +11,7 @@ When a new class of bug appears, the fix adds a rule here, not only a patch.
 | --- | --- | --- |
 | Every decision lives in `sivi-core`, which reaches no dependency, no standard library, and no effect | A decision that depends on a file, a clock, or an environment, which no proof can cover | `cargo xtask structure` and the workspace lint policy |
 | Lengths in the core are integer millipoints, converted once at the Typst boundary with a range check | Float comparisons that differ by host, and silent truncation | `Length` in `sivi-core` and the single `#[expect(clippy::as_conversions)]` in `sivi-typst` |
-| Every `*_rules.rs` module has Kani harnesses and a `rejects_*` probe that fails on a named assertion | A proof that passes because it proves nothing | `cargo xtask structure`, and `cargo xtask proofs`, which requires each probe to fail |
+| Each `*_rules.rs` module needs a Kani harness and a [native example](adr/one-kani-control-for-the-rule-suite.md) | Missing proof or regression test | `cargo xtask structure` |
 | The binary reaches the network in `net.rs` alone, for `sivi fonts install`, and compares every fetched file with the digest in the catalog | A build whose output depends on what a server answered today | The lint policy, which disallows every other `ureq` entry point, and `cargo xtask fonts verify` |
 | The manifest gives each proof a scope | Stale declarations | `cargo xtask structure` and `cargo xtask proofs` |
 | Every verifier refuses a false claim before its result counts | A tool error or an empty run read as a pass | `cargo xtask proofs` with the fixtures under `xtask/proofs/` |

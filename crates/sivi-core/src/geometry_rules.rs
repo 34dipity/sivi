@@ -230,42 +230,6 @@ mod proofs {
         spec_overlap_symmetric(first, second);
         kani::cover!(overlaps(first, second));
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_overlapping_regions_as_a_valid_layout() {
-        let unit = |millipoints: i64| crate::length::Length::from_millipoints(millipoints);
-        let page = Size {
-            width: unit(100),
-            height: unit(100),
-        };
-        let regions = [
-            Rect::new(
-                crate::length::Point {
-                    x: unit(0),
-                    y: unit(0),
-                },
-                Size {
-                    width: unit(60),
-                    height: unit(60),
-                },
-            ),
-            Rect::new(
-                crate::length::Point {
-                    x: unit(50),
-                    y: unit(50),
-                },
-                Size {
-                    width: unit(40),
-                    height: unit(40),
-                },
-            ),
-        ];
-        kani::assert(
-            validate_layered(page, &regions, &[Layer::Front, Layer::Front]).is_ok(),
-            "NEGATIVE_GEOMETRY_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -412,6 +376,15 @@ mod tests {
                 &[rect(0, 0, 10, 10), rect(20, 0, 10, 10), rect(5, 5, 10, 10)]
             ),
             Err(GeometryError::Overlap(0, 2))
+        );
+    }
+
+    #[test]
+    fn rejects_overlapping_regions_as_a_valid_layout() {
+        let regions = [rect(0, 0, 60, 60), rect(50, 50, 40, 40)];
+        assert_eq!(
+            validate_layered(PAGE, &regions, &[Layer::Front, Layer::Front]),
+            Err(GeometryError::Overlap(0, 1))
         );
     }
 }

@@ -111,15 +111,6 @@ mod proofs {
         kani::cover!(next(stage) == Some(Action::Rename));
         kani::cover!(cleanup(stage) == Cleanup::Nothing);
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_a_rename_before_the_sync() {
-        kani::assert(
-            next(Stage::Written) == Some(Action::Rename),
-            "NEGATIVE_PUBLISH_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -138,7 +129,6 @@ mod tests {
     fn the_steps_run_in_order_and_each_stage_meets_its_specification() {
         assert_eq!(next(Stage::Fresh), Some(Action::Create));
         assert_eq!(next(Stage::Created), Some(Action::Write));
-        assert_eq!(next(Stage::Written), Some(Action::Sync));
         assert_eq!(next(Stage::Synced), Some(Action::Rename));
         assert_eq!(next(Stage::Renamed), None);
         assert_eq!(after(Action::Sync), Stage::Synced);
@@ -149,5 +139,10 @@ mod tests {
             proofs::spec_order(stage);
             proofs::spec_cleanup(stage);
         }
+    }
+
+    #[test]
+    fn rejects_a_rename_before_the_sync() {
+        assert_eq!(next(Stage::Written), Some(Action::Sync));
     }
 }

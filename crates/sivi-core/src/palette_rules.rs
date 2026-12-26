@@ -646,17 +646,6 @@ mod proofs {
         kani::cover!(hue_families(&hues) == 3, "three families");
         kani::cover!(hue_families(&hues) == 1, "one family");
     }
-
-    /// Four hues a quarter turn apart are four families; this probe claims they fit three and must fail.
-    #[cfg(kani)]
-    #[kani::proof]
-    #[kani::unwind(12)]
-    fn rejects_a_fourth_hue_family() {
-        kani::assert(
-            hue_families(&[0, 900, 1800, 2700]) <= MAX_HUES,
-            "NEGATIVE_PALETTE_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -696,7 +685,6 @@ mod tests {
         assert_eq!(hues(3900, Harmony::Mono), [300, 300, 300]);
         assert_eq!(hues(3500, Harmony::Analogous), [3500, 200, 3200]);
         assert_eq!(hues(0, Harmony::Triadic), [0, 1200, 2400]);
-        assert_eq!(hue_families(&[0, 900, 1800, 2700]), 4);
         assert_eq!(hue_families(&[100, 200, 3500]), 1);
         assert_eq!(hue_families(&[0, 310]), 2);
     }
@@ -1068,5 +1056,10 @@ mod tests {
         assert_eq!(Mode::from_name("dark"), Some(Mode::Dark));
         assert_eq!(Harmony::from_name("split"), Some(Harmony::Split));
         assert_eq!(Harmony::from_name("tetradic"), None);
+    }
+
+    #[test]
+    fn rejects_counting_four_distant_hues_as_three_families() {
+        assert_eq!(hue_families(&[0, 900, 1800, 2700]), 4);
     }
 }

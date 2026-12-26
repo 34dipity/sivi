@@ -20,11 +20,10 @@ pub struct Manifest {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "verifier", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Obligation {
-    /// Every harness in `source` must pass with its covers reached, and every probe must fail on its assertion.
+    /// Kani must prove each declared property and reach every cover.
     Kani {
         source: String,
         harnesses: Vec<Harness>,
-        probes: Vec<Probe>,
     },
     /// Every function listed must verify under the pinned Verus with its specification, for inputs of any size.
     Verus {
@@ -75,14 +74,6 @@ pub struct Harness {
     pub contract: String,
     pub input_domain: String,
     pub bound: String,
-}
-
-/// A rejecting probe: a harness that asserts a false claim and must fail on the named assertion.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Probe {
-    pub harness: String,
-    pub assertion: String,
 }
 
 /// The manifest of a checkout, or an empty one when the file is absent.
@@ -190,22 +181,19 @@ distinct_states = 8
     }
 
     #[test]
-    fn a_kani_obligation_names_its_harnesses_and_probes() {
+    fn a_kani_obligation_names_only_its_symbolic_harnesses() {
         let manifest: Manifest = toml::from_str(
             r#"
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [{ name = "fits", covers = 2, contract = "c", input_domain = "i", bound = "b" }]
-probes = [{ harness = "rejects_x", assertion = "NEGATIVE_FIT_CONTROL" }]
 "#,
         )
         .unwrap();
         let [
             Obligation::Kani {
-                source,
-                harnesses,
-                probes,
+                source, harnesses, ..
             },
         ] = manifest.obligation.as_slice()
         else {
@@ -213,7 +201,15 @@ probes = [{ harness = "rejects_x", assertion = "NEGATIVE_FIT_CONTROL" }]
         };
         assert_eq!(source, "crates/sivi-core/src/fit_rules.rs");
         assert_eq!(harnesses[0].covers, 2);
-        assert_eq!(probes[0].assertion, "NEGATIVE_FIT_CONTROL");
+        let stale = r#"
+[[obligation]]
+verifier = "kani"
+source = "crates/sivi-core/src/fit_rules.rs"
+harnesses = []
+probes = [{ harness = "rejects_x", assertion = "NEGATIVE_FIT_CONTROL" }]
+"#;
+        let refusal = toml::from_str::<Manifest>(stale);
+        assert!(matches!(refusal, Err(error) if error.to_string().contains("probes")));
         toml::from_str::<Manifest>("[[obligation]]\nverifier = \"lean\"\n").unwrap_err();
         assert!(
             toml::from_str::<Manifest>("")

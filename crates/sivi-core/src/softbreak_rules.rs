@@ -87,15 +87,6 @@ mod proofs {
         kani::cover!(joiner(before, after) == Joiner::Nothing);
         kani::cover!(joiner(before, after) == Joiner::Space && is_east_asian(before));
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_joining_latin_words_without_a_space() {
-        kani::assert(
-            joiner('a', 'b') == Joiner::Nothing,
-            "NEGATIVE_SOFTBREAK_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -138,10 +129,14 @@ mod tests {
     fn japanese_prose_joins_and_latin_prose_keeps_its_space() {
         assert_eq!(joiner('る', '。'), Joiner::Nothing);
         assert_eq!(joiner('漢', 'あ'), Joiner::Nothing);
-        assert_eq!(joiner('a', 'b'), Joiner::Space);
         assert_eq!(joiner('語', 'a'), Joiner::Space);
         assert_eq!(joiner('a', '語'), Joiner::Space);
         assert!(is_east_asian('ー'));
         assert!(!is_east_asian('-'));
+    }
+
+    #[test]
+    fn rejects_joining_latin_words_without_a_space() {
+        assert_eq!(joiner('a', 'b'), Joiner::Space);
     }
 }

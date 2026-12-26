@@ -49,8 +49,10 @@ const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build
 pub struct Harnesses {
     /// The proofs, which must pass.
     pub proofs: Vec<String>,
-    /// The rejecting probes, named `rejects_*`, which must fail on their assertion.
+    /// Fixed examples that still carry `#[kani::proof]`.
     pub probes: Vec<String>,
+    /// Whether an enabled unit test checks a fixed input.
+    pub has_example: bool,
     /// The free functions that carry a Verus specification, which the manifest declares under `verus`.
     pub specifications: Vec<String>,
 }
@@ -81,8 +83,18 @@ impl Visit<'_> for StdUse {
 #[derive(Default)]
 struct KaniHarnesses {
     found: Harnesses,
+    excludes_tests: bool,
     /// The inline modules enclosing the current item, outermost first.
     modules: Vec<String>,
+}
+
+fn admits_tests(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().all(|attr| {
+        !attr.path().is_ident("ignore")
+            && !attr.path().is_ident("cfg_attr")
+            && (!attr.path().is_ident("cfg")
+                || attr.parse_args::<syn::Ident>().is_ok_and(|id| id == "test"))
+    })
 }
 
 fn is_kani_proof(attribute: &syn::Attribute) -> bool {
@@ -114,13 +126,23 @@ impl KaniHarnesses {
 
 impl Visit<'_> for KaniHarnesses {
     fn visit_item_mod(&mut self, item: &syn::ItemMod) {
+        let outer = self.excludes_tests;
+        self.excludes_tests |= !admits_tests(&item.attrs);
         self.modules.push(item.ident.to_string());
         syn::visit::visit_item_mod(self, item);
         self.modules.pop();
+        self.excludes_tests = outer;
     }
 
     fn visit_item_fn(&mut self, item: &syn::ItemFn) {
         let name = item.sig.ident.to_string();
+        if !self.excludes_tests
+            && name.starts_with("rejects_")
+            && item.attrs.iter().any(|attr| attr.path().is_ident("test"))
+            && admits_tests(&item.attrs)
+        {
+            self.found.has_example = true;
+        }
         if item.attrs.iter().any(is_kani_proof) {
             let qualified = self.qualified(&name);
             if name.starts_with("rejects_") {
@@ -276,24 +298,7 @@ fn rule_findings(root: &Path, findings: &mut Vec<String>) -> Result<()> {
     let core_source = root.join(CORE).join("src");
     let discovered = crate::proofs::discover(root)?;
     let manifest = crate::obligations::load(root)?;
-    let sources = |source: &str| fs::read_to_string(&root.join(source));
-    findings.extend(crate::proofs::inventory_findings(
-        &discovered,
-        &manifest,
-        &sources,
-    ));
-    for (path, found) in &discovered {
-        if found.proofs.is_empty() {
-            findings.push(format!(
-                "{path}: a rule module proves its decision with a `#[kani::proof]` harness in the same file"
-            ));
-        }
-        if found.probes.is_empty() {
-            findings.push(format!(
-                "{path}: a rule module shows its proof is not vacuous with a `rejects_*` harness that fails on a named assertion"
-            ));
-        }
-    }
+    findings.extend(crate::proofs::declaration_findings(&discovered, &manifest));
     for member in members(root)? {
         let source = member.join("src");
         if source.starts_with(&core_source) {
@@ -510,23 +515,37 @@ mod tests {
         let root = fixture.path();
         clean_checkout(root);
         let module = root.join(CORE).join("src/count_rules.rs");
-        let source = r#"
+        let source = r"
 #[kani::proof]
 fn count_is_positive() { kani::cover!(true); assert!(1 > 0); }
-#[kani::proof]
-fn rejects_zero() { assert!(0 > 0, "NEGATIVE_COUNT_CONTROL"); }
-"#;
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rejects_zero() { assert_ne!(0, 1); }
+}
+";
         let manifest = r#"
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/count_rules.rs"
 harnesses = [{ name = "count_is_positive", covers = 1, contract = "positive", input_domain = "one", bound = "complete" }]
-probes = [{ harness = "rejects_zero", assertion = "NEGATIVE_COUNT_CONTROL" }]
 "#;
         fs::write(&module, source.as_bytes()).unwrap();
         let path = root.join(crate::obligations::MANIFEST);
         fs::write(&path, manifest.as_bytes()).unwrap();
         assert_eq!(findings(root).unwrap(), Vec::<String>::new());
+        for disabled in [
+            source.replace("#[cfg(test)]", "#[cfg(kani)]"),
+            source.replace("#[test]", "#[test] #[ignore]"),
+            source.replace("#[test]", "#[test] #[cfg_attr(test, ignore)]"),
+            source.replace("#[test]", "#[test] #[cfg(any())]"),
+            source.replace("#[test]", ""),
+            source.replace("rejects_zero", "accepts_one"),
+        ] {
+            fs::write(&module, disabled.as_bytes()).unwrap();
+            let report = findings(root).unwrap().join("\n");
+            assert!(report.contains("rejects_*"), "{report}");
+        }
         let renamed = source.replace("count_is_positive", "count_exceeds_zero");
         fs::write(&module, renamed.as_bytes()).unwrap();
         let report = findings(root).unwrap().join("\n");

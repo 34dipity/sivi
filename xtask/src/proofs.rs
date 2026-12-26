@@ -1,7 +1,7 @@
 //! The proof gate: every verifier of the obligation manifest, each shown to refuse a false claim.
 
 use crate::containers::{self, Campaign};
-use crate::obligations::{self, Harness, Manifest, Obligation, Probe};
+use crate::obligations::{self, Harness, Manifest, Obligation};
 use crate::structure::{self, CORE, Harnesses};
 use crate::tool::{self, FUZZ_VERSION, KANI_VERSION, MUTANTS_VERSION, Tool};
 use crate::{fs, portable, verus};
@@ -307,7 +307,10 @@ fn check_negative(report: &KaniReport, harness: &str, assertion: &str) -> Result
             && result.checks.iter().any(|check| {
                 check.status == "Failure"
                     && check.category == "assertion"
-                    && check.description.contains(assertion)
+                    && check
+                        .description
+                        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                        .any(|word| word == assertion)
             }),
         "the negative control {harness} needs the expected assertion counterexample `{assertion}`, not a tool error"
     );
@@ -367,20 +370,29 @@ fn sorted(names: &[String]) -> Vec<String> {
 
 /// Every way the manifest disagrees with the harnesses the rule modules define.
 #[must_use]
-pub fn inventory_findings(
+pub fn declaration_findings(
     discovered: &[(String, Harnesses)],
     manifest: &Manifest,
-    sources: &dyn Fn(&str) -> Result<String>,
 ) -> Vec<String> {
     let mut findings = Vec::new();
     for (source, found) in discovered {
-        let Some(Obligation::Kani { harnesses, probes, .. }) = manifest
+        if found.proofs.is_empty() {
+            findings.push(format!(
+                "{source}: a rule module proves its decision with a `#[kani::proof]` harness in the same file"
+            ));
+        }
+        if !found.has_example {
+            findings.push(format!(
+                "{source}: a rule module shows a fixed input in an enabled `rejects_*` test"
+            ));
+        }
+        let Some(Obligation::Kani { harnesses, .. }) = manifest
             .obligation
             .iter()
             .find(|obligation| matches!(obligation, Obligation::Kani { source: declared, .. } if declared == source))
         else {
             findings.push(format!(
-                "{source} declares no Kani obligation in {}; add one naming its harnesses and probes",
+                "{source} declares no Kani obligation in {}; add one naming its symbolic harnesses",
                 obligations::MANIFEST
             ));
             continue;
@@ -396,32 +408,18 @@ pub fn inventory_findings(
                 declared.join(", ")
             ));
         }
-        let declared_probes: Vec<String> =
-            probes.iter().map(|probe| probe.harness.clone()).collect();
-        if sorted(&declared_probes) != sorted(&found.probes) {
+        if !found.probes.is_empty() {
             findings.push(format!(
-                "{source} defines the probes {} but the manifest declares {}",
-                found.probes.join(", "),
-                declared_probes.join(", ")
+                "{source}: move fixed `rejects_*` inputs to native tests"
             ));
         }
-        for probe in probes {
-            match sources(source) {
-                Ok(text) if text.contains(&probe.assertion) => {}
-                Ok(_) => findings.push(format!(
-                    "{source} never asserts `{}`, which the probe {} declares",
-                    probe.assertion, probe.harness
-                )),
-                Err(error) => findings.push(format!("{source} cannot be read: {error:#}")),
-            }
-        }
     }
-    findings.extend(declaration_findings(discovered, manifest));
+    findings.extend(contract_findings(discovered, manifest));
     findings.extend(specification_findings(discovered, manifest));
     findings
 }
 
-fn declaration_findings(discovered: &[(String, Harnesses)], manifest: &Manifest) -> Vec<String> {
+fn contract_findings(discovered: &[(String, Harnesses)], manifest: &Manifest) -> Vec<String> {
     let mut findings = Vec::new();
     let mut declared = std::collections::BTreeSet::new();
     for obligation in &manifest.obligation {
@@ -500,18 +498,18 @@ fn specification_findings(discovered: &[(String, Harnesses)], manifest: &Manifes
     findings
 }
 
-fn run_probe(root: &Path, scratch: &Path, manifest: Option<&Path>, probe: &Probe) -> Result<()> {
-    let target = scratch.join("target");
-    let report = scratch.join(format!("probe-{}.json", probe.harness));
-    let mut command = kani_command(root, manifest, &target, &report);
-    command.args(["--harness", &probe.harness]);
+fn run_kani_fixture(root: &Path, scratch: &Path) -> Result<()> {
+    let manifest = root.join(KANI_FIXTURE).join("Cargo.toml");
+    let report = scratch.join("fixture.json");
+    let mut command = kani_command(root, Some(&manifest), &scratch.join("target"), &report);
+    command.args(["--harness", KANI_FIXTURE_HARNESS]);
     let passed = tool::status(&mut command, "cargo kani")?;
-    ensure!(
-        !passed,
-        "the deliberately false assertion passed: {}",
-        probe.harness
-    );
-    check_negative(&read_report(&report)?, &probe.harness, &probe.assertion)
+    ensure!(!passed, "the Kani fixture accepted a false assertion");
+    check_negative(
+        &read_report(&report)?,
+        KANI_FIXTURE_HARNESS,
+        KANI_FIXTURE_ASSERTION,
+    )
 }
 
 /// The harness name Kani matches with `--exact`: the source file's module followed by the name inside it.
@@ -532,8 +530,7 @@ fn verify_kani(root: &Path) -> Result<()> {
     )?;
     let discovered = discover(root)?;
     let manifest = obligations::load(root)?;
-    let sources = |source: &str| fs::read_to_string(&root.join(source));
-    let findings = inventory_findings(&discovered, &manifest, &sources);
+    let findings = declaration_findings(&discovered, &manifest);
     ensure!(
         findings.is_empty(),
         "the proof inventory is stale:\n{}",
@@ -570,32 +567,10 @@ fn verify_kani(root: &Path) -> Result<()> {
         }
         tool::succeed(&mut command, "cargo kani")?;
         check_positive(&read_report(&report)?, &harnesses)?;
-        for obligation in &manifest.obligation {
-            let Obligation::Kani { source, probes, .. } = obligation else {
-                continue;
-            };
-            for probe in probes {
-                let probe = Probe {
-                    harness: qualify(source, &probe.harness),
-                    assertion: probe.assertion.clone(),
-                };
-                run_probe(root, &scratch, None, &probe)?;
-            }
-        }
     } else {
         eprintln!("kani: the core defines no rule module yet, so only the fixture runs");
     }
-    let fixture = Probe {
-        harness: KANI_FIXTURE_HARNESS.to_owned(),
-        assertion: KANI_FIXTURE_ASSERTION.to_owned(),
-    };
-    run_probe(
-        root,
-        &scratch,
-        Some(&root.join(KANI_FIXTURE).join("Cargo.toml")),
-        &fixture,
-    )
-    .context("the Kani fixture must be refused")
+    run_kani_fixture(root, &scratch).context("the Kani fixture must be refused")
 }
 
 /// Miri runs the tests through nextest, whose `miri` profile ends any test that outlives its budget and names it.
@@ -1096,7 +1071,7 @@ pub fn scratch(root: &Path) -> PathBuf {
 mod tests {
     use super::{
         Harness, Harnesses, KaniReport, MISSED_SUMMARY, Manifest, Options, Outcomes, Step,
-        TIMEOUT_SUMMARY, check_negative, check_positive, inventory_findings,
+        TIMEOUT_SUMMARY, check_negative, check_positive, declaration_findings,
     };
 
     fn complete_campaign() -> Outcomes {
@@ -1672,6 +1647,8 @@ mod tests {
     #[test]
     fn a_negative_report_needs_the_named_assertion_and_no_tool_error() {
         check_negative(&negative(), "rejects_x", "NEGATIVE_X_CONTROL").unwrap();
+        let prefix = check_negative(&negative(), "rejects_x", "NEGATIVE_X");
+        assert!(matches!(prefix, Err(error) if error.to_string().contains("expected assertion")));
         check_negative(&negative(), "rejects_x", "NEGATIVE_OTHER").unwrap_err();
         check_negative(&negative(), "rejects_y", "NEGATIVE_X_CONTROL").unwrap_err();
         let mut solver = negative();
@@ -1685,21 +1662,25 @@ mod tests {
             "crates/sivi-core/src/fit_rules.rs".to_owned(),
             Harnesses {
                 proofs: vec!["fits".to_owned()],
-                probes: vec!["rejects_x".to_owned()],
+                has_example: true,
                 specifications: vec!["fit".to_owned()],
+                ..Harnesses::default()
             },
         )]
     }
 
     #[test]
-    fn the_workspace_declares_each_current_harness_and_probe() {
+    fn the_workspace_declares_each_symbolic_harness() {
         let root = crate::root().unwrap();
         let discovered = super::discover(&root).unwrap();
         let manifest = crate::obligations::load(&root).unwrap();
-        let sources = |source: &str| crate::fs::read_to_string(&root.join(source));
         assert_ne!(discovered, Vec::new());
+        for (path, found) in &discovered {
+            assert!(found.has_example, "{path}");
+            assert_eq!(found.probes, Vec::<String>::new(), "{path}");
+        }
         assert_eq!(
-            inventory_findings(&discovered, &manifest, &sources),
+            declaration_findings(&discovered, &manifest),
             Vec::<String>::new()
         );
     }
@@ -1712,13 +1693,11 @@ mod tests {
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [{ name = "fits", covers = 1, contract = "yes", input_domain = "any", bound = "all" }]
-probes = [{ harness = "rejects_x", assertion = "NEGATIVE_FIT_CONTROL" }]
 
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [{ name = "fits", covers = 1, contract = "  ", input_domain = "", bound = " " }]
-probes = []
 
 [[obligation]]
 verifier = "verus"
@@ -1727,8 +1706,7 @@ functions = [{ name = "fit_rules::fit", contract = "" }]
 "#,
         )
         .unwrap();
-        let sources = |_: &str| Ok("NEGATIVE_FIT_CONTROL".to_owned());
-        let findings = inventory_findings(&discovered(), &manifest, &sources);
+        let findings = declaration_findings(&discovered(), &manifest);
         let report = findings.join("\n");
         assert!(report.contains("fit_rules.rs repeats a Kani declaration"));
         for field in ["contract", "input_domain", "bound"] {
@@ -1746,7 +1724,6 @@ functions = [{ name = "fit_rules::fit", contract = "" }]
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [{ name = "fits", covers = 1, contract = "c", input_domain = "i", bound = "b" }]
-probes = [{ harness = "rejects_x", assertion = "NEGATIVE_FIT_CONTROL" }]
 
 [[obligation]]
 verifier = "verus"
@@ -1755,33 +1732,27 @@ functions = [{ name = "fit_rules::fit", contract = "c" }]
 "#,
         )
         .unwrap();
-        let sources = |_: &str| Ok("assert!(x, \"NEGATIVE_FIT_CONTROL\")".to_owned());
         assert_eq!(
-            inventory_findings(&discovered, &manifest, &sources),
+            declaration_findings(&discovered, &manifest),
             Vec::<String>::new()
         );
-        let missing = |_: &str| Ok(String::new());
-        let unasserted = inventory_findings(&discovered, &manifest, &missing);
-        assert!(
-            unasserted
-                .iter()
-                .any(|finding| finding.contains("never asserts")),
-            "{unasserted:?}"
-        );
-        let unreadable = |_: &str| Err(anyhow::anyhow!("gone"));
-        let lost = inventory_findings(&discovered, &manifest, &unreadable);
-        assert!(
-            lost.iter()
-                .any(|finding| finding.contains("cannot be read")),
-            "{lost:?}"
-        );
-        let undeclared = inventory_findings(&discovered, &Manifest::default(), &sources);
+        let mut fixed = discovered.clone();
+        let (_, entry) = fixed.first_mut().unwrap();
+        entry.probes.push("rejects_zero".to_owned());
+        let misplaced = declaration_findings(&fixed, &manifest);
+        assert!(misplaced.iter().any(|line| line.contains("native tests")));
+        let mut missing = discovered.clone();
+        let (_, without_example) = missing.first_mut().unwrap();
+        without_example.has_example = false;
+        let failures = declaration_findings(&missing, &manifest);
+        assert!(failures.iter().any(|line| line.contains("enabled")));
+        let undeclared = declaration_findings(&discovered, &Manifest::default());
         assert!(
             undeclared
                 .iter()
                 .any(|finding| finding.contains("declares no Kani obligation"))
         );
-        let stale = inventory_findings(&[], &manifest, &sources);
+        let stale = declaration_findings(&[], &manifest);
         assert!(
             stale
                 .iter()
@@ -1791,14 +1762,12 @@ functions = [{ name = "fit_rules::fit", contract = "c" }]
 
     #[test]
     fn the_inventory_holds_the_verus_specifications_to_the_manifest() {
-        let sources = |_: &str| Ok("assert!(x, \"NEGATIVE_FIT_CONTROL\")".to_owned());
         let unspecified: Manifest = toml::from_str(
             r#"
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [{ name = "fits", covers = 1, contract = "c", input_domain = "i", bound = "b" }]
-probes = [{ harness = "rejects_x", assertion = "NEGATIVE_FIT_CONTROL" }]
 
 [[obligation]]
 verifier = "verus"
@@ -1807,7 +1776,7 @@ functions = [{ name = "fit_rules::other", contract = "c" }]
 "#,
         )
         .unwrap();
-        let mismatched = inventory_findings(&discovered(), &unspecified, &sources);
+        let mismatched = declaration_findings(&discovered(), &unspecified);
         assert!(
             mismatched
                 .iter()

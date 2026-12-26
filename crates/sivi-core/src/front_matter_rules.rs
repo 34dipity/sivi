@@ -366,12 +366,6 @@ mod proofs {
         kani::cover!(placement(key, position) == Placement::HeadOnly);
         kani::cover!(placement(key, position) == Placement::SlideOnly);
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_a_capitalized_name_as_an_identifier() {
-        kani::assert(is_identifier(b"Main"), "NEGATIVE_FRONT_MATTER_CONTROL");
-    }
 }
 
 #[cfg(test)]
@@ -472,5 +466,10 @@ mod tests {
         assert!(short_text_fits(1));
         assert!(short_text_fits(MAX_SHORT_TEXT));
         assert!(!short_text_fits(MAX_SHORT_TEXT.saturating_add(1)));
+    }
+
+    #[test]
+    fn rejects_a_capitalized_name_as_an_identifier() {
+        assert!(!is_identifier(b"Main"));
     }
 }

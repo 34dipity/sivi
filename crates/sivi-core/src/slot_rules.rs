@@ -227,32 +227,6 @@ mod proofs {
         kani::cover!(choice == Choice::NoSlot);
         kani::cover!(slots.iter().any(|slot| slot.binds == Binding::Flow));
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_a_title_slot_as_a_home_for_flow_content() {
-        use crate::ir::BlockKind;
-        use crate::theme::{BlockKindSet, Capacity};
-        let title = SlotGrammar {
-            binds: Binding::Title,
-            accepts: BlockKindSet::EMPTY.with(BlockKind::Paragraph),
-            required: true,
-            follows: None,
-            capacity: Capacity::default(),
-        };
-        let block = BlockFacts {
-            kind: BlockKind::Paragraph,
-            items: 0,
-            depth: 0,
-            rows: 0,
-            columns: 0,
-            lines: 0,
-        };
-        kani::assert(
-            choose(&[title], &[0], None, block) == Choice::Slot(0),
-            "NEGATIVE_SLOT_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -407,5 +381,19 @@ mod tests {
         ] {
             proofs::spec_choice(&slots, &filled, last, facts);
         }
+    }
+
+    #[test]
+    fn rejects_a_title_slot_as_a_home_for_flow_content() {
+        let accepts = BlockKindSet::EMPTY.with(BlockKind::Paragraph);
+        let title = SlotGrammar {
+            binds: Binding::Title,
+            required: true,
+            ..flow(accepts, None, None)
+        };
+        assert_eq!(
+            choose(&[title], &[0], None, block(BlockKind::Paragraph)),
+            Choice::NoSlot
+        );
     }
 }

@@ -298,12 +298,6 @@ mod proofs {
         kani::cover!(fault == Some(BackdropFault::Accepts));
         kani::cover!(fault == Some(BackdropFault::Blocks));
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_a_gap_in_the_section_numbers() {
-        kani::assert(missing_section(&[1, 3]).is_none(), "NEGATIVE_THEME_CONTROL");
-    }
 }
 
 #[cfg(test)]
@@ -384,7 +378,6 @@ mod tests {
                 "{sections:?}"
             );
         }
-        assert_eq!(missing_section(&[1, 3]), Some(2));
         assert_eq!(missing_section(&[1, 1]), Some(2));
         assert_eq!(missing_section(&[0]), Some(1));
         assert_eq!(missing_section(&[2, 1]), None);
@@ -449,5 +442,10 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn rejects_a_gap_in_the_section_numbers() {
+        assert_eq!(missing_section(&[1, 3]), Some(2));
     }
 }

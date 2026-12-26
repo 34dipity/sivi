@@ -130,21 +130,6 @@ mod proofs {
         kani::cover!(verdict == SplitVerdict::NothingFits);
         kani::cover!(matches!(verdict, SplitVerdict::SplitAfter(_)));
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_a_split_that_is_not_the_longest_fitting_prefix() {
-        let prefixes = [
-            Length::from_millipoints(10),
-            Length::from_millipoints(20),
-            Length::from_millipoints(30),
-        ];
-        let verdict = split_point(&prefixes, Length::from_millipoints(25), Length::ZERO);
-        kani::assert(
-            verdict == SplitVerdict::SplitAfter(0),
-            "NEGATIVE_SPLIT_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -205,5 +190,15 @@ mod tests {
             SplitVerdict::SplitAfter(0)
         );
         assert_eq!(split_point(&[], unit(0), EPSILON), SplitVerdict::AllFit);
+    }
+
+    #[test]
+    fn rejects_a_split_that_is_not_the_longest_fitting_prefix() {
+        let prefixes = millipoints(&[10, 20, 30]);
+        let limit = Length::from_millipoints(25);
+        assert_eq!(
+            split_point(&prefixes, limit, Length::ZERO),
+            SplitVerdict::SplitAfter(1)
+        );
     }
 }
