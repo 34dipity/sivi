@@ -71,7 +71,8 @@ pub fn rect(rect: TypstRect) -> Result<Rect, Unrepresentable> {
 #[cfg(test)]
 mod tests {
     use super::{MAX_POINTS, MILLIPOINTS_PER_POINT_F64, length, rect};
-    use sivi_core::length::{Length, MILLIPOINTS_PER_POINT};
+    use sivi_core::fit_rules::{Fit, fit};
+    use sivi_core::length::{EPSILON, Length, MILLIPOINTS_PER_POINT};
     use typst::layout::{Abs, Point, Rect};
 
     #[test]
@@ -96,6 +97,68 @@ mod tests {
         length(Abs::inf()).unwrap_err();
         length(Abs::pt(f64::INFINITY)).unwrap_err();
         length(Abs::pt(MAX_POINTS * 2.0)).unwrap_err();
+    }
+
+    #[test]
+    fn the_endpoints_and_their_inner_neighbors_are_representable() {
+        let bound = Length::from_points(1_000_000_000).unwrap();
+        let inner = MAX_POINTS.next_down();
+        let outer = MAX_POINTS.next_up();
+        for points in [inner, MAX_POINTS] {
+            assert_eq!(length(Abs::pt(points)), Ok(bound));
+            assert_eq!(
+                length(Abs::pt(-points)),
+                Ok(Length::ZERO.checked_sub(bound).unwrap())
+            );
+        }
+        for points in [outer, -outer, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(length(Abs::pt(points)).unwrap_err().points, points);
+        }
+    }
+
+    #[test]
+    fn half_millipoints_round_away_from_zero() {
+        let half = 0.000_5_f64;
+        for (points, expected) in [(half.next_down(), 0), (half, 1), (half.next_up(), 1)] {
+            assert_eq!(
+                length(Abs::pt(points)),
+                Ok(Length::from_millipoints(expected))
+            );
+            assert_eq!(
+                length(Abs::pt(-points)),
+                Ok(Length::from_millipoints(-expected))
+            );
+        }
+    }
+
+    #[test]
+    fn the_fit_changes_when_rounding_pushes_the_excess_past_the_tolerance() {
+        let threshold = MAX_POINTS - 0.010_5;
+        let overflow = Fit::Overflows {
+            by: Length::from_millipoints(11),
+        };
+        let converted = |points| length(Abs::pt(points)).unwrap();
+        for (limit, expected) in [
+            (threshold.next_down(), overflow),
+            (threshold, Fit::Fits),
+            (threshold.next_up(), Fit::Fits),
+        ] {
+            assert_eq!(
+                fit(converted(MAX_POINTS), converted(limit), EPSILON),
+                expected
+            );
+            assert_eq!(
+                fit(converted(-limit), converted(-MAX_POINTS), EPSILON),
+                expected
+            );
+        }
+        let measured = converted(0.010_5);
+        let half = 0.000_5_f64;
+        assert_eq!(
+            fit(measured, converted(half.next_down()), EPSILON),
+            overflow
+        );
+        assert_eq!(fit(measured, converted(half), EPSILON), Fit::Fits);
     }
 
     #[test]
