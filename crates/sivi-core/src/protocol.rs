@@ -72,6 +72,15 @@ impl MeasureLabel {
     }
 }
 
+impl BoxIndex {
+    /// The box that `label` names, or nothing when it labels a marker.
+    #[must_use]
+    pub fn named(label: &str) -> Option<Self> {
+        let position = label.strip_prefix(BOX_PREFIX)?.parse();
+        position.map_or(None, |index| Some(Self(index)))
+    }
+}
+
 impl BoxLabel {
     #[must_use]
     pub fn new(index: BoxIndex) -> Self {
@@ -104,7 +113,7 @@ impl fmt::Display for MeasureLabel {
 
 #[cfg(test)]
 mod tests {
-    use super::{MeasureLabel, RegionIndex, SlideIndex, SlideLabel};
+    use super::{BoxIndex, BoxLabel, MeasureLabel, RegionIndex, SlideIndex, SlideLabel};
 
     #[test]
     fn labels_spell_their_indices() {
@@ -121,5 +130,16 @@ mod tests {
             alloc::format!("{}", MeasureLabel::new(SlideIndex(0), RegionIndex(0))),
             "sivi-m-0-0"
         );
+    }
+
+    #[test]
+    fn the_label_of_a_box_names_it_and_the_label_of_a_marker_names_none() {
+        let label = BoxLabel::new(BoxIndex(12));
+        assert_eq!(label.as_str(), "sivi-b-12");
+        assert_eq!(BoxIndex::named(label.as_str()), Some(BoxIndex(12)));
+        let marker = MeasureLabel::new(SlideIndex(1), RegionIndex(2));
+        assert_eq!(BoxIndex::named(marker.as_str()), None);
+        assert_eq!(BoxIndex::named("sivi-b-"), None);
+        assert_eq!(BoxIndex::named("sivi-b-1-2"), None);
     }
 }
