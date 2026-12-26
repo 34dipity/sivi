@@ -11,7 +11,7 @@ use crate::length::{EPSILON, Length, Point, Rect, Size};
 use crate::measure::{Expected, ExpectedBox, Held, Leaf, Measurement, PageNumber, RegionMeasure};
 use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
-use crate::split_rules::{SplitVerdict, part_at, split_point};
+use crate::split_rules::{SplitVerdict, split_point};
 use crate::theme::{Binding, Decor, Master, Slot, Theme};
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -45,8 +45,8 @@ struct Site<'a> {
     measure: &'a RegionMeasure,
     /// The frame that the content got on the page.
     frame: Rect,
-    /// The items that the content drew.
-    items: Vec<&'a Leaf>,
+    /// The box of each block: the position of the block, its frame, and the items it drew.
+    boxes: Vec<(usize, Rect, Vec<&'a Leaf>)>,
 }
 
 impl Site<'_> {
@@ -69,19 +69,7 @@ impl Site<'_> {
         fit(apart.max(past), Length::ZERO, EPSILON) != Fit::Fits
     }
 
-    /// The block that drew `item`, by the height of the middle of the item.
-    ///
-    /// The height counts as a little less, because a table draws a rule on its lower edge.
-    fn part_of(&self, item: &Leaf) -> usize {
-        let Rect { origin, size } = item.extent;
-        let half = Length::from_millipoints(size.height.0.checked_div(HALF).unwrap_or(0));
-        let middle = origin.y.saturating_add(half).saturating_sub(EPSILON);
-        let offset = middle.saturating_sub(self.frame.origin.y);
-        let last = self.region.blocks.len().saturating_sub(1);
-        part_at(self.measure.prefixes.as_slice(), offset).unwrap_or(last)
-    }
-
-    /// How far each block passes the two sides of the region together, by its widest line or item.
+    /// How far each block passes the two sides of its box together, by its widest line or item.
     ///
     /// A shape passes a side only beyond `bleed`.
     fn excesses(&self, bleed: Length) -> BTreeMap<usize, Length> {
@@ -89,9 +77,9 @@ impl Site<'_> {
             let part = usize::try_from(*part).unwrap_or(usize::MAX);
             (part, width.saturating_sub(self.bounds.size.width))
         });
-        let drawn = self.items.iter().map(|item| {
-            let by = item.overrun(self.bounds, bleed);
-            (self.part_of(item), by)
+        let drawn = self.boxes.iter().flat_map(|(part, frame, items)| {
+            let widths = items.iter().map(|item| item.overrun(*frame, bleed));
+            widths.map(|by| (*part, by))
         });
         let mut widest = BTreeMap::new();
         for (part, by) in natural.chain(drawn) {
@@ -223,7 +211,15 @@ impl<'a> Reporter<'a> {
             measurement,
         } = self.measured;
         let (index, placed) = expected.find(measure.slide, Held::Region(measure.region))?;
-        let items = self.items.get(&Some(index));
+        let drawn = expected.boxes.iter().zip(&measurement.boxes).enumerate();
+        let boxes = drawn.filter_map(|(position, (held, drawn))| {
+            let Held::Block(around, part) = held.holds else {
+                return None;
+            };
+            let own = held.slide == measure.slide && around == measure.region;
+            let items = self.items.get(&Some(BoxIndex(position)));
+            own.then(|| (part, drawn.frame, items.cloned().unwrap_or_default()))
+        });
         Some(Site {
             slide,
             master,
@@ -232,7 +228,7 @@ impl<'a> Reporter<'a> {
             bounds: placed.bounds,
             measure,
             frame: measurement.boxes.get(index.0)?.frame,
-            items: items.cloned().unwrap_or_default(),
+            boxes: boxes.collect(),
         })
     }
 
@@ -564,7 +560,7 @@ impl<'a> Reporter<'a> {
                 Some(Decor::PageNumber { .. }) => None,
                 Some(Decor::Rect { .. } | Decor::Image { .. }) | None => {
                     let by = past.width.max(past.height);
-                    if by > EPSILON && !matches!(held.holds, Held::Region(_)) {
+                    if by > EPSILON && !matches!(held.holds, Held::Region(_) | Held::Block(..)) {
                         displaced.get_or_insert((held, by));
                     }
                     continue;
@@ -988,7 +984,7 @@ mod tests {
         deck.head.title = ShortText::new("a").ok();
         let mut measured = measurement(Vec::new(), leaves);
         measured.pages = PageCount(3);
-        for height in heights.into_iter().flat_map(|tall| [tall, 40_000]) {
+        for height in heights.into_iter().flat_map(|tall| [tall, 40_000, 40_000]) {
             let (page, mut frame) = (PageNumber(1), decor.region());
             frame.size.height = mp(height);
             measured.boxes.push(PlacedBox { page, frame });
@@ -1100,16 +1096,11 @@ mod tests {
     }
 
     #[test]
-    fn each_block_answers_for_the_widest_of_its_items_past_the_sides_of_the_region() {
+    fn each_block_answers_for_the_widest_item_of_its_own_box() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
-        let (top, middle, height) = (25_000, 45_000, 50_000);
         let found = |items: Vec<Leaf>| {
-            let content = region(height, &[middle - top, height], &[]);
-            let mut measured = measurement(vec![content], items);
-            let frame = leaf((0, top), (REGION_WIDTH, height)).bounds;
-            let page = PageNumber(1);
-            measured.boxes = vec![PlacedBox { page, frame }];
-            let found = report(&deck, &measured);
+            let content = region(50_000, &[20_000, 50_000], &[]);
+            let found = report(&deck, &measurement(vec![content], items));
             let seen = found.iter().map(|found| {
                 assert_eq!(found.code, Code::HorizontalOverflow);
                 (found.message.clone(), found.primary.as_ref().unwrap().span)
@@ -1120,22 +1111,25 @@ mod tests {
             let message = format!("an item in slot `body` is {by} wider than its region");
             (message, Span::line(line, 1))
         };
-        let line = |left: i64, right: i64, y: i64| leaf((left, y), (right - left, 0));
+        let line = |block: usize, left: i64, right: i64| Leaf {
+            owner: Some(BoxIndex(block)),
+            ..leaf((left, 35_000), (right - left, 0))
+        };
         let rule = |left: i64, right: i64| Leaf {
             kind: ItemKind::Shape,
-            ..line(left, right, middle)
+            ..line(0, left, right)
         };
         let three = vec![
-            line(0, 410_000, 35_000),
-            line(-60_000, 460_000, 40_000),
-            line(-100_000, 400_000, 55_000),
+            line(0, 0, 410_000),
+            line(0, -60_000, 460_000),
+            line(1, -100_000, 400_000),
         ];
         assert_eq!(
             found(three),
             vec![wider("120.000pt", 1), wider("100.000pt", 3)]
         );
-        assert_eq!(found(vec![line(0, 400_010, 40_000)]), Vec::new());
-        let barely = found(vec![line(0, 400_011, 40_000)]);
+        assert_eq!(found(vec![line(0, 0, 400_010)]), Vec::new());
+        let barely = found(vec![line(0, 0, 400_011)]);
         assert_eq!(barely, vec![wider("0.011pt", 1)]);
         assert_eq!(found(vec![rule(-250, 400_250)]), Vec::new());
         let bled = found(vec![rule(-1_250, 401_250)]);
@@ -1150,7 +1144,7 @@ mod tests {
             let mut measured = measurement(vec![content], Vec::new());
             let frame = leaf((0, top), (REGION_WIDTH, height)).bounds;
             let page = PageNumber(1);
-            measured.boxes = vec![PlacedBox { page, frame }];
+            measured.boxes = vec![PlacedBox { page, frame }; 2];
             let found = report(&deck, &measured);
             found.iter().map(|found| found.code).collect::<Vec<_>>()
         };
@@ -1243,7 +1237,7 @@ mod tests {
         };
         let report = |x, width| {
             let number = Leaf {
-                owner: Some(BoxIndex(4)),
+                owner: Some(BoxIndex(6)),
                 ..leaf((x, 515_000), (width, 0))
             };
             report_on_decor(&decor, [20_000; 3], vec![number])

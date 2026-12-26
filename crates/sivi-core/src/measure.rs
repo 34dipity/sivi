@@ -31,6 +31,8 @@ pub struct Expected {
 pub enum Held {
     /// The content bound to a region of the slide.
     Region(RegionIndex),
+    /// The block at a position of that content.
+    Block(RegionIndex, usize),
     /// The picture bound to a region behind the content.
     Backdrop(RegionIndex),
     /// The decor at this position of the master.

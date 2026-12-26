@@ -243,6 +243,12 @@ impl Emitter<'_> {
         label
     }
 
+    /// `content` over the whole width around it, under the label of the box `placed`.
+    fn held(&mut self, placed: ExpectedBox, content: &str) -> String {
+        let label = self.promise(placed);
+        format!("[#block(width: {FULL}, {content}) <{label}>]")
+    }
+
     /// The color `name` as Typst spells it, or black after recording that the theme lacks it.
     fn rgb(&mut self, name: &StyleName) -> String {
         let theme = self.theme;
@@ -571,7 +577,13 @@ impl Emitter<'_> {
                 ));
                 continue;
             };
-            if let Some(part) = self.part(slot, block, sole) {
+            let placed = ExpectedBox {
+                slide: slide_index,
+                holds: Held::Block(region_index, parts.len()),
+                bounds: slot.region,
+            };
+            if let Some(mut part) = self.part(slot, block, sole) {
+                part.code = self.held(placed, &part.code);
                 parts.push(part);
             }
         }
@@ -1406,7 +1418,7 @@ mod tests {
         assert_eq!((index, placed.bounds), (BoxIndex(0), region(0)));
         assert_eq!(emitted.expected.regions.len(), 1);
         assert!(!source.contains("<sivi-m-0-1>"), "{source}");
-        assert_eq!(emitted.expected.boxes.len(), 3);
+        assert_eq!(emitted.expected.boxes.len(), 4);
         assert_eq!(source.matches(", drawn) <sivi-b-").count(), 2, "{source}");
         // The box gives up the shadow's offset, and the three bands each take a third of the opacity.
         assert!(
@@ -1462,6 +1474,18 @@ mod tests {
     }
 
     #[test]
+    fn each_block_goes_down_under_a_label_over_the_width_of_its_region() {
+        let (theme, deck) = (theme(), sample());
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        let blocks = source.matches("[#block(width: 100%, ").count();
+        assert_eq!(blocks, 5, "{source}");
+        let labels = source.matches("<sivi-b-").count();
+        assert_eq!(emitted.expected.boxes.len(), labels, "{source}");
+    }
+
+    #[test]
     fn a_decor_goes_down_under_a_label_over_the_middle_of_its_box() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
@@ -1474,7 +1498,7 @@ mod tests {
         assert_eq!(source.matches(middle).count(), 2, "{source}");
         let labelled = "place(top + left, dy: shift, [#block(width: 400.000pt, drawn) <sivi-b-";
         assert_eq!(source.matches(labelled).count(), 2, "{source}");
-        assert_eq!(emitted.expected.boxes.len(), 5);
+        assert_eq!(emitted.expected.boxes.len(), 10);
     }
 
     #[test]
