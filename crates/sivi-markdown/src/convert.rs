@@ -111,7 +111,7 @@ fn kind_of(value: &NodeValue) -> NodeKind {
             level: heading.level,
             setext: heading.setext,
         },
-        NodeValue::ThematicBreak => NodeKind::ThematicBreak,
+        NodeValue::ThematicBreak(_) => NodeKind::ThematicBreak,
         NodeValue::FootnoteDefinition(_) => NodeKind::FootnoteDefinition,
         NodeValue::Table(_) => NodeKind::Table,
         NodeValue::TableRow(_) => NodeKind::TableRow,
@@ -125,9 +125,9 @@ fn kind_of(value: &NodeValue) -> NodeKind {
             comment: html.starts_with(HTML_COMMENT_START),
         },
         NodeValue::Raw(_) => NodeKind::Raw,
-        NodeValue::Emph => NodeKind::Emph,
-        NodeValue::Strong => NodeKind::Strong,
-        NodeValue::Strikethrough => NodeKind::Strikethrough,
+        NodeValue::Emph(_) => NodeKind::Emph,
+        NodeValue::Strong(_) => NodeKind::Strong,
+        NodeValue::Strikethrough(_) => NodeKind::Strikethrough,
         NodeValue::Highlight => NodeKind::Highlight,
         NodeValue::Insert => NodeKind::Insert,
         NodeValue::Superscript => NodeKind::Superscript,
@@ -145,6 +145,14 @@ fn kind_of(value: &NodeValue) -> NodeKind {
         NodeValue::Alert(_) => NodeKind::Alert,
         NodeValue::Subtext => NodeKind::Subtext,
         NodeValue::BlockDirective(_) => NodeKind::BlockDirective,
+        NodeValue::LinkReferenceDefinition(_)
+        | NodeValue::MathBlock(_)
+        | NodeValue::Callout(_)
+        | NodeValue::CalloutTitle
+        | NodeValue::BlockId(_)
+        | NodeValue::CommentInline(_)
+        | NodeValue::MultilineComment(_)
+        | _ => NodeKind::DisabledExtension,
     }
 }
 
@@ -543,7 +551,7 @@ impl<'a> Converter<'a> {
             return None;
         }
         let data = row.data.borrow();
-        let NodeValue::TableRow(is_header) = data.value else {
+        let NodeValue::TableRow(kind) = &data.value else {
             return None;
         };
         let span = self.span(data.sourcepos);
@@ -562,7 +570,7 @@ impl<'a> Converter<'a> {
             );
         }
         let cells = row.children().map(|cell| self.inlines(cell)).collect();
-        Some((is_header, TableRow { span, cells }))
+        Some((kind.header, TableRow { span, cells }))
     }
 
     fn table(&mut self, node: &'a AstNode<'a>, table: &NodeTable, span: Span) {
@@ -665,11 +673,11 @@ impl<'a> Converter<'a> {
 
 /// The inline a mark node wraps its children in, for the marks the subset admits, or `None` for every other node.
 fn wrapper(value: &NodeValue) -> Option<fn(Vec<Inline>) -> Inline> {
-    if matches!(value, NodeValue::Emph) {
+    if matches!(value, NodeValue::Emph(_)) {
         Some(Inline::Emph)
-    } else if matches!(value, NodeValue::Strong) {
+    } else if matches!(value, NodeValue::Strong(_)) {
         Some(Inline::Strong)
-    } else if matches!(value, NodeValue::Strikethrough) {
+    } else if matches!(value, NodeValue::Strikethrough(_)) {
         Some(Inline::Strike)
     } else if matches!(value, NodeValue::Highlight) {
         Some(Inline::Mark)
@@ -848,6 +856,22 @@ mod tests {
                     Inline::Text(String::from("marked ")),
                     Inline::Emph(vec![Inline::Text(String::from("deep"))]),
                 ]),
+            ]
+        );
+    }
+
+    #[test]
+    fn tildes_of_unequal_length_leave_the_emphasis_after_them() {
+        let converted = slide("~~a~ *b*\n");
+        assert_eq!(codes(&converted), Vec::<Code>::new());
+        let BlockBody::Paragraph(paragraph) = &converted.slide.blocks[0].body else {
+            panic!("a paragraph");
+        };
+        assert_eq!(
+            paragraph.inlines,
+            vec![
+                Inline::Text(String::from("~~a~ ")),
+                Inline::Emph(vec![Inline::Text(String::from("b"))]),
             ]
         );
     }

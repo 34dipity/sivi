@@ -2,7 +2,7 @@
 
 use crate::diagnostic::Code;
 
-/// The kind of a node the Markdown parser yields, mirrored in full so the decision stays total when the parser grows.
+/// The kind of a node the Markdown parser yields, where [`NodeKind::DisabledExtension`] stands for every kind that only an extension the parser leaves off yields.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum NodeKind {
@@ -51,6 +51,7 @@ pub enum NodeKind {
     Alert,
     Subtext,
     BlockDirective,
+    DisabledExtension,
 }
 
 /// The deepest heading a slide holds: `#` binds the title and `##` opens a section.
@@ -127,7 +128,8 @@ pub const fn admit(kind: NodeKind) -> Admission {
         | NodeKind::EscapedTag
         | NodeKind::Alert
         | NodeKind::Subtext
-        | NodeKind::BlockDirective => Admission::Reject(Code::OutsideSubset),
+        | NodeKind::BlockDirective
+        | NodeKind::DisabledExtension => Admission::Reject(Code::OutsideSubset),
     }
 }
 
@@ -192,7 +194,8 @@ mod proofs {
             | NodeKind::EscapedTag
             | NodeKind::Alert
             | NodeKind::Subtext
-            | NodeKind::BlockDirective => false,
+            | NodeKind::BlockDirective
+            | NodeKind::DisabledExtension => false,
         }
     }
 
