@@ -32,7 +32,7 @@ The workflow publishes nothing, and a failed or inconclusive check blocks releas
 There is no existing release-tag or release-PR workflow to extend, so the trigger is `workflow_dispatch`.
 
 The [proof inventory](docs/verification/proofs.md) lists Kani, Verus, model checks, Miri, fuzz corpus replays, mutation testing, and each negative control.
-The project prepares and runs those tools in pinned, bounded containers, including the additional Rust toolchains and SWI-Prolog.
+The project prepares and runs the tools and their Rust toolchains in pinned containers with resource limits.
 
 ## On-demand heavy checks
 
