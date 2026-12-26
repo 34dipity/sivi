@@ -14,7 +14,6 @@ zizmor = "1.33.1"
 "cargo:cargo-mutants" = { version = "27.1.0", os = ["macos", "linux"] }
 "cargo:cargo-fuzz" = { version = "0.13.2", os = ["macos", "linux"] }
 "cargo:cargo-insta" = { version = "1.49.0", os = ["macos", "linux"] }
-"github:Z3Prover/z3" = "z3-5.1.0"
 "github:ouch-org/ouch" = "0.8.3"
 gh = "2.108.0"
 

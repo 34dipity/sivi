@@ -2,7 +2,7 @@
 
 use crate::report::{Report, Skipped};
 use crate::tool::{Tool, capture, checkout, succeed};
-use crate::{adr, code_themes, color_tables, diagnostics, fonts, fs, proofs, smt, structure};
+use crate::{adr, code_themes, color_tables, diagnostics, fonts, fs, proofs, structure};
 use anyhow::{Result, ensure};
 use std::ffi::OsStr;
 use std::io::ErrorKind;
@@ -262,12 +262,7 @@ struct Generated {
     check: fn(&Path) -> Result<()>,
 }
 
-static GENERATED: [Generated; 4] = [
-    Generated {
-        name: "smt",
-        write: smt::generate,
-        check: smt::check,
-    },
+static GENERATED: [Generated; 3] = [
     Generated {
         name: "color-tables",
         write: color_tables::generate,
@@ -382,7 +377,7 @@ pub fn generated(root: &Path) -> Result<()> {
 mod tests {
     use super::{fast_gate, generate, optional, with_suffix};
     use crate::report::Report;
-    use crate::{color_tables, diagnostics, fs, smt};
+    use crate::{color_tables, diagnostics, fs};
     use anyhow::{Context, anyhow};
     use std::io::{Error, ErrorKind};
 
@@ -400,12 +395,10 @@ mod tests {
 
     #[test]
     fn the_fast_gate_refuses_each_stale_generated_file() {
+        assert!(!fast_gate().any(|(name, _)| name == "smt"));
         let checkout = crate::root().unwrap();
         let copy = tempfile::tempdir().unwrap();
         for path in [
-            smt::SOURCE,
-            smt::LEMMAS,
-            smt::NEGATIVE,
             diagnostics::SOURCE,
             diagnostics::CATALOG,
             color_tables::TABLES,
@@ -414,7 +407,6 @@ mod tests {
             fs::write(&copy.path().join(path), &text).unwrap();
         }
         for (name, path) in [
-            ("smt", smt::NEGATIVE),
             ("diagnostics", diagnostics::CATALOG),
             ("color-tables", color_tables::TABLES),
         ] {
@@ -434,19 +426,12 @@ mod tests {
     fn gen_writes_every_file_that_needs_no_container() {
         let checkout = crate::root().unwrap();
         let copy = tempfile::tempdir().unwrap();
-        for path in [smt::SOURCE, diagnostics::SOURCE] {
-            let text = fs::read(&checkout.join(path)).unwrap();
-            fs::write(&copy.path().join(path), &text).unwrap();
-        }
+        let source = fs::read(&checkout.join(diagnostics::SOURCE)).unwrap();
+        fs::write(&copy.path().join(diagnostics::SOURCE), &source).unwrap();
         if let Err(error) = generate(copy.path()) {
             assert_eq!(error.to_string(), "gen failed: repository");
         }
-        for path in [
-            smt::LEMMAS,
-            smt::NEGATIVE,
-            diagnostics::CATALOG,
-            color_tables::TABLES,
-        ] {
+        for path in [diagnostics::CATALOG, color_tables::TABLES] {
             let written = fs::read_to_string(&copy.path().join(path)).unwrap();
             let committed = fs::read_to_string(&checkout.join(path)).unwrap();
             assert_eq!(written, committed, "{path}");

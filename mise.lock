@@ -190,35 +190,6 @@ url = "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_
 url_api = "https://api.github.com/repos/cli/cli/releases/assets/892606619"
 provenance = "github-attestations"
 
-[[tools."github:Z3Prover/z3"]]
-version = "z3-5.1.0"
-backend = "github:Z3Prover/z3"
-specifiers = ["z3-5.1.0"]
-
-[tools."github:Z3Prover/z3"."platforms.linux-arm64"]
-checksum = "sha256:2832cfd43c6862fbaf78834b5f1e35d031b4a87e85456b696c1c6f609cd5609e"
-checksum_source = "mise-versions"
-url = "https://github.com/Z3Prover/z3/releases/download/z3-5.1.0/z3-5.1.0-arm64-glibc-2.38.zip"
-url_api = "https://api.github.com/repos/Z3Prover/z3/releases/assets/516432475"
-
-[tools."github:Z3Prover/z3"."platforms.linux-x64"]
-checksum = "sha256:f47be8d27d3230e823bf1eeede2fe0abaca55bb78d0b59974370e6689a92284a"
-checksum_source = "mise-versions"
-url = "https://github.com/Z3Prover/z3/releases/download/z3-5.1.0/z3-5.1.0-x64-glibc-2.39.zip"
-url_api = "https://api.github.com/repos/Z3Prover/z3/releases/assets/516432374"
-
-[tools."github:Z3Prover/z3"."platforms.macos-arm64"]
-checksum = "sha256:81d29e934fd863079a74af35eecaeaef8047e0e12414d33ca322b358d68383db"
-checksum_source = "mise-versions"
-url = "https://github.com/Z3Prover/z3/releases/download/z3-5.1.0/z3-5.1.0-arm64-osx-13.3.zip"
-url_api = "https://api.github.com/repos/Z3Prover/z3/releases/assets/516432389"
-
-[tools."github:Z3Prover/z3"."platforms.windows-x64"]
-checksum = "sha256:6ff368eaa2f9dc18acf244e736a074df877026bfc83abede6f327ebb95680535"
-checksum_source = "mise-versions"
-url = "https://github.com/Z3Prover/z3/releases/download/z3-5.1.0/z3-5.1.0-x64-win.zip"
-url_api = "https://api.github.com/repos/Z3Prover/z3/releases/assets/516432477"
-
 [[tools."github:ouch-org/ouch"]]
 version = "0.8.3"
 backend = "github:ouch-org/ouch"
