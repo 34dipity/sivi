@@ -2,7 +2,7 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0402]: a code line in slot `code` is 640.800pt wider than its region
+error[E0402]: a code line in slot `code` is 652.800pt wider than the space between the insets
   --> ../../fixtures/decks/fail-code-width/deck.md:9:1
    |
  9 | / ```rust
@@ -13,7 +13,7 @@ error[E0402]: a code line in slot `code` is 640.800pt wider than its region
    | |___^ this code block holds the line
    |
    = note: slide 1, master `code`
-   = note: the longest line is line 2 of the block, 136 characters wide; about 77 characters fit
+   = note: the longest line is line 2 of the block, 136 characters wide; about 75 characters fit
    = note: sivi never wraps or shrinks code; see docs/diagnostics.md#e0402
    = help: break the line, or use a master with a wider slot
 
