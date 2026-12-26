@@ -17,7 +17,7 @@ trim_trailing_whitespace = false
 [*.{yml,yaml,json,json5}]
 indent_size = 2
 
-[*.{typ,pl,als,tla,qnt,smt2}]
+[*.{typ,pl,als,qnt,smt2}]
 indent_size = 2
 
 [justfile]
