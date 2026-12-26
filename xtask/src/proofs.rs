@@ -797,7 +797,6 @@ fn receipt(root: &Path, step: Step, plan: &Plan, campaign: &Campaign<'_>) -> Res
     let version = match step {
         Step::Kani => KANI_VERSION,
         Step::Verus => verus::VERSION,
-        Step::Smt => crate::smt::Z3_VERSION,
         Step::Alloy => crate::alloy::ALLOY_VERSION,
         Step::Quint => crate::quint::QUINT_VERSION,
         Step::Prolog => crate::reference::SWIPL_VERSION,
@@ -813,7 +812,7 @@ fn receipt(root: &Path, step: Step, plan: &Plan, campaign: &Campaign<'_>) -> Res
             Step::Alloy => crate::alloy::image(root)?,
             Step::Quint => crate::quint::image(root)?,
             Step::Prolog => containers::prolog_image(root)?,
-            Step::Kani | Step::Verus | Step::Smt | Step::Miri | Step::Fuzz | Step::Mutants => containers::rust_image(root)?,
+            Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => containers::rust_image(root)?,
         },
         "target": "linux/amd64",
         "limits": {"cpus": 2, "memory_bytes": 4_294_967_296_u64, "swap_bytes": 0, "pids": 256},
@@ -830,7 +829,6 @@ fn verify_native(root: &Path, step: Step) -> Result<()> {
     match step {
         Step::Kani => verify_kani(root)?,
         Step::Verus => verus::verify(root)?,
-        Step::Smt => crate::smt::verify(root)?,
         Step::Alloy | Step::Quint | Step::Prolog => {
             bail!("model verifiers run through the campaign controller")
         }
@@ -900,7 +898,7 @@ pub fn run(root: &Path, options: Options) -> Result<()> {
                 Step::Alloy => crate::alloy::verify(root, &campaign)?,
                 Step::Quint => crate::quint::verify(root, &campaign)?,
                 Step::Prolog => verify_prolog(root, &campaign)?,
-                Step::Kani | Step::Verus | Step::Smt | Step::Miri | Step::Fuzz | Step::Mutants => {
+                Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => {
                     containers::rust_worker(root, &campaign, &["proof-worker", step.name()])?;
                 }
             }
@@ -1045,6 +1043,7 @@ mod tests {
         assert_eq!(Options::from_words(&["--only"]), None);
         assert_eq!(Options::from_words(&["--only", "lean"]), None);
         assert_eq!(Options::from_words(&["--only", "tla"]), None);
+        assert_eq!(Options::from_words(&["--only", "smt"]), None);
         let two = ["--only", "miri", "--only", "kani"];
         assert_eq!(Options::from_words(&two), None);
         assert_eq!(Options::from_words(&["--verbose"]), None);
@@ -1058,7 +1057,6 @@ mod tests {
             [
                 Step::Kani,
                 Step::Verus,
-                Step::Smt,
                 Step::Alloy,
                 Step::Quint,
                 Step::Prolog,
