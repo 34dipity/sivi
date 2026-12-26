@@ -229,6 +229,22 @@ fn a_raw_block_reports_each_highlighted_line_including_blank_lines() {
 }
 
 #[test]
+fn a_code_marker_must_hold_a_nonnegative_width_for_each_line() {
+    let expected = expecting(1, vec![region(0, 0, 1)]);
+    let prefix = "#metadata((slide: 0)) <sivi-slide-0>\n";
+    let body =
+        "#metadata((required: 20pt, prefixes: (20pt,), widths: (<sivi-code-0>,))) <sivi-m-0-0>\n";
+    for widths in ["()", "(4pt, -1pt)", "(1em,)", "(none,)"] {
+        let source = format!("{PAGE}{prefix}{body}#metadata((widths: {widths})) <sivi-code-0>");
+        let compiled = build(&source).unwrap();
+        assert!(matches!(
+            measure(&compiled.document, &expected),
+            Err(ReadBackError::MalformedMarker { label, .. }) if label == "sivi-code-0"
+        ));
+    }
+}
+
+#[test]
 fn an_unbreakable_code_line_leaves_the_region_to_the_right() {
     let source = format!(
         "{PAGE}{}",

@@ -45,7 +45,8 @@ pub const REQUIRED_KEY: &str = "required";
 /// The key of the cumulative heights after each split point in a measurement marker's dictionary.
 pub const PREFIXES_KEY: &str = "prefixes";
 
-/// The key of the natural widths of unbreakable parts in a measurement marker's dictionary.
+/// A region lists a code marker or `none` for each part under this key.
+/// A code marker lists the widths of its lines under the same key.
 pub const WIDTHS_KEY: &str = "widths";
 
 impl SlideLabel {

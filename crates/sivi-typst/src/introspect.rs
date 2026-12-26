@@ -171,6 +171,9 @@ fn code_widths(
         let content = marker(document, &label)?;
         let dict = dictionary(&content, &label)?;
         let lines = lengths(field(dict, WIDTHS_KEY, &label)?, &label)?;
+        if lines.is_empty() || lines.iter().any(|width| *width < Length::ZERO) {
+            return Err(malformed(&label, "expected one or more nonnegative widths"));
+        }
         let part = u32::try_from(index).map_err(|_overflow| malformed(name, "too many parts"))?;
         widths.extend(lines.into_iter().map(|width| (part, width)));
     }
