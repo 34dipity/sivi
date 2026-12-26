@@ -2,7 +2,7 @@
 
 use crate::report::Report;
 use crate::tool::{Tool, capture, succeed};
-use crate::{adr, code_themes, fonts, fs, proofs, smt, structure};
+use crate::{adr, code_themes, color_tables, diagnostics, fonts, fs, proofs, smt, structure};
 use anyhow::{Context, Result};
 use std::io::ErrorKind;
 use std::path::Path;
@@ -200,22 +200,42 @@ fn repository(root: &Path, word: &str) -> Result<()> {
     }
 }
 
-fn everything(root: &Path) -> Result<()> {
+/// A named check, run from the root of the checkout.
+type Step = (&'static str, fn(&Path) -> Result<()>);
+
+/// The comparison of each generated file with its source, none of which needs a container.
+static GENERATED: [Step; 4] = [
+    ("smt", smt::check),
+    ("color-tables", color_tables::check),
+    ("diagnostics", diagnostics::check),
+    ("repository", |root| repository(root, "check")),
+];
+
+static SOURCES: [Step; 12] = [
+    ("rustfmt", |root| rustfmt(root, None)),
+    ("taplo", |root| taplo(root, None)),
+    ("typos", |root| typos(root, None)),
+    ("structure", structure::check),
+    ("fonts", fonts::verify),
+    ("code-themes", code_themes::verify),
+    ("adr", adr::check),
+    ("workflows", workflows),
+    ("clippy", clippy),
+    ("tests", tests),
+    ("deny", deny),
+    ("audit", audit),
+];
+
+fn fast_gate() -> impl Iterator<Item = &'static Step> {
+    GENERATED.iter().chain(&SOURCES)
+}
+
+fn run_steps(root: &Path, what: &str, steps: impl Iterator<Item = &'static Step>) -> Result<()> {
     let mut report = Report::default();
-    report.stage("rustfmt", || rustfmt(root, None));
-    report.stage("taplo", || taplo(root, None));
-    report.stage("typos", || typos(root, None));
-    report.stage("clippy", || clippy(root));
-    report.stage("structure", || structure::check(root));
-    report.stage("fonts", || fonts::verify(root));
-    report.stage("code-themes", || code_themes::verify(root));
-    report.stage("adr", || adr::check(root));
-    report.stage("repository", || repository(root, "check"));
-    report.stage("workflows", || workflows(root));
-    report.stage("tests", || tests(root));
-    report.stage("deny", || deny(root));
-    report.stage("audit", || audit(root));
-    report.finish("check")
+    for (name, check) in steps {
+        report.stage(name, || check(root));
+    }
+    report.finish(what)
 }
 
 fn staged(root: &Path) -> Result<()> {
@@ -246,7 +266,7 @@ fn staged(root: &Path) -> Result<()> {
 /// Returns an error naming each failed check.
 pub fn run(root: &Path, scope: Scope) -> Result<()> {
     match scope {
-        Scope::Everything => everything(root),
+        Scope::Everything => run_steps(root, "check", fast_gate()),
         Scope::Staged => staged(root),
     }
 }
@@ -267,30 +287,57 @@ pub fn push_check(root: &Path) -> Result<()> {
 /// Returns an error when a generator fails.
 pub fn generate(root: &Path) -> Result<()> {
     smt::generate(root)?;
-    crate::color_tables::generate(root)?;
+    color_tables::generate(root)?;
     crate::quint::generate(root)?;
-    crate::diagnostics::generate(root)?;
+    diagnostics::generate(root)?;
     repository(root, "generate")
 }
 
-/// Refuses drift between the generated files and their sources, and a malformed record.
+/// Refuses drift between the generated files and their sources.
 ///
 /// # Errors
 ///
-/// Returns an error naming the drift or the record.
+/// Returns an error naming the drift.
 pub fn generated(root: &Path) -> Result<()> {
-    let mut report = Report::default();
-    report.stage("adr", || adr::check(root));
-    report.stage("smt", || smt::check(root));
-    report.stage("color-tables", || crate::color_tables::check(root));
-    report.stage("diagnostics", || crate::diagnostics::check(root));
-    report.stage("repository", || repository(root, "check"));
-    report.finish("gen --check")
+    run_steps(root, "gen --check", GENERATED.iter())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::with_suffix;
+    use super::{fast_gate, with_suffix};
+    use crate::{color_tables, diagnostics, fs, smt};
+
+    #[test]
+    fn the_fast_gate_refuses_each_stale_generated_file() {
+        let checkout = crate::root().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        for path in [
+            smt::SOURCE,
+            smt::LEMMAS,
+            smt::NEGATIVE,
+            diagnostics::SOURCE,
+            diagnostics::CATALOG,
+            color_tables::TABLES,
+        ] {
+            let text = fs::read(&checkout.join(path)).unwrap();
+            fs::write(&copy.path().join(path), &text).unwrap();
+        }
+        for (name, path) in [
+            ("smt", smt::NEGATIVE),
+            ("diagnostics", diagnostics::CATALOG),
+            ("color-tables", color_tables::TABLES),
+        ] {
+            let steps: Vec<_> = fast_gate().filter(|(step, _)| *step == name).collect();
+            assert_eq!(steps.len(), 1, "the fast gate runs {name} once");
+            let (_, check) = steps[0];
+            check(copy.path()).unwrap();
+            let file = copy.path().join(path);
+            let text = fs::read_to_string(&file).unwrap();
+            fs::write(&file, format!("{text}\n").as_bytes()).unwrap();
+            let refusal = check(copy.path()).unwrap_err().to_string();
+            assert!(refusal.contains(path), "{refusal}");
+        }
+    }
 
     #[test]
     fn staged_files_are_selected_by_suffix() {
