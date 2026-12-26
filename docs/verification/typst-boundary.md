@@ -7,6 +7,8 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 
 | Assumption | Test |
 | --- | --- |
+| A string literal preserves the original text when Typst reads it as metadata | `typst_recovers_the_original_text_from_each_string_literal` |
+| Typst receives theme faces in file order after the bundled fonts and skips empty files | `theme_files_add_faces_in_order_after_the_bundled_fonts` |
 | `measure(width: W, body)` inside a placed block returns the height the content needs at width W, and measuring each prefix of the parts gives cumulative heights that never decrease and end at the full height | `measure_at_the_region_width_reports_the_required_height_and_rising_prefixes` |
 | Japanese text without spaces wraps at the region width, and the bundled fonts show every character of it | `japanese_text_wraps_at_the_region_width_without_spaces` |
 | Content placed with `place` never adds a page, however far it overflows; the overflow shows only as items whose boxes lie below the page | `a_placed_region_that_overflows_the_page_never_adds_a_page` |
