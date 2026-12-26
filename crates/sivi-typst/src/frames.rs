@@ -5,7 +5,7 @@
 
 use crate::convert;
 use crate::introspect::ReadBackError;
-use sivi_core::length::{Rect, Size};
+use sivi_core::length::Rect;
 use sivi_core::measure::{ItemKind, Leaf, MissingGlyph, PageNumber, Paint, PlacedBox, Tint};
 use sivi_core::protocol::{BoxIndex, BoxLabel};
 use sivi_core::theme::Color;
@@ -116,19 +116,10 @@ fn clipped(shown: TypstRect, clip: Option<TypstRect>) -> TypstRect {
 
 fn bounds(local: TypstRect, place: Place, page: PageNumber) -> Result<Rect, ReadBackError> {
     let shown = clipped(on_page(local, place.transform), place.clip);
-    let unrepresentable = |error: convert::Unrepresentable| ReadBackError::UnrepresentableItem {
+    convert::rect(shown).map_err(|error| ReadBackError::UnrepresentableItem {
         page,
         points: error.points,
-    };
-    let origin = convert::point(shown.min).map_err(unrepresentable)?;
-    let far = convert::point(shown.max).map_err(unrepresentable)?;
-    Ok(Rect::new(
-        origin,
-        Size {
-            width: far.x.saturating_sub(origin.x),
-            height: far.y.saturating_sub(origin.y),
-        },
-    ))
+    })
 }
 
 /// `color` in sRGB, each channel rounded to a byte.

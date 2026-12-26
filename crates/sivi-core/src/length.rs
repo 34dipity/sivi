@@ -142,6 +142,16 @@ impl Rect {
         Self { origin, size }
     }
 
+    /// The box from its least corner to its greatest corner.
+    #[must_use]
+    pub const fn between(least: Point, greatest: Point) -> Self {
+        let size = Size {
+            width: greatest.x.saturating_sub(least.x),
+            height: greatest.y.saturating_sub(least.y),
+        };
+        Self::new(least, size)
+    }
+
     /// The right edge, or `None` when it overflows.
     #[must_use]
     pub const fn right(self) -> Option<Length> {
@@ -152,20 +162,6 @@ impl Rect {
     #[must_use]
     pub const fn bottom(self) -> Option<Length> {
         self.origin.y.checked_add(self.size.height)
-    }
-
-    /// Whether `point` lies inside or on the edge of the box; an overflowing box contains nothing.
-    #[must_use]
-    pub const fn contains(self, point: Point) -> bool {
-        match (self.right(), self.bottom()) {
-            (Some(right), Some(bottom)) => {
-                point.x.0 >= self.origin.x.0
-                    && point.x.0 <= right.0
-                    && point.y.0 >= self.origin.y.0
-                    && point.y.0 <= bottom.0
-            }
-            (None, _) | (_, None) => false,
-        }
     }
 }
 
@@ -212,47 +208,20 @@ mod tests {
     }
 
     #[test]
-    fn a_box_contains_its_edges_and_an_overflowing_box_contains_nothing() {
-        let unit = |millipoints: i64| Length::from_millipoints(millipoints);
-        let rect = Rect::new(
-            Point {
-                x: unit(10),
-                y: unit(20),
-            },
-            Size {
-                width: unit(30),
-                height: unit(40),
-            },
-        );
-        assert_eq!(rect.right(), Some(unit(40)));
-        assert_eq!(rect.bottom(), Some(unit(60)));
-        assert!(rect.contains(Point {
-            x: unit(10),
-            y: unit(20)
-        }));
-        assert!(rect.contains(Point {
-            x: unit(40),
-            y: unit(60)
-        }));
-        assert!(!rect.contains(Point {
-            x: unit(41),
-            y: unit(60)
-        }));
-        assert!(!rect.contains(Point {
-            x: unit(9),
-            y: unit(20)
-        }));
-        let overflowing = Rect::new(
-            Point {
-                x: Length::from_millipoints(i64::MAX),
-                y: Length::ZERO,
-            },
-            Size {
-                width: unit(1),
-                height: unit(1),
-            },
-        );
-        assert_eq!(overflowing.right(), None);
-        assert!(!overflowing.contains(Point::default()));
+    fn a_box_spans_its_two_corners_and_knows_its_far_edges() {
+        let at = |x: i64, y: i64| Point {
+            x: Length(x),
+            y: Length(y),
+        };
+        let size = Size {
+            width: Length(30),
+            height: Length(40),
+        };
+        let spanned = Rect::between(at(10, 20), at(40, 60));
+        assert_eq!(spanned, Rect::new(at(10, 20), size));
+        assert_eq!(spanned.right(), Some(Length(40)));
+        assert_eq!(spanned.bottom(), Some(Length(60)));
+        assert_eq!(Rect::new(at(i64::MAX, 0), size).right(), None);
+        assert_eq!(Rect::new(at(0, i64::MAX), size).bottom(), None);
     }
 }

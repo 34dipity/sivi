@@ -1,6 +1,6 @@
 //! The one place a Typst floating-point length becomes a core millipoint length.
 
-use sivi_core::length::{Length, Point, Rect, Size};
+use sivi_core::length::{Length, Point, Rect};
 use std::fmt;
 use typst::layout::{Abs, Point as TypstPoint, Rect as TypstRect};
 
@@ -65,15 +65,7 @@ pub fn point(point: TypstPoint) -> Result<Point, Unrepresentable> {
 ///
 /// Returns the first coordinate that cannot be represented.
 pub fn rect(rect: TypstRect) -> Result<Rect, Unrepresentable> {
-    let min = point(rect.min)?;
-    let max = point(rect.max)?;
-    Ok(Rect::new(
-        min,
-        Size {
-            width: max.x.saturating_sub(min.x),
-            height: max.y.saturating_sub(min.y),
-        },
-    ))
+    Ok(Rect::between(point(rect.min)?, point(rect.max)?))
 }
 
 #[cfg(test)]
