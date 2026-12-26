@@ -10,6 +10,7 @@ use sivi_core::diagnostic::Code;
 use sivi_core::ir::{BlockKind, HeadingLevel};
 use sivi_core::slot_rules::{BlockFacts, MAX_SLOTS, SlotGrammar};
 use sivi_core::theme::{Binding, BlockKindSet, Capacity};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// The directory of the committed traces, which `cargo xtask gen --traces` writes and `cargo xtask proofs` compares.
@@ -214,8 +215,65 @@ fn code(name: &str) -> Result<Code> {
     })
 }
 
-/// Replays one trace: every step of the model agrees with `binder::step` on the slot or the refusal and on the state.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Outcome {
+    Bound(usize),
+    Labelled(usize),
+    Refused(Code),
+    Missing(Option<usize>),
+    Followed,
+    Fallback,
+}
+
+type Coverage = HashMap<String, HashSet<Outcome>>;
+
+fn expected(name: &str) -> Result<HashSet<Outcome>> {
+    let mut outcomes = HashSet::from([
+        Outcome::Missing(None),
+        Outcome::Refused(Code::NoSlotForBlock),
+        Outcome::Refused(Code::SectionCount),
+        Outcome::Refused(Code::CapacityExceeded),
+        Outcome::Refused(Code::TitlePosition),
+    ]);
+    for (index, slot) in master(name)?.iter().enumerate() {
+        outcomes.insert(Outcome::Bound(index));
+        if matches!(slot.binds, Binding::Section(_)) {
+            outcomes.insert(Outcome::Labelled(index));
+        }
+        if slot.required {
+            outcomes.insert(Outcome::Missing(Some(index)));
+        }
+        if slot.follows.is_some() {
+            outcomes.insert(Outcome::Followed);
+        }
+    }
+    if name == "synthetic" {
+        outcomes.insert(Outcome::Fallback);
+    }
+    Ok(outcomes)
+}
+
+fn require_coverage(coverage: &Coverage) -> Result<()> {
+    for name in ["comparison", "figure", "synthetic"] {
+        let seen = coverage
+            .get(name)
+            .with_context(|| format!("no {name} traces"))?;
+        let required = expected(name)?;
+        ensure!(
+            seen == &required,
+            "{name}: missing outcomes {:?}",
+            required.difference(seen).collect::<Vec<_>>()
+        );
+    }
+    Ok(())
+}
+
 fn replay(text: &str) -> Result<usize> {
+    collect(text, &mut Coverage::new())
+}
+
+/// Count only outcomes that the model and the binder agree on.
+fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
     let document: Value = serde_json::from_str(text)?;
     let states = document
         .get("states")
@@ -234,6 +292,8 @@ fn replay(text: &str) -> Result<usize> {
         "the binder must start empty"
     );
     let mut replayed: usize = 0;
+    let seen = coverage.entry(name.to_owned()).or_default();
+    seen.insert(Outcome::Missing(unfilled(&slots, BindState::default())));
     for (index, pair) in states.windows(2).enumerate() {
         let (Some(before), Some(after)) = (pair.first(), pair.get(1)) else {
             continue;
@@ -244,6 +304,7 @@ fn replay(text: &str) -> Result<usize> {
             .as_str()
             .context("a refusal is text")?;
         let expected_state = decode(after, name, &slots)?;
+        seen.insert(Outcome::Missing(unfilled(&slots, expected_state)));
         let prior = decode(before, name, &slots)?;
         ensure!(
             slot_index(variable(after, "previous")?)? == prior.last,
@@ -259,6 +320,21 @@ fn replay(text: &str) -> Result<usize> {
                     state == expected_state,
                     "step {index}: the states differ after binding"
                 );
+                if read == Input::Heading(HeadingLevel::Section) {
+                    seen.insert(Outcome::Labelled(slot));
+                } else {
+                    seen.insert(Outcome::Bound(slot));
+                }
+                if matches!(read, Input::Block(_))
+                    && let Some(last) = prior.last
+                    && let Some(follower) = slots.iter().position(|item| item.follows == Some(last))
+                {
+                    seen.insert(if slot == follower {
+                        Outcome::Followed
+                    } else {
+                        Outcome::Fallback
+                    });
+                }
             }
             Step::Refused { code: found, state } => {
                 ensure!(
@@ -269,6 +345,7 @@ fn replay(text: &str) -> Result<usize> {
                     state == expected_state,
                     "step {index}: a refusal changed the state"
                 );
+                seen.insert(Outcome::Refused(found));
             }
         }
         replayed = replayed.saturating_add(1);
@@ -351,25 +428,26 @@ fn comparison_sections_enforce_both_list_limits() {
 }
 
 #[test]
-fn the_traces_reach_the_subtitle_after_the_title() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join(TRACES);
-    let found = (0..TRACE_COUNT).any(|index| {
-        let path = directory.join(format!("binder.{index}.itf.json"));
-        let text = sivi::io::read_to_string(&path).unwrap();
-        let trace: Value = serde_json::from_str(&text).unwrap();
-        trace["states"].as_array().unwrap().iter().any(|state| {
-            variable(state, "master").unwrap() == "synthetic"
-                && slot_index(variable(state, "bound").unwrap()).unwrap() == Some(1)
-        })
-    });
-    assert!(found);
+fn every_outcome_is_required_for_its_own_master() {
+    let complete = Coverage::from(
+        ["comparison", "figure", "synthetic"]
+            .map(|name| (name.to_owned(), expected(name).unwrap())),
+    );
+    require_coverage(&complete).unwrap();
+    for (name, outcomes) in &complete {
+        for outcome in outcomes {
+            let mut incomplete = complete.clone();
+            assert!(incomplete.get_mut(name).unwrap().remove(outcome));
+            require_coverage(&incomplete).unwrap_err();
+        }
+    }
 }
 
 #[test]
 fn every_committed_trace_replays_through_the_binder() -> Result<()> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join(TRACES);
     let mut steps = 0;
-    let mut masters = std::collections::BTreeSet::new();
+    let mut coverage = Coverage::new();
     for index in 0..TRACE_COUNT {
         let path = directory.join(format!("binder.{index}.itf.json"));
         let text = sivi::io::read_to_string(&path).with_context(|| {
@@ -378,13 +456,9 @@ fn every_committed_trace_replays_through_the_binder() -> Result<()> {
                 path.display()
             )
         })?;
-        let trace: Value = serde_json::from_str(&text)?;
-        let name = variable(&trace["states"][0], "master")?;
-        masters.insert(name.as_str().context("a master name")?.to_owned());
-        steps += replay(&text).with_context(|| path.display().to_string())?;
+        steps += collect(&text, &mut coverage).with_context(|| path.display().to_string())?;
     }
-    let all = ["comparison", "figure", "synthetic"].map(String::from);
-    ensure!(masters == all.into(), "every master needs a trace");
+    require_coverage(&coverage)?;
     ensure!(steps > 0, "the traces hold steps");
     Ok(())
 }
