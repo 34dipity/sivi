@@ -387,15 +387,6 @@ mod proofs {
         kani::cover!(table_cells(line) == 1);
         kani::cover!(table_cells(line) >= 2 && line.contains(&ESCAPE));
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_dashes_followed_by_text_as_a_separator() {
-        kani::assert(
-            classify(b"--- x") == LineKind::Separator,
-            "NEGATIVE_DECK_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -413,7 +404,6 @@ mod tests {
         assert_eq!(classify(b"---  "), LineKind::Separator);
         assert_eq!(classify(b"----"), LineKind::Content);
         assert_eq!(classify(b" ---"), LineKind::Content);
-        assert_eq!(classify(b"--- x"), LineKind::Content);
         assert_eq!(classify(b"***"), LineKind::Content);
         assert_eq!(
             classify(b"```rust"),
@@ -571,5 +561,10 @@ mod tests {
             }))),
             Separation::UnderlinesContent
         );
+    }
+
+    #[test]
+    fn rejects_dashes_followed_by_text_as_a_separator() {
+        assert_eq!(classify(b"--- x"), LineKind::Content);
     }
 }

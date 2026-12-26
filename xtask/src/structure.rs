@@ -53,6 +53,8 @@ pub struct Harnesses {
     pub probes: Vec<String>,
     /// Whether an enabled unit test checks a fixed input.
     pub has_example: bool,
+    /// Test names that can take over a fixed input from a Kani probe.
+    pub examples: Vec<String>,
     /// The free functions that carry a Verus specification, which the manifest declares under `verus`.
     pub specifications: Vec<String>,
 }
@@ -142,6 +144,7 @@ impl Visit<'_> for KaniHarnesses {
             && admits_tests(&item.attrs)
         {
             self.found.has_example = true;
+            self.found.examples.push(name.clone());
         }
         if item.attrs.iter().any(is_kani_proof) {
             let qualified = self.qualified(&name);

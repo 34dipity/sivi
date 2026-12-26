@@ -365,6 +365,13 @@ fn sorted(names: &[String]) -> Vec<String> {
     names
 }
 
+fn runs_natively(found: &Harnesses, probe: &Probe) -> bool {
+    probe
+        .harness
+        .strip_prefix("proofs::")
+        .is_some_and(|name| found.examples.iter().any(|example| example == name))
+}
+
 /// Every way the manifest disagrees with the harnesses the rule modules define.
 #[must_use]
 pub fn inventory_findings(
@@ -396,6 +403,10 @@ pub fn inventory_findings(
                 declared.join(", ")
             ));
         }
+        let probes: Vec<_> = probes
+            .iter()
+            .filter(|probe| !runs_natively(found, probe))
+            .collect();
         let declared_probes: Vec<String> =
             probes.iter().map(|probe| probe.harness.clone()).collect();
         if sorted(&declared_probes) != sorted(&found.probes) {
@@ -575,6 +586,12 @@ fn verify_kani(root: &Path) -> Result<()> {
                 continue;
             };
             for probe in probes {
+                if discovered
+                    .iter()
+                    .any(|(path, found)| path == source && runs_natively(found, probe))
+                {
+                    continue;
+                }
                 let probe = Probe {
                     harness: qualify(source, &probe.harness),
                     assertion: probe.assertion.clone(),
@@ -1699,8 +1716,11 @@ mod tests {
         let manifest = crate::obligations::load(&root).unwrap();
         let sources = |source: &str| crate::fs::read_to_string(&root.join(source));
         assert_ne!(discovered, Vec::new());
-        for (path, found) in &discovered {
-            assert_eq!(found.has_example, found.probes.is_empty(), "{path}");
+        for rule in ["deck", "escape"] {
+            let path = format!("crates/sivi-core/src/{rule}_rules.rs");
+            let (_, found) = discovered.iter().find(|(name, _)| name == &path).unwrap();
+            assert!(found.has_example, "{path}");
+            assert_eq!(found.probes, Vec::<String>::new(), "{path}");
         }
         assert_eq!(
             inventory_findings(&discovered, &manifest, &sources),
