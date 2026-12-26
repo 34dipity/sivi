@@ -1031,6 +1031,22 @@ mod tests {
     }
 
     #[test]
+    fn a_focused_dispatch_selects_one_verifier_and_never_qualifies_a_release() {
+        let workflow = include_str!("../../.github/workflows/release-check.yml");
+        let (jobs, gate) = workflow.split_once("\n  release-success:").unwrap();
+        let (linux, native) = jobs.split_once("\n  test:").unwrap();
+        assert!(linux.contains("if: inputs.verifier != ''"));
+        assert!(linux.contains(r#"cargo xtask proofs --only "$VERIFIER""#));
+        assert!(linux.contains("if: inputs.verifier == ''"));
+        assert!(native.contains("if: inputs.verifier == ''"));
+        assert!(gate.contains("VERIFIER: ${{ inputs.verifier }}"));
+        assert!(gate.contains(r#"test -z "$VERIFIER""#));
+        for selection in ["", " ", "--plan", "quint --ci", "quint,miri"] {
+            assert_eq!(Options::from_words(&["--only", selection]), None);
+        }
+    }
+
+    #[test]
     fn proofs_require_an_explicit_verifier_for_a_focused_run() {
         assert_eq!(Options::from_words(&["--affected", "HEAD"]), None);
         assert_eq!(Options::default().selected(), Step::ALL);
