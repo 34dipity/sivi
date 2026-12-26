@@ -739,7 +739,7 @@ pub fn diagnose(
 mod tests {
     use super::{DIAGNOSTICS_DOC, Measured, diagnose};
     use crate::bind::bind;
-    use crate::diagnostic::Code;
+    use crate::diagnostic::{Code, Diagnostic};
     use crate::emit::{LineBoxes, typst_source};
     use crate::ir::{
         Block, BlockBody, BlockKind, CodeBlock, Deck, Head, Heading, HeadingLevel, Inline,
@@ -747,9 +747,10 @@ mod tests {
     };
     use crate::length::{Length, Point, Rect, Size};
     use crate::measure::{
-        ItemKind, Leaf, Measurement, MissingGlyph, PageCount, PageNumber, Prefixes, RegionMeasure,
+        Expected, ExpectedBox, Held, ItemKind, Leaf, Measurement, MissingGlyph, PageCount,
+        PageNumber, PlacedBox, Prefixes, RegionMeasure,
     };
-    use crate::protocol::{RegionIndex, SlideIndex};
+    use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
     use crate::span::Span;
     use crate::text::Identifier;
     use crate::theme::fixture::{master, slot, tiny};
@@ -925,7 +926,7 @@ mod tests {
         );
         Leaf {
             page: PageNumber(1),
-            owner: None,
+            owner: Some(BoxIndex(0)),
             kind: ItemKind::Text,
             bounds,
             extent: bounds,
@@ -945,19 +946,36 @@ mod tests {
         }
     }
 
-    fn report(deck: &Deck, measurement: &Measurement) -> Vec<crate::diagnostic::Diagnostic> {
-        let theme = theme();
-        let bound = bind(deck, &theme).unwrap();
-        let emitted = typst_source(&theme, deck, &bound, &LineBoxes::default()).unwrap();
-        diagnose(
-            &theme,
-            deck,
-            &bound,
-            Measured {
-                expected: &emitted.expected,
-                measurement,
-            },
-        )
+    /// `measurement` with every box at the top of its bounds, and the box of a region as tall as the content it needs.
+    fn placed(expected: &Expected, measurement: &Measurement) -> Measurement {
+        let frame = |placed: &ExpectedBox| {
+            let mut frame = placed.bounds;
+            for found in &measurement.regions {
+                if found.slide == placed.slide && placed.holds == Held::Region(found.region) {
+                    frame.size.height = found.required;
+                }
+            }
+            let page = PageNumber(placed.slide.0.saturating_add(1));
+            PlacedBox { page, frame }
+        };
+        Measurement {
+            boxes: expected.boxes.iter().map(frame).collect(),
+            ..measurement.clone()
+        }
+    }
+
+    fn report_on(theme: &Theme, deck: &Deck, measurement: &Measurement) -> Vec<Diagnostic> {
+        let bound = bind(deck, theme).unwrap();
+        let emitted = typst_source(theme, deck, &bound, &LineBoxes::default()).unwrap();
+        let measured = Measured {
+            expected: &emitted.expected,
+            measurement: &placed(&emitted.expected, measurement),
+        };
+        diagnose(theme, deck, &bound, measured)
+    }
+
+    fn report(deck: &Deck, measurement: &Measurement) -> Vec<Diagnostic> {
+        report_on(&theme(), deck, measurement)
     }
 
     #[test]
@@ -1133,19 +1151,9 @@ mod tests {
             found.masters.push(hero);
             found
         };
-        let bound = bind(&hero_deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &hero_deck, &bound, &LineBoxes::default()).unwrap();
-        assert_eq!(emitted.expected.backdrops.len(), 1);
         let report = |leaves: Vec<Leaf>| {
-            diagnose(
-                &theme,
-                &hero_deck,
-                &bound,
-                Measured {
-                    expected: &emitted.expected,
-                    measurement: &measurement(vec![region(40_000, &[40_000], &[])], leaves),
-                },
-            )
+            let measured = measurement(vec![region(40_000, &[40_000], &[])], leaves);
+            report_on(&theme, &hero_deck, &measured)
         };
         // The backdrop's image starts inside the body's region and reaches far below it, as the walker reads it.
         let picture = Leaf {
@@ -1158,8 +1166,11 @@ mod tests {
         };
         assert_eq!(report(vec![picture, scrim]), Vec::new());
         // The text over it is still held to its region.
-        let found = report(vec![leaf((0, 30_000), (100_000, 80_000))]);
-        assert_eq!(found[0].code, Code::OracleDisagreement);
+        let text = Leaf {
+            owner: Some(BoxIndex(1)),
+            ..leaf((0, 30_000), (100_000, 80_000))
+        };
+        assert_eq!(report(vec![text])[0].code, Code::OracleDisagreement);
         // An image reaching past the backdrop is nobody's, so it is held like any other item.
         let past = Leaf {
             kind: ItemKind::Image,
