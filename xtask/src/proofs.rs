@@ -44,21 +44,24 @@ const MIRI_PROFILE: &str = "miri";
 const MUTANTS_OUTPUT: &str = "target/proofs/mutants";
 /// The crates the mutation campaign runs over, each judged by its own tests alone.
 const MUTANT_PACKAGES: [&str; 3] = ["sivi-core", "sivi-markdown", "sivi-theme"];
+const COMMIT_DIGITS: usize = 40;
 const FIXTURE_OUTPUT: &str = "target/proofs/fixtures";
 
 pub use crate::worker::Verifier as Step;
 
 /// Which verifiers run.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Options {
     /// An automatic run, which leaves mutation testing to an explicit full campaign.
     pub ci: bool,
     pub only: Option<Step>,
     pub plan: bool,
+    pub package: Option<&'static str>,
+    pub base: Option<String>,
 }
 
 impl Options {
-    /// Reads `--ci`, `--only STEP`, and `--plan`.
+    /// Only a focused mutation run can narrow its selection by package or commit.
     #[must_use]
     pub fn from_words(words: &[&str]) -> Option<Self> {
         let mut options = Self::default();
@@ -69,15 +72,27 @@ impl Options {
                 "--only" if options.only.is_none() => {
                     options.only = Some(Step::named(words.next()?)?);
                 }
+                "--package" if options.package.is_none() => {
+                    let name = words.next()?;
+                    options.package = Some(MUTANT_PACKAGES.into_iter().find(|item| item == name)?);
+                }
+                "--base" if options.base.is_none() => {
+                    let base = words.next()?;
+                    if base.len() != COMMIT_DIGITS || !base.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return None;
+                    }
+                    options.base = Some(base.to_ascii_lowercase());
+                }
                 "--plan" => options.plan = true,
                 _ => return None,
             }
         }
-        Some(options)
+        let filtered = options.package.is_some() || options.base.is_some();
+        (!filtered || options.only == Some(Step::Mutants)).then_some(options)
     }
 
     #[must_use]
-    pub fn selected(self) -> Vec<Step> {
+    pub fn selected(&self) -> Vec<Step> {
         self.only.map_or_else(
             || {
                 Step::ALL
@@ -89,7 +104,7 @@ impl Options {
         )
     }
 
-    fn selection(self, root: &Path) -> Result<Plan> {
+    fn selection(&self, root: &Path) -> Result<Plan> {
         let selected = self.selected();
         Ok(Plan {
             inputs: containers::source_digest(root)?,
@@ -923,7 +938,7 @@ fn check_all(steps: &[Step], mut verify: impl FnMut(Step) -> Result<()>) -> Resu
 /// # Errors
 ///
 /// Returns an error naming each failed verifier.
-pub fn run(root: &Path, options: Options) -> Result<()> {
+pub fn run(root: &Path, options: &Options) -> Result<()> {
     let plan = options.selection(root)?;
     eprintln!("{}", serde_json::to_string_pretty(&plan)?);
     if options.plan {
@@ -1281,6 +1296,42 @@ mod tests {
         assert_eq!(focused["verifier_seconds"].as_object().unwrap().len(), 1);
         assert_eq!(focused["verifier_seconds"]["mutants"], limits["mutants"]);
         assert!(limits["mutants"].as_u64().unwrap() > OBSERVED_MUTATION_SECONDS);
+    }
+
+    #[test]
+    fn only_a_focused_mutation_run_accepts_filters() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        for package in ["sivi-core", "sivi-markdown", "sivi-theme"] {
+            for args in [
+                vec!["--package", package],
+                vec!["--base", commit],
+                vec!["--package", package, "--base", commit],
+            ] {
+                assert_eq!(Options::from_words(&args), None);
+                let mut invalid = vec!["--only", "quint"];
+                invalid.extend(&args);
+                assert_eq!(Options::from_words(&invalid), None);
+                let mut valid = vec!["--only", "mutants"];
+                valid.extend(&args);
+                assert!(
+                    Options::from_words(&valid)
+                        .is_some_and(|options| options.selected() == [Step::Mutants])
+                );
+                valid.extend(args);
+                assert_eq!(Options::from_words(&valid), None);
+            }
+        }
+        for (flag, value) in [
+            ("--package", "sivi"),
+            ("--package", ""),
+            ("--base", "HEAD"),
+            ("--base", "--all"),
+            ("--base", "001abcf"),
+            ("--base", "g123456789abcdef0123456789abcdef01234567"),
+        ] {
+            let args = ["--only", "mutants", flag, value];
+            assert_eq!(Options::from_words(&args), None);
+        }
     }
 
     #[test]

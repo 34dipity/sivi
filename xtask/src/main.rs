@@ -49,7 +49,7 @@ fn dispatch(root: &Path, words: &[&str]) -> ExitCode {
         },
         ["proofs", options @ ..] => xtask::proofs::Options::from_words(options)
             .map_or_else(usage, |options| {
-                report("proofs", xtask::proofs::run(root, options))
+                report("proofs", xtask::proofs::run(root, &options))
             }),
         ["fuzz", target, runs] => report("fuzz", xtask::proofs::fuzz(root, target, runs)),
         ["proof-worker", step] => match xtask::proofs::worker(root, step) {
