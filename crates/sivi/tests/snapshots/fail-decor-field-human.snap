@@ -1,0 +1,15 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::human(&outcome.diagnostics, &sources, false)"
+---
+error[E0404]: the author in the decor is 21.194pt taller than its box
+ --> ../../fixtures/decks/fail-decor-field/deck.md:9:1
+  |
+9 | # Names that need a second line
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this slide shows it
+  |
+  = note: slide 1, master `title`
+  = help: shorten or remove `author` in the front matter
+  = help: use a theme with more room for it
+
+error: aborting due to 1 errors
