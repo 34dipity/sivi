@@ -13,10 +13,10 @@ use std::ffi::OsString;
 use std::path::Path;
 
 /// The Quint release the image's lockfile pins.
-pub const QUINT_VERSION: &str = "0.33.0";
+pub const QUINT_VERSION: &str = "0.35.0";
 
-/// The Apalache release Quint 0.33.0 expects, whose bundled model checker visits every state.
-pub const APALACHE_VERSION: &str = "0.62.1";
+/// The Apalache release Quint expects to find in the offline image.
+pub const APALACHE_VERSION: &str = "0.62.4";
 
 /// Where the image installs Quint and the Apalache distribution, as its definition sets `QUINT_HOME`.
 pub const QUINT_HOME: &str = "/opt/quint";
@@ -486,6 +486,27 @@ mod tests {
         witnessed,
     };
     use std::path::Path;
+
+    #[test]
+    fn the_offline_image_uses_the_declared_tool_versions() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../proofs/quint/package.json")).unwrap();
+        let lock: serde_json::Value =
+            serde_json::from_str(include_str!("../proofs/quint/package-lock.json")).unwrap();
+        let package = "@informalsystems/quint";
+        assert_eq!(manifest["dependencies"][package], super::QUINT_VERSION);
+        assert_eq!(
+            lock["packages"][""]["dependencies"][package],
+            super::QUINT_VERSION
+        );
+        assert_eq!(
+            lock["packages"]["node_modules/@informalsystems/quint"]["version"],
+            super::QUINT_VERSION
+        );
+        let recipe = include_str!("../proofs/quint/Dockerfile");
+        let release = format!("ARG APALACHE_VERSION={}", super::APALACHE_VERSION);
+        assert!(recipe.lines().any(|line| line == release));
+    }
 
     #[test]
     fn model_checker_memory_leaves_headroom_for_the_compiler_and_node() {

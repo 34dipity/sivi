@@ -10,13 +10,20 @@ Unrun heavy checks remain unverified until a candidate run supplies their eviden
 | --- | --- | --- | --- |
 | Kani | 0.68.0 | The harnesses of every `*_rules.rs` module, with the covers each declares | Every `rejects_*` probe, and `xtask/proofs/kani-negative`, whose harness asserts a false claim |
 | Verus | 0.2026.10.04.426d8b0 on Rust 1.98.1 | The functions `verification/obligations.toml` lists under `verus`, verified for inputs of any size with `--no-cheating` | `xtask/proofs/verus-negative`, whose specification states the opposite of its function |
-| Quint | 0.33.0 with Apalache 0.62.1 in a pinned image, offline | `specs/binder.qnt`: the binding automaton holds `safe` in every reachable state under TLC with the recorded state count, witnesses every outcome, and reproduces the committed traces, which `crates/sivi/tests/binder_replay.rs` replays through `binder::step`; `specs/ui.qnt`: the interface machine holds `safe`, that quitting is one key away, one build runs at a time, and every selection stays within its count, with its traces replayed by `crates/sivi/tests/ui_replay.rs` through `ui_rules::step` | `binder_probe`, the automaton without capacities, and `ui_probe`, the machine without its build guard, which TLC must refute |
+| Quint | 0.35.0 with Apalache 0.62.4 | Binder and interface invariants, state counts, witnesses, and traces | `binder_probe` and `ui_probe` |
 | Prolog | SWI-Prolog 10.1.16 | `specs/binding.pl`, an executable reference of the binding grammar written apart from the binder: every fixture slide and two hundred generated slides bind the same way under both | A tampered binding of one slide, which the comparison must refuse |
 | Miri | nightly-2026-08-21 | The tests of every crate that never calls Typst, through nextest under the `miri` profile, which ends a test that outlives two minutes and names it; the tests over the full plain theme, the bundled fonts, the carried font catalog, and the exhaustive color and palette sweeps are skipped, since Miri interprets each in minutes, and smaller tests over the same code stand in for them | `xtask/proofs/miri-fixture`, which reads past a slice |
 | cargo-fuzz | 0.13.2 | Every target of `fuzz/` over its committed corpus | `xtask/proofs/fuzz-fixture`, whose corpus makes its target panic |
 | cargo-mutants | 27.1.0 | One campaign each over `sivi-core`, `sivi-markdown`, and `sivi-theme`, judged by the crate's own tests, with zero missed and zero timed-out mutants; the generated color tables are left out, since a mutated entry is data that the generator check and the light-table proof own | `xtask/proofs/mutants-fixture`, whose test asserts nothing |
 
 Each run writes a receipt under `target/proofs/receipts/` bound to the complete source inputs, selected scope, verifier version, container image, limits, and completed result.
+
+The `TLC` model checker must confirm `safe` in every reachable state of both Quint models and match the recorded state counts.
+The offline image must witness every outcome and reproduce the committed traces.
+The checker must refute `binder_probe` without capacities and `ui_probe` without its build guard.
+The [binder replay](../../crates/sivi/tests/binder_replay.rs) checks traces from the [binding model](../../specs/binder.qnt) through `binder::step`.
+The [interface replay](../../crates/sivi/tests/ui_replay.rs) checks traces from the [interface model](../../specs/ui.qnt) through `ui_rules::step`.
+The interface must keep quitting one key away, run one build at a time, and keep every selection within its count.
 
 ## What each rule module proves
 
