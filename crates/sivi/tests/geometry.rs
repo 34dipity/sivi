@@ -1,10 +1,13 @@
 //! The geometry the frame walk reads back from the passing fixtures: a snapshot of every item, and the line-head prohibition of Japanese.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use sivi::build::{Request, Sink, judge};
+use sivi_core::bind::{BoundSlide, bind};
+use sivi_core::length::{Length, Rect};
 use sivi_core::mark_rules::OPAQUE;
-use sivi_core::measure::{ItemKind, Leaf, Measurement, Paint, Tint};
-use std::path::PathBuf;
+use sivi_core::measure::{ItemKind, Leaf, Measurement, PageNumber, Paint, Tint};
+use sivi_core::theme::{Align, Decor, Master, Theme};
+use std::{ops::RangeInclusive, path::PathBuf};
 
 /// The fixtures, relative to the crate, which is the working directory of a test.
 const DECKS: &str = "../../fixtures/decks";
@@ -17,6 +20,9 @@ const NEVER_AT_LINE_HEAD: &str = "、。，．・：；？！゛゜´｀¨＾￣
 
 /// The fewest lines the Japanese fixtures must wrap into for the check to mean anything.
 const FEWEST_LINES: usize = 5;
+
+/// How far the ink of a line may stop short of the edge that its advance reaches, as after the narrow `1` of a Japanese face.
+const SIDE_BEARING: RangeInclusive<Length> = Length(-10)..=Length(5_000);
 
 /// The names of the fixtures that build, which start with `pass-`, in order.
 fn passing() -> Result<Vec<String>> {
@@ -110,6 +116,55 @@ fn the_geometry_of_the_shared_deck_is_the_snapshot_of_each_carried_theme() {
         let measured = measure(SHARED, Some(theme.name)).unwrap();
         assert_geometry(&format!("{SHARED}-{}", theme.name), &measured);
     }
+}
+
+/// The master of every page of the shared deck, in page order.
+fn masters(theme: &Theme) -> Result<Vec<&Master>> {
+    let text = sivi::io::read(&PathBuf::from(DECKS).join(SHARED).join("deck.md"))?;
+    let deck = sivi_markdown::parse(&text).deck.context(SHARED)?;
+    let bound = bind(&deck, theme).map_err(|faults| anyhow!("{faults:?}"))?;
+    let master = |slide: &BoundSlide| theme.masters.get(slide.master).context(slide.master);
+    bound.slides.iter().map(master).collect()
+}
+
+/// The room between the text that starts in `region` and the edge that `align` names, or how uneven the two sides of a centered line are.
+fn slack(leaves: &[Leaf], page: PageNumber, region: Rect, align: Align) -> Option<Length> {
+    let texts = leaves
+        .iter()
+        .filter(|leaf| leaf.page == page && leaf.kind == ItemKind::Text);
+    let line = texts.map(|leaf| leaf.bounds);
+    let line = line.filter(|bounds| region.contains(bounds.origin));
+    let left = line.clone().map(|bounds| bounds.origin.x).min()?;
+    let right = line.filter_map(Rect::right).max()?;
+    let before = left.saturating_sub(region.origin.x);
+    let after = region.right()?.saturating_sub(right);
+    Some(match align {
+        Align::Left => before,
+        Align::Right => after,
+        Align::Center => before.max(after).saturating_sub(before.min(after)),
+    })
+}
+
+#[test]
+fn the_text_of_every_decor_lies_against_the_edge_its_alignment_names() {
+    let mut loose = Vec::new();
+    for builtin in sivi_theme::BUILTINS {
+        let theme = sivi_theme::parse(builtin.text).unwrap();
+        let leaves = measure(SHARED, Some(builtin.name)).unwrap().leaves;
+        for (page, master) in (1..).map(PageNumber).zip(masters(&theme).unwrap()) {
+            for decor in &master.decor {
+                if let Decor::PageNumber { region, align, .. }
+                | Decor::Field { region, align, .. } = decor
+                {
+                    let room = slack(&leaves, page, *region, *align).unwrap();
+                    if !SIDE_BEARING.contains(&room) {
+                        loose.push(format!("{} {page:?} {align:?} {room}", builtin.name));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(loose, Vec::<String>::new());
 }
 
 /// The leftmost text item of every line, by page and top edge.
