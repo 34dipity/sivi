@@ -758,7 +758,7 @@ impl Emitter<'_> {
         });
         // The raw element sets its own font, so only a show-set rule reaches it.
         let rules = format!(
-            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw.line: it => box(it);{scheme_rule}",
+            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw.line: it => context box(width: measure(it).width, it);{scheme_rule}",
             self.families(&theme.code.font),
             theme.code.size
         );
