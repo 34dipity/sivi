@@ -54,5 +54,4 @@ The manually dispatched release workflow runs `just release-check` on the select
 It publishes nothing.
 [Contributing](../CONTRIBUTING.md) describes the triggers and bounded local commands, and [the decision record](adr/run-heavy-verification-at-the-release-gate.md) records the boundary.
 
-The machine-wide hooks of the owner's dotfiles run first on every commit and push: the assurance shapes, the structural catalog, the comment and prose checks.
-This repository's `lefthook.yml` adds only its own gates.
+`lefthook.yml` runs `just check-staged` before a commit, two checks over its message, and `just push-check` before a push.

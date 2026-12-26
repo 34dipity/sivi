@@ -6,28 +6,30 @@ date: 2026-10-13
 
 ## Status
 
-The [release-gate decision](run-heavy-verification-at-the-release-gate.md) amends the gate timing from 2026-10-22.
-`just push-check` now runs only the fast gate, and release acceptance requires the heavy inventory.
-The original local-delivery decision below records the initial workflow.
+The repository has had a hosted remote since 2026-10-19.
+The [release-gate decision](run-heavy-verification-at-the-release-gate.md) amended the gate timing on 2026-10-22.
+The original decision records the initial workflow.
 
 ## Context
 
-The owner's other repositories are developed through issues, draft pull requests, hosted checks, and a review tool.
-This project is built to completion on one machine first, and the owner asked that no issue, pull request, or hosted repository be involved.
+Comparable projects use issues, draft pull requests, hosted checks, and a review tool from their first change.
+This project starts on one machine, by an explicit choice to involve none of them.
 
 ## Decision
 
-The checkout is a local Git repository with no remote.
-Each phase ends in one or more Conventional Commits on `main`, and nothing is pushed.
-The machine-wide hooks still run on every commit: the assurance shapes, the structural catalog, the comment and prose checks, and this repository's `lefthook.yml`.
-The hosted workflow files are written to the owner's standard and validated with actionlint and zizmor, but no hosted run exists, and the records say so.
-`just push-check` is the complete gate that a push would require, run before each phase's commit.
+The checkout is a local Git repository without a remote.
+Each phase ends in one or more Conventional Commits on `main` after `just push-check` passes.
+The hosted workflow files exist and pass actionlint and zizmor, and no record claims a hosted run.
 
 ## Alternatives
 
-Creating the hosted repository first would let the review tool and the hosted checks run, at the price of a workflow the owner declined for this project.
+A hosted repository from the first commit would run the hosted checks and the review tool, in a workflow that the choice excludes.
 
 ## Consequences
 
-Evidence of other operating systems comes from the owner's machines through `multi-machine`, when they are available, and is reported as such.
-Publishing the repository later needs the governance baseline applied after the first hosted run, as the owner's repository skill describes.
+Only the operating system of that machine supplies evidence until the first hosted run.
+Publishing the repository needs rulesets, required checks, and protected environments first.
+
+## Confirmation
+
+`git remote` prints nothing while this decision holds.
