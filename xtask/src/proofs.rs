@@ -853,7 +853,9 @@ impl Outcomes {
     }
 }
 
+/// Each worker builds in a separate copy of the workspace and needs its own test executable.
 fn select(command: &mut Command, root: &Path, package: Option<(&str, bool)>) {
+    command.env_remove("CARGO_TARGET_DIR");
     if let Some((name, changed)) = package {
         command.args(["--package", name, "--test-package", name]);
         if changed {
@@ -1533,6 +1535,22 @@ path = "fuzz_targets/sample.rs"
                 "scratch"
             ]
         );
+    }
+
+    #[test]
+    fn each_mutation_worker_builds_in_its_own_workspace() {
+        let root = crate::root().unwrap();
+        let package = "sivi-core";
+        for selection in [None, Some((package, false)), Some((package, true))] {
+            let mut command = crate::tool::Tool::Cargo.command(&root);
+            command.env("CARGO_TARGET_DIR", "/out/build");
+            super::select(&mut command, &root, selection);
+            let target = command
+                .get_envs()
+                .find(|(name, _)| *name == "CARGO_TARGET_DIR")
+                .map(|(_, value)| value);
+            assert_eq!(target, Some(None));
+        }
     }
 
     #[test]
