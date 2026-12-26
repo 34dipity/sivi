@@ -463,6 +463,57 @@ fn every_committed_trace_replays_through_the_binder() -> Result<()> {
     Ok(())
 }
 
+fn check_probe(text: &str) -> Result<()> {
+    let mut document: Value = serde_json::from_str(text)?;
+    let states = document
+        .get_mut("states")
+        .and_then(Value::as_array_mut)
+        .context("the probe needs states")?;
+    let end = states.pop().context("the probe needs a violation")?;
+    let prior = states.last().context("missing predecessor")?;
+    let name = variable(prior, "master")?.as_str().context("master name")?;
+    let mut slots = master(name)?;
+    let before = decode(prior, name, &slots)?;
+    let after = decode(&end, name, &slots)?;
+    let read = input(variable(&end, "input")?)?;
+    let bound = slot_index(variable(&end, "bound")?)?.context("the probe must bind a block")?;
+    ensure!(
+        variable(&end, "refusal")? == "" && slot_index(variable(&end, "previous")?)? == before.last,
+        "the probe must continue from its predecessor"
+    );
+    replay(&document.to_string())?;
+    ensure!(
+        step(&slots, before, read)
+            == Step::Refused {
+                code: Code::CapacityExceeded,
+                state: before
+            },
+        "the real binder must refuse the final block at capacity"
+    );
+    for slot in &mut slots {
+        slot.capacity.blocks = None;
+    }
+    ensure!(
+        step(&slots, before, read)
+            == Step::Bound {
+                slot: bound,
+                state: after
+            },
+        "only removing block limits should reproduce the final step"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_invalid_trace_cannot_substitute_for_a_capacity_violation() {
+    check_probe(r#"{"states":[]}"#).unwrap_err();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(TRACES);
+    let text = sivi::io::read_to_string(&path.join("binder_probe.itf.json")).unwrap();
+    let mut trace: Value = serde_json::from_str(&text).unwrap();
+    trace["states"][0] = Value::Null;
+    check_probe(&trace.to_string()).unwrap_err();
+}
+
 #[test]
 fn the_probe_trace_ends_in_a_state_the_binder_never_reaches() -> Result<()> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -474,9 +525,5 @@ fn the_probe_trace_ends_in_a_state_the_binder_never_reaches() -> Result<()> {
             path.display()
         )
     })?;
-    ensure!(
-        replay(&text).is_err(),
-        "the probe's violation replays through the binder, so the binder keeps no capacity"
-    );
-    Ok(())
+    check_probe(&text)
 }
