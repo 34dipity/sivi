@@ -1,0 +1,29 @@
+//! Run the committed parser inputs against the same checks as the separate verification worker.
+
+use anyhow::Result;
+use std::path::Path;
+
+#[path = "../../../fuzz/replay.rs"]
+pub mod targets;
+
+const CORPUS: &str = "../../fuzz/corpus";
+
+fn replay(name: &str) -> Result<usize> {
+    let Some(check) = targets::checker(name) else {
+        return Ok(0);
+    };
+    let mut count = 0_usize;
+    for entry in std::fs::read_dir(Path::new(CORPUS).join(name))? {
+        let path = entry?.path();
+        check(&sivi::io::read(&path)?);
+        count = count.strict_add(1);
+    }
+    Ok(count)
+}
+
+#[test]
+fn deck_inputs_reach_the_scanner_and_the_markdown_parser() {
+    for name in ["deck_scanner", "markdown_ir"] {
+        assert!(replay(name).unwrap() > 0);
+    }
+}
