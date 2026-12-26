@@ -12,7 +12,6 @@ doc-valid-idents = [
   "Kani",
   "Verus",
   "Quint",
-  "TLA+",
   "SMT-LIB",
   "OpenType",
   "TrueType",
