@@ -72,6 +72,8 @@ Everything outside `raw` stays fully linted.
 
 The release workflow runs the checks in `just release-check` across independent jobs.
 The jobs add the newest advisories, a check of the container boundary, and the full inventory with Miri, fuzz corpus replays, and mutation testing.
+Miri checks parser dependencies through the tests of `sivi-markdown` and `sivi-theme`.
+The native suite still runs every core test.
 The [worker module](../xtask/src/worker.rs) defines the resource limits and distinguishes a refusal from an incomplete run.
 The workflow also runs the native tests on macOS and Windows.
 
