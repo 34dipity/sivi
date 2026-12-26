@@ -190,13 +190,20 @@ module binder_model {
     | _ => true
   }
 
-  val safe = capacityKept and headingsOnce and boundAccepted and refusalNamed and sectionKept
-    and missing == firstMissing(master, filled)
+  val requiredKept = and {
+    missing == NONE or missing == 0 or missing == 1,
+    (missing == 0) == (master != "synthetic" and filled.get(0) == 0),
+    (missing == 1) == (master == "figure" and filled.get(0) == 1 and filled.get(1) == 0),
+  }
+
+  val safe = capacityKept and headingsOnce and boundAccepted and refusalNamed and sectionKept and requiredKept
 
   // The outcomes every simulation must reach.
   val boundFollower = previous != NONE and bound != NONE and follows(bound) == previous
   val fallback = master == "synthetic" and previous == 2 and bound == 2
   val imageMissing = master == "figure" and missing == 1
+  val subtitleBound = master == "synthetic" and bound == 1
+  val sectionRefused = refusal == "E0305"
   val secondSection = master == "comparison" and phase == InSection(2) and bound == 2
   val refusedCapacity = refusal == "E0306"
   val refusedNoSlot = refusal == "E0303"
@@ -208,7 +215,27 @@ module binder_model {
 module binder {
   import binder_model(CAPACITY = true).*
 
-  run figureTest = startWith("synthetic")
+  run figureTest = startWith("figure")
+    .then(readTitle)
+    .then(all { assert(imageMissing), readBlock(Image) })
+    .then(readBlock(Paragraph))
+    .then(all { assert(boundFollower and missing == NONE), init })
+
+  run comparisonTest = startWith("comparison")
+    .then(readSection)
+    .then(readBlock(Table))
+    .then(readSection)
+    .then(all { assert(secondSection), readBlock(DeepList) })
+    .then(all { assert(refusedCapacity), readBlock(LongList) })
+    .then(all { assert(refusedCapacity), readBlock(ListBlock) })
+    .then(all { assert(filled.get(1) == 1 and filled.get(2) == 1), init })
+
+  run fallbackTest = startWith("synthetic")
+    .then(readBlock(ListBlock))
+    .then(readBlock(Paragraph))
+    .then(all { assert(fallback), init })
+
+  run subtitleTest = startWith("synthetic")
     .then(readTitle)
     .then(readBlock(Paragraph))
     .then(readBlock(Image))

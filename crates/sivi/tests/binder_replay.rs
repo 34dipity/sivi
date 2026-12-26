@@ -18,6 +18,7 @@ const TRACES: &str = "../../specs/traces";
 
 /// How many traces of the model the manifest commits.
 const TRACE_COUNT: usize = 100;
+const TRACE_STEPS: usize = 12;
 
 /// The model's slots in order: the title, the subtitle, the text flow, the image that follows it, and the section.
 const MODEL_SLOTS: usize = 5;
@@ -446,7 +447,6 @@ fn every_outcome_is_required_for_its_own_master() {
 #[test]
 fn every_committed_trace_replays_through_the_binder() -> Result<()> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join(TRACES);
-    let mut steps = 0;
     let mut coverage = Coverage::new();
     for index in 0..TRACE_COUNT {
         let path = directory.join(format!("binder.{index}.itf.json"));
@@ -456,11 +456,10 @@ fn every_committed_trace_replays_through_the_binder() -> Result<()> {
                 path.display()
             )
         })?;
-        steps += collect(&text, &mut coverage).with_context(|| path.display().to_string())?;
+        let steps = collect(&text, &mut coverage).with_context(|| path.display().to_string())?;
+        ensure!(steps == TRACE_STEPS, "{} has {steps} steps", path.display());
     }
-    require_coverage(&coverage)?;
-    ensure!(steps > 0, "the traces hold steps");
-    Ok(())
+    require_coverage(&coverage)
 }
 
 fn check_probe(text: &str) -> Result<()> {
