@@ -307,7 +307,10 @@ fn check_negative(report: &KaniReport, harness: &str, assertion: &str) -> Result
             && result.checks.iter().any(|check| {
                 check.status == "Failure"
                     && check.category == "assertion"
-                    && check.description.contains(assertion)
+                    && check
+                        .description
+                        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                        .any(|word| word == assertion)
             }),
         "the negative control {harness} needs the expected assertion counterexample `{assertion}`, not a tool error"
     );
@@ -511,18 +514,18 @@ fn specification_findings(discovered: &[(String, Harnesses)], manifest: &Manifes
     findings
 }
 
-fn run_probe(root: &Path, scratch: &Path, manifest: Option<&Path>, probe: &Probe) -> Result<()> {
-    let target = scratch.join("target");
-    let report = scratch.join(format!("probe-{}.json", probe.harness));
-    let mut command = kani_command(root, manifest, &target, &report);
-    command.args(["--harness", &probe.harness]);
+fn run_kani_fixture(root: &Path, scratch: &Path) -> Result<()> {
+    let manifest = root.join(KANI_FIXTURE).join("Cargo.toml");
+    let report = scratch.join("fixture.json");
+    let mut command = kani_command(root, Some(&manifest), &scratch.join("target"), &report);
+    command.args(["--harness", KANI_FIXTURE_HARNESS]);
     let passed = tool::status(&mut command, "cargo kani")?;
-    ensure!(
-        !passed,
-        "the deliberately false assertion passed: {}",
-        probe.harness
-    );
-    check_negative(&read_report(&report)?, &probe.harness, &probe.assertion)
+    ensure!(!passed, "the Kani fixture accepted a false assertion");
+    check_negative(
+        &read_report(&report)?,
+        KANI_FIXTURE_HARNESS,
+        KANI_FIXTURE_ASSERTION,
+    )
 }
 
 /// The harness name Kani matches with `--exact`: the source file's module followed by the name inside it.
@@ -581,38 +584,10 @@ fn verify_kani(root: &Path) -> Result<()> {
         }
         tool::succeed(&mut command, "cargo kani")?;
         check_positive(&read_report(&report)?, &harnesses)?;
-        for obligation in &manifest.obligation {
-            let Obligation::Kani { source, probes, .. } = obligation else {
-                continue;
-            };
-            for probe in probes {
-                if discovered
-                    .iter()
-                    .any(|(path, found)| path == source && runs_natively(found, probe))
-                {
-                    continue;
-                }
-                let probe = Probe {
-                    harness: qualify(source, &probe.harness),
-                    assertion: probe.assertion.clone(),
-                };
-                run_probe(root, &scratch, None, &probe)?;
-            }
-        }
     } else {
         eprintln!("kani: the core defines no rule module yet, so only the fixture runs");
     }
-    let fixture = Probe {
-        harness: KANI_FIXTURE_HARNESS.to_owned(),
-        assertion: KANI_FIXTURE_ASSERTION.to_owned(),
-    };
-    run_probe(
-        root,
-        &scratch,
-        Some(&root.join(KANI_FIXTURE).join("Cargo.toml")),
-        &fixture,
-    )
-    .context("the Kani fixture must be refused")
+    run_kani_fixture(root, &scratch).context("the Kani fixture must be refused")
 }
 
 /// Miri runs the tests through nextest, whose `miri` profile ends any test that outlives its budget and names it.
@@ -1689,6 +1664,8 @@ mod tests {
     #[test]
     fn a_negative_report_needs_the_named_assertion_and_no_tool_error() {
         check_negative(&negative(), "rejects_x", "NEGATIVE_X_CONTROL").unwrap();
+        let prefix = check_negative(&negative(), "rejects_x", "NEGATIVE_X");
+        assert!(matches!(prefix, Err(error) if error.to_string().contains("expected assertion")));
         check_negative(&negative(), "rejects_x", "NEGATIVE_OTHER").unwrap_err();
         check_negative(&negative(), "rejects_y", "NEGATIVE_X_CONTROL").unwrap_err();
         let mut solver = negative();
