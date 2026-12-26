@@ -1120,11 +1120,6 @@ mod tests {
             vec![leaf((0, 30_000), (500_000, 10_000))],
         );
         assert_eq!(report(&deck, &wide)[0].code, Code::HorizontalOverflow);
-        let stray = measurement(
-            vec![region(40_000, &[40_000], &[])],
-            vec![leaf((900_000, 530_000), (100_000, 20_000))],
-        );
-        assert_eq!(report(&deck, &stray)[0].code, Code::OutsidePage);
     }
 
     #[test]
@@ -1327,28 +1322,23 @@ mod tests {
     #[test]
     fn stray_items_are_reported_only_beyond_the_page() {
         let deck = deck(vec![paragraph(1, "a")]);
-        let fits = region(40_000, &[40_000], &[]);
-        let beyond_right = measurement(
-            vec![fits.clone()],
-            vec![leaf((900_000, 300_000), (100_000, 20_000))],
-        );
-        assert_eq!(report(&deck, &beyond_right)[0].code, Code::OutsidePage);
-        let left_of_page = measurement(
-            vec![fits.clone()],
-            vec![leaf((-1, 300_000), (10_000, 10_000))],
-        );
-        assert_eq!(report(&deck, &left_of_page)[0].code, Code::OutsidePage);
-        let above_page = measurement(
-            vec![fits.clone()],
-            vec![leaf((500_000, -1), (10_000, 10_000))],
-        );
-        assert_eq!(report(&deck, &above_page)[0].code, Code::OutsidePage);
-        let inside = measurement(
-            vec![fits.clone()],
-            vec![leaf((0, 300_000), (10_000, 10_000))],
-        );
-        assert_eq!(report(&deck, &inside), Vec::new());
-        let at_top = measurement(vec![fits], vec![leaf((500_000, 0), (10_000, 10_000))]);
-        assert_eq!(report(&deck, &at_top), Vec::new());
+        let codes = |origin: (i64, i64), size: (i64, i64)| {
+            let stray = Leaf {
+                owner: None,
+                ..leaf(origin, size)
+            };
+            let measured = measurement(vec![region(40_000, &[40_000], &[])], vec![stray]);
+            let found = report(&deck, &measured);
+            found.iter().map(|found| found.code).collect::<Vec<_>>()
+        };
+        for origin in [(900_000, 530_000), (900_000, 300_000)] {
+            assert_eq!(codes(origin, (100_000, 20_000)), vec![Code::OutsidePage]);
+        }
+        for origin in [(-1, 300_000), (500_000, -1)] {
+            assert_eq!(codes(origin, (10_000, 10_000)), vec![Code::OutsidePage]);
+        }
+        for origin in [(0, 300_000), (500_000, 0)] {
+            assert_eq!(codes(origin, (10_000, 10_000)), Vec::new());
+        }
     }
 }
