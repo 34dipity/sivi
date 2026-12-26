@@ -346,9 +346,25 @@ fn comparison_sections_enforce_both_list_limits() {
 }
 
 #[test]
+fn the_traces_reach_the_subtitle_after_the_title() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join(TRACES);
+    let found = (0..TRACE_COUNT).any(|index| {
+        let path = directory.join(format!("binder.{index}.itf.json"));
+        let text = sivi::io::read_to_string(&path).unwrap();
+        let trace: Value = serde_json::from_str(&text).unwrap();
+        trace["states"].as_array().unwrap().iter().any(|state| {
+            variable(state, "master").unwrap() == "synthetic"
+                && slot_index(variable(state, "bound").unwrap()).unwrap() == Some(1)
+        })
+    });
+    assert!(found);
+}
+
+#[test]
 fn every_committed_trace_replays_through_the_binder() -> Result<()> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join(TRACES);
     let mut steps = 0;
+    let mut masters = std::collections::BTreeSet::new();
     for index in 0..TRACE_COUNT {
         let path = directory.join(format!("binder.{index}.itf.json"));
         let text = sivi::io::read_to_string(&path).with_context(|| {
@@ -357,8 +373,13 @@ fn every_committed_trace_replays_through_the_binder() -> Result<()> {
                 path.display()
             )
         })?;
+        let trace: Value = serde_json::from_str(&text)?;
+        let name = variable(&trace["states"][0], "master")?;
+        masters.insert(name.as_str().context("a master name")?.to_owned());
         steps += replay(&text).with_context(|| path.display().to_string())?;
     }
+    let all = ["comparison", "figure", "synthetic"].map(String::from);
+    ensure!(masters == all.into(), "every master needs a trace");
     ensure!(steps > 0, "the traces hold steps");
     Ok(())
 }
