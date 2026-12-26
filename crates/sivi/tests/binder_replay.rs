@@ -88,7 +88,7 @@ fn integer(value: &Value) -> Result<i64> {
 /// A slot index, or `None` where the model writes minus one.
 fn slot_index(value: &Value) -> Result<Option<usize>> {
     let number = integer(value)?;
-    Ok(if number < 0 {
+    Ok(if number == -1 {
         None
     } else {
         Some(usize::try_from(number)?)
@@ -223,6 +223,14 @@ fn replay(text: &str) -> Result<usize> {
         replayed = replayed.saturating_add(1);
     }
     Ok(replayed)
+}
+
+#[test]
+fn only_minus_one_can_stand_for_a_missing_slot() {
+    let slot = |value: &str| slot_index(&serde_json::json!({"#bigint": value}));
+    slot("-2").unwrap_err();
+    assert_eq!(slot("-1").unwrap(), None);
+    assert_eq!(slot("0").unwrap(), Some(0));
 }
 
 #[test]
