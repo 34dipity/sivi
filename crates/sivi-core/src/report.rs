@@ -643,13 +643,13 @@ impl<'a> Reporter<'a> {
             Diagnostic::new(
                 Code::HorizontalOverflow,
                 format!(
-                    "an item in slot `{}` is {by} wider than its region",
+                    "content in slot `{}` exceeds its available width by {by}",
                     site.slot.name
                 ),
             )
-            .at(span, String::from("this block holds the item"))
+            .at(span, String::from("the content is too wide here"))
             .help(String::from(
-                "break the long word, link, or image, or use a master with a wider slot",
+                "shorten the text, resize the image, or use a master with a wider slot",
             ))
             .on_slide(site.reference()),
         );
@@ -1117,7 +1117,7 @@ mod tests {
             seen.collect::<Vec<_>>()
         };
         let wider = |by: &str, line: usize| {
-            let message = format!("an item in slot `body` is {by} wider than its region");
+            let message = format!("content in slot `body` exceeds its available width by {by}");
             (message, Span::line(line, 1))
         };
         let line = |block: usize, left: i64, right: i64| Leaf {
