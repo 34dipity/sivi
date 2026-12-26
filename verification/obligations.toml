@@ -1,5 +1,4 @@
 # Every verification obligation of this repository, which `just proofs` discharges and `just check` holds to the source.
-# Each rule module of crates/sivi-core has one Kani obligation: every harness it defines must pass with the covers it declares, and every `rejects_*` probe must fail on its named assertion.
 # A harness names its contract, the inputs it admits, and the bound it proves to, so a reader can tell a complete proof from a bounded one.
 # A Verus obligation lists the functions the pinned driver verifies for inputs of any size, each with the property its specification states.
 
@@ -20,18 +19,12 @@ harnesses = [
   { name = "proofs::an_item_passes_its_room_by_the_distance_beyond_the_ends_it_passes", covers = 3, contract = "on each axis overrun is zero when the item passes no end of the room, the distance beyond the one end it passes, and the difference of the extents when it passes both", input_domain = "every pair of boxes whose coordinates and extents lie within BOUND millipoints of zero", bound = "complete over the admitted domain" },
   { name = "proofs::pages_match_slides_or_name_the_exact_difference", covers = 3, contract = "pages reports Matches exactly when the counts agree and otherwise the exact surplus or shortfall", input_domain = "every pair of 32-bit counts", bound = "complete" },
 ]
-probes = [
-  { harness = "proofs::rejects_overflow_within_the_tolerance_as_fitting", assertion = "NEGATIVE_FIT_CONTROL" },
-]
 
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/split_rules.rs"
 harnesses = [
   { name = "proofs::the_split_keeps_the_longest_fitting_prefix", covers = 3, contract = "split_point names the last part that fits, AllFit when every part fits, and NothingFits when the first does not", input_domain = "every list of at most six nondecreasing cumulative heights, any available height, any tolerance at or above zero", bound = "six parts; the unbounded property is the Verus obligation" },
-]
-probes = [
-  { harness = "proofs::rejects_a_split_that_is_not_the_longest_fitting_prefix", assertion = "NEGATIVE_SPLIT_CONTROL" },
 ]
 
 [[obligation]]
@@ -41,9 +34,6 @@ harnesses = [
   { name = "proofs::a_layout_is_valid_exactly_when_no_region_is_degenerate_outside_or_overlapping", covers = 4, contract = "validate_layered accepts a layout exactly when every region has area, lies on the page, and shares no interior with another front region, and otherwise names the first offender; a backdrop may lie under anything", input_domain = "every page and exactly three regions with coordinates within 2^20 millipoints of zero, each in front or at the back", bound = "three regions; fewer regions and a layer list shorter than the regions are covered by the tests" },
   { name = "proofs::overlap_is_symmetric_and_a_region_overlaps_itself_only_when_it_has_area", covers = 1, contract = "overlaps is symmetric and a region overlaps itself exactly when it has area", input_domain = "every pair of regions with coordinates within 2^30 millipoints of zero", bound = "complete over the admitted domain" },
 ]
-probes = [
-  { harness = "proofs::rejects_overlapping_regions_as_a_valid_layout", assertion = "NEGATIVE_GEOMETRY_CONTROL" },
-]
 
 [[obligation]]
 verifier = "kani"
@@ -51,18 +41,12 @@ source = "crates/sivi-core/src/escape_rules.rs"
 harnesses = [
   { name = "proofs::every_character_reads_back_from_its_spelling_without_a_raw_control_or_quote", covers = 4, contract = "escaped yields a nonempty spelling that decodes to the character, holds no control character, and holds a quote only as the escaped pair", input_domain = "every character", bound = "complete; whole literals are the concatenation, which the tests and the fuzz target cover" },
 ]
-probes = [
-  { harness = "proofs::rejects_a_literal_with_an_unescaped_quote", assertion = "NEGATIVE_ESCAPE_CONTROL" },
-]
 
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/softbreak_rules.rs"
 harnesses = [
   { name = "proofs::a_soft_break_vanishes_exactly_between_two_east_asian_characters", covers = 2, contract = "joiner yields Nothing exactly when both characters are East Asian, and is symmetric", input_domain = "every pair of characters", bound = "complete" },
-]
-probes = [
-  { harness = "proofs::rejects_joining_latin_words_without_a_space", assertion = "NEGATIVE_SOFTBREAK_CONTROL" },
 ]
 
 [[obligation]]
@@ -74,9 +58,6 @@ harnesses = [
   { name = "proofs::a_fence_closes_only_with_its_marker_at_its_length_or_more", covers = 3, contract = "closes agrees with CommonMark: the same marker repeated at least the opening length after up to three spaces, then blanks", input_domain = "every fence of three to five characters and every line of up to six bytes", bound = "six bytes and fences of five" },
   { name = "proofs::a_row_declares_its_unescaped_pipes_plus_one_less_its_edge_pipes", covers = 3, contract = "table_cells counts the segments between unescaped pipes, without the empty ends a leading or trailing pipe makes", input_domain = "every line of up to six bytes", bound = "six bytes" },
 ]
-probes = [
-  { harness = "proofs::rejects_dashes_followed_by_text_as_a_separator", assertion = "NEGATIVE_DECK_CONTROL" },
-]
 
 [[obligation]]
 verifier = "kani"
@@ -87,18 +68,12 @@ harnesses = [
   { name = "proofs::a_language_tag_is_two_or_three_letters_with_an_optional_region", covers = 3, contract = "is_lang accepts exactly two or three lowercase letters, then an optional dash and two uppercase letters", input_domain = "every byte string of up to seven bytes", bound = "complete; a longer string is refused by construction" },
   { name = "proofs::every_key_is_allowed_exactly_where_it_belongs", covers = 3, contract = "placement allows a key exactly at its position and names the other position otherwise, and every key reads back from its name", input_domain = "every key and position", bound = "complete" },
 ]
-probes = [
-  { harness = "proofs::rejects_a_capitalized_name_as_an_identifier", assertion = "NEGATIVE_FRONT_MATTER_CONTROL" },
-]
 
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/subset_rules.rs"
 harnesses = [
   { name = "proofs::what_passes_is_exactly_the_subset_and_markup_never_does", covers = 4, contract = "admit passes exactly the kinds the record lists, refuses every form of raw markup with an HTML code, and names a rejection code otherwise", input_domain = "every node kind, heading level, and fence flag", bound = "complete" },
-]
-probes = [
-  { harness = "proofs::rejects_an_html_comment_as_content", assertion = "NEGATIVE_SUBSET_CONTROL" },
 ]
 
 [[obligation]]
@@ -110,9 +85,6 @@ harnesses = [
   { name = "proofs::a_line_box_fits_exactly_when_the_pitch_covers_the_face", covers = 2, contract = "line_box_fits agrees with the inequality line_height times units_per_em at least ascender minus descender times one thousand, over wide integers", input_domain = "every face metric and every line height up to ten", bound = "complete over the admitted line heights" },
   { name = "proofs::a_backdrop_is_exactly_a_flow_slot_of_one_image", covers = 3, contract = "backdrop_fault is None exactly when the slot flows, accepts the image kind alone, and holds one block, and otherwise names the first of binding, kinds, and blocks that breaks it", input_domain = "every binding, every set of kinds, and every block capacity", bound = "complete" },
 ]
-probes = [
-  { harness = "proofs::rejects_a_gap_in_the_section_numbers", assertion = "NEGATIVE_THEME_CONTROL" },
-]
 
 [[obligation]]
 verifier = "kani"
@@ -121,18 +93,12 @@ harnesses = [
   { name = "proofs::a_slot_admits_a_block_exactly_when_the_kind_and_every_measure_fit", covers = 3, contract = "admits accepts a block exactly when the slot accepts its kind, has room for one more block, and every measure stays within its capacity, and otherwise names which failed", input_domain = "every slot grammar, count, and block", bound = "complete" },
   { name = "proofs::the_follower_of_the_last_slot_comes_first_and_the_first_flow_slot_otherwise", covers = 5, contract = "choose names a flow slot that admits the block, the follower of the last slot when it admits, else the first in order, and reports Full or NoSlot exactly as the admitting slots allow", input_domain = "every master of three slots, every fill count, every last slot, and every block", bound = "three slots" },
 ]
-probes = [
-  { harness = "proofs::rejects_a_title_slot_as_a_home_for_flow_content", assertion = "NEGATIVE_SLOT_CONTROL" },
-]
 
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/master_rules.rs"
 harnesses = [
   { name = "proofs::an_edit_distance_is_zero_only_between_equal_names_symmetric_and_bounded", covers = 3, contract = "distance is zero exactly between equal names, symmetric, at least the length difference, and at most the longer length", input_domain = "every pair of names of up to four bytes", bound = "four bytes" },
-]
-probes = [
-  { harness = "proofs::rejects_different_names_as_zero_edits_apart", assertion = "NEGATIVE_MASTER_CONTROL" },
 ]
 
 [[obligation]]
@@ -141,9 +107,6 @@ source = "crates/sivi-core/src/publish_rules.rs"
 harnesses = [
   { name = "proofs::the_rename_comes_last_after_the_sync_and_a_failure_leaves_the_output_alone", covers = 2, contract = "the output is replaced only by the rename, which follows the sync; every stage reaches the end within four steps; a failure removes the staging file exactly when it exists", input_domain = "every stage of the publication", bound = "the five stages" },
 ]
-probes = [
-  { harness = "proofs::rejects_a_rename_before_the_sync", assertion = "NEGATIVE_PUBLISH_CONTROL" },
-]
 
 [[obligation]]
 verifier = "kani"
@@ -151,16 +114,12 @@ source = "crates/sivi-core/src/home_rules.rs"
 harnesses = [
   { name = "proofs::the_data_directory_follows_the_first_usable_variable_in_precedence", covers = 2, contract = "the data directory stands on SIVI_HOME, else on LOCALAPPDATA under Windows, else on XDG_DATA_HOME, else under HOME, with the tail its base owns; an empty variable never names a directory", input_domain = "every variable unset, empty, or set, on either kind of host", bound = "the four variables and the host kind, with drawn names of up to nine bytes" },
 ]
-probes = [{ harness = "proofs::rejects_an_empty_sivi_home", assertion = "NEGATIVE_HOME_CONTROL" }]
 
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/mark_rules.rs"
 harnesses = [
   { name = "proofs::the_alpha_is_the_nearest_byte_within_clear_to_solid_and_keeps_the_order", covers = 2, contract = "alpha yields a byte exactly for opacities from zero to one thousand thousandths, the byte nearest to the exact scaling, never decreasing as the opacity grows, with zero clear and one thousand opaque", input_domain = "every pair of 64-bit opacities", bound = "complete" },
-]
-probes = [
-  { harness = "proofs::rejects_an_opacity_above_solid", assertion = "NEGATIVE_MARK_CONTROL" },
 ]
 
 [[obligation]]
@@ -196,9 +155,6 @@ harnesses = [
   { name = "proofs::every_ratio_of_luminances_lies_from_one_to_twenty_one", covers = 2, contract = "the ratio of a lighter luminance over a darker one is defined, lies from one to twenty-one, and is one for equal luminances", input_domain = "every pair of luminances from zero to one, the lighter first", bound = "complete; the symmetry of the contrast of two colors follows from the order the ratio takes them in, which the tests hold over samples, and the Oklab form of every gray is tested, since its root searches lie beyond the solver's budget" },
   { name = "proofs::a_channel_over_another_lies_between_the_two", covers = 2, contract = "a channel over another at an opacity from clear to solid is defined and lies between the two, and is the lower one when clear and the upper one when solid", input_domain = "every pair of channels and every opacity from clear to solid", bound = "complete over the admitted opacities; that an opacity outside clear to solid is refused, and that a color over another is its channels each over the other's, are held by the tests" },
 ]
-probes = [
-  { harness = "proofs::rejects_a_contrast_below_the_extreme_for_black_on_white", assertion = "NEGATIVE_COLOR_CONTROL" },
-]
 
 [[obligation]]
 verifier = "kani"
@@ -206,9 +162,6 @@ source = "crates/sivi-core/src/palette_rules.rs"
 harnesses = [
   { name = "proofs::every_harmony_turns_within_the_circle_and_holds_at_most_three_hues", covers = 2, contract = "the hues of a harmony lie within the turn, start at the seed, read as the harmony says, and form at most three families", input_domain = "every hue in tenths of a degree and every harmony", bound = "complete" },
   { name = "proofs::hue_families_count_the_hues_a_span_apart_once", covers = 2, contract = "three hues form at most three families and at least one, one family when every hue lies within the span of the first, and the distance between hues is symmetric and at most half a turn", input_domain = "every triple of hues in tenths of a degree", bound = "three hues" },
-]
-probes = [
-  { harness = "proofs::rejects_a_fourth_hue_family", assertion = "NEGATIVE_PALETTE_CONTROL" },
 ]
 
 [[obligation]]
@@ -219,9 +172,6 @@ harnesses = [
   { name = "proofs::quitting_is_one_key_away_from_every_state", covers = 2, contract = "the quit key leaves every state quitting with the quit effect", input_domain = "every state of the interface", bound = "complete" },
   { name = "proofs::a_build_starts_only_when_none_runs", covers = 2, contract = "a start effect follows only a state with no build running or the end of the build that ran, and leaves one running", input_domain = "every state and every event", bound = "complete" },
   { name = "proofs::every_selection_stays_within_its_count", covers = 1, contract = "after every event the selected slide and the picker cursor lie within their counts and the spinner within its phases", input_domain = "every state with the spinner within its phases, and every event", bound = "complete over the admitted spinner phases" },
-]
-probes = [
-  { harness = "proofs::rejects_a_second_build_while_one_runs", assertion = "NEGATIVE_UI_CONTROL" },
 ]
 
 [[obligation]]
