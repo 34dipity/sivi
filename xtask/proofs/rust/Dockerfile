@@ -7,10 +7,14 @@ RUN --mount=type=cache,id=sivi-worker-registry,target=/usr/local/cargo/registry,
     --mount=type=cache,id=sivi-worker-target,target=/source/target,sharing=locked \
     cargo build --locked --package xtask \
     && cp target/debug/xtask /usr/local/bin/sivi-proof-worker \
-    && cargo fetch --locked --manifest-path fuzz/Cargo.toml \
-    && cargo fetch --locked --manifest-path xtask/proofs/fuzz-fixture/Cargo.toml \
+    && for manifest in Cargo.toml fuzz/Cargo.toml xtask/proofs/*/Cargo.toml; do \
+        cargo fetch --locked --manifest-path "$manifest" || exit 1; \
+    done \
     && mkdir -p /opt/sivi \
     && cp -a /usr/local/cargo/registry /opt/sivi/registry
+RUN --network=none for manifest in Cargo.toml fuzz/Cargo.toml xtask/proofs/*/Cargo.toml; do \
+        CARGO_HOME=/opt/sivi cargo metadata --frozen --format-version 1 --manifest-path "$manifest" >/dev/null || exit 1; \
+    done
 
 FROM worker AS boundary
 
@@ -42,7 +46,7 @@ ARG VERUS_SHA256=624018662868563a7bec0dd07be5e4dd0c3d61124b4b55105765884bf2d4d1a
 ADD --checksum=sha256:${VERUS_SHA256} https://github.com/verus-lang/verus/releases/download/release/0.2026.10.04.426d8b0/verus-0.2026.10.04.426d8b0-x86-linux.zip /tmp/verus.zip
 ARG Z3_SHA256=f47be8d27d3230e823bf1eeede2fe0abaca55bb78d0b59974370e6689a92284a
 ADD --checksum=sha256:${Z3_SHA256} https://github.com/Z3Prover/z3/releases/download/z3-5.1.0/z3-5.1.0-x64-glibc-2.39.zip /tmp/z3.zip
-RUN apt-get update && apt-get install --no-install-recommends -y unzip \
+RUN apt-get update && apt-get install --no-install-recommends -y unzip=6.0-29+deb13u1 \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /opt/sivi/verus \
     && unzip -q /tmp/verus.zip -d /opt/sivi/verus \
