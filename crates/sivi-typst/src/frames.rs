@@ -6,9 +6,11 @@
 use crate::convert;
 use crate::introspect::ReadBackError;
 use sivi_core::length::{Rect, Size};
-use sivi_core::measure::{ItemKind, Leaf, MissingGlyph, PageNumber};
+use sivi_core::measure::{ItemKind, Leaf, MissingGlyph, PageNumber, Paint, Tint};
+use sivi_core::theme::Color;
 use typst::layout::{Frame, FrameItem, Point as TypstPoint, Rect as TypstRect, Transform};
 use typst::text::TextItem;
+use typst::visualize::{Color as TypstColor, Paint as TypstPaint, ProcessColor};
 use typst_layout::PagedDocument;
 
 const NOTDEF_GLYPH: u16 = 0;
@@ -98,6 +100,28 @@ fn bounds(local: TypstRect, place: Place, page: PageNumber) -> Result<Rect, Read
     ))
 }
 
+/// `color` in sRGB, each channel rounded to a byte.
+fn tint(color: &TypstColor) -> Tint {
+    let [red, green, blue, alpha] = ProcessColor::Rgb(color.to_rgb()).to_vec4_u8();
+    Tint {
+        color: Color { red, green, blue },
+        alpha,
+    }
+}
+
+fn paint(paint: &TypstPaint) -> Option<Paint> {
+    match paint {
+        TypstPaint::Solid(color) => Some(Paint::Solid(tint(color))),
+        TypstPaint::Gradient(gradient) => {
+            let stops = gradient.stops_ref().iter();
+            Some(Paint::Gradient(
+                stops.map(|(color, _)| tint(color)).collect(),
+            ))
+        }
+        TypstPaint::Tiling(_) => None,
+    }
+}
+
 fn missing_glyphs(text: &TextItem, page: PageNumber, missing: &mut Vec<MissingGlyph>) {
     for glyph in &text.glyphs {
         if glyph.id != NOTDEF_GLYPH {
@@ -141,6 +165,8 @@ fn walk(
                     kind: ItemKind::Text,
                     bounds: bounds(text.bbox(), placed, page)?,
                     text: Some(text.text.to_string()),
+                    fill: paint(&text.fill),
+                    stroke: text.stroke.as_ref().and_then(|edge| paint(&edge.paint)),
                 });
             }
             FrameItem::Shape(shape, _) => {
@@ -149,6 +175,8 @@ fn walk(
                     kind: ItemKind::Shape,
                     bounds: bounds(shape.bbox(true), placed, page)?,
                     text: None,
+                    fill: shape.fill.as_ref().and_then(paint),
+                    stroke: shape.stroke.as_ref().and_then(|edge| paint(&edge.paint)),
                 });
             }
             FrameItem::Image(_, size, _) => {
@@ -158,6 +186,8 @@ fn walk(
                     kind: ItemKind::Image,
                     bounds: bounds(local, placed, page)?,
                     text: None,
+                    fill: None,
+                    stroke: None,
                 });
             }
             FrameItem::Link(..) | FrameItem::Tag(_) => {}

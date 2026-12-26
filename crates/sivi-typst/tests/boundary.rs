@@ -3,7 +3,10 @@
 //! `docs/verification/typst-boundary.md` names every test here beside the assumption it keeps.
 
 use sivi_core::length::{EPSILON, Length, MILLIPOINTS_PER_POINT, Point, Rect, Size};
-use sivi_core::measure::{Expected, ExpectedRegion, ItemKind, PageCount, PageNumber};
+use sivi_core::mark_rules::OPAQUE;
+use sivi_core::measure::{
+    Expected, ExpectedRegion, ItemKind, PageCount, PageNumber, Paint as Shown, Tint,
+};
 use sivi_core::protocol::{RegionIndex, SlideIndex};
 use sivi_core::syntax_theme::{FUNCTIONS, KEYWORDS, PALETTE_SIZE, Scheme, Variant};
 use sivi_core::theme::Color;
@@ -677,6 +680,31 @@ fn a_covering_image_reaches_past_its_box_as_an_item_and_reads_back_as_the_box_it
     assert!(near(shown.origin.y, pt(30)), "{shown:?}");
     assert!(near(shown.size.width, pt(200)), "{shown:?}");
     assert!(near(shown.size.height, pt(100)), "{shown:?}");
+}
+
+#[test]
+fn a_leaf_carries_the_paint_that_fills_it_and_the_paint_of_its_edge() {
+    let source = format!(
+        "{PAGE}#place(rect(width: 10pt, height: 10pt, fill: rgb(\"#b5451b80\"), stroke: 1pt + rgb(\"#112233\")))\n#place(rect(width: 10pt, height: 10pt, fill: gradient.linear(black, white)))\n#text(fill: rgb(\"#0b57d0\"))[x]\n"
+    );
+    let compiled = build(&source).unwrap();
+    let measurement = measure(&compiled.document, &Expected::default()).unwrap();
+    let [framed, faded, text] = measurement.leaves.as_slice() else {
+        panic!("three items: {:?}", measurement.leaves)
+    };
+    let tint = |red, green, blue, alpha| Tint {
+        color: Color { red, green, blue },
+        alpha,
+    };
+    let half = tint(0xb5, 0x45, 0x1b, 0x80);
+    assert_eq!(framed.fill, Some(Shown::Solid(half)));
+    let edge = tint(0x11, 0x22, 0x33, OPAQUE);
+    assert_eq!(framed.stroke, Some(Shown::Solid(edge)));
+    let stops = vec![tint(0, 0, 0, OPAQUE), tint(0xff, 0xff, 0xff, OPAQUE)];
+    assert_eq!(faded.fill, Some(Shown::Gradient(stops)));
+    assert_eq!(faded.stroke, None);
+    let blue = tint(0x0b, 0x57, 0xd0, OPAQUE);
+    assert_eq!(text.fill, Some(Shown::Solid(blue)));
 }
 
 /// Whether any shape in `frame` and its groups is filled with a gradient.

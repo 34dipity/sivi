@@ -2,6 +2,7 @@
 
 use crate::length::{Length, Rect};
 use crate::protocol::{RegionIndex, SlideIndex};
+use crate::theme::Color;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -107,6 +108,20 @@ pub enum ItemKind {
     Image,
 }
 
+/// A color as the page shows it, with its opacity from 0, invisible, to 255, opaque.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct Tint {
+    pub color: Color,
+    pub alpha: u8,
+}
+
+/// What covers an area or draws an outline: one color, or the colors of a gradient's stops in order.
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+pub enum Paint {
+    Solid(Tint),
+    Gradient(Vec<Tint>),
+}
+
 /// A laid-out item with its box in page coordinates.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Leaf {
@@ -115,6 +130,10 @@ pub struct Leaf {
     pub bounds: Rect,
     /// The text a text item shows, for the checks that read what a line starts with.
     pub text: Option<String>,
+    /// The paint of the glyphs or of the area, which an image and a bare outline lack.
+    pub fill: Option<Paint>,
+    /// The paint of the outline, when the item has one.
+    pub stroke: Option<Paint>,
 }
 
 /// A character the bundled and theme fonts cannot show.
