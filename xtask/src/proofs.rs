@@ -376,7 +376,17 @@ pub fn declaration_findings(
 ) -> Vec<String> {
     let mut findings = Vec::new();
     for (source, found) in discovered {
-        let Some(Obligation::Kani { harnesses, probes, .. }) = manifest
+        if found.proofs.is_empty() {
+            findings.push(format!(
+                "{source}: a rule module proves its decision with a `#[kani::proof]` harness in the same file"
+            ));
+        }
+        if !found.has_example {
+            findings.push(format!(
+                "{source}: a rule module shows a fixed input in an enabled `rejects_*` test"
+            ));
+        }
+        let Some(Obligation::Kani { harnesses, .. }) = manifest
             .obligation
             .iter()
             .find(|obligation| matches!(obligation, Obligation::Kani { source: declared, .. } if declared == source))
@@ -398,7 +408,7 @@ pub fn declaration_findings(
                 declared.join(", ")
             ));
         }
-        if !found.probes.is_empty() || !probes.is_empty() {
+        if !found.probes.is_empty() {
             findings.push(format!(
                 "{source}: move fixed `rejects_*` inputs to native tests"
             ));
@@ -1731,6 +1741,11 @@ functions = [{ name = "fit_rules::fit", contract = "c" }]
         entry.probes.push("rejects_zero".to_owned());
         let misplaced = declaration_findings(&fixed, &manifest);
         assert!(misplaced.iter().any(|line| line.contains("native tests")));
+        let mut missing = discovered.clone();
+        let (_, without_example) = missing.first_mut().unwrap();
+        without_example.has_example = false;
+        let failures = declaration_findings(&missing, &manifest);
+        assert!(failures.iter().any(|line| line.contains("enabled")));
         let undeclared = declaration_findings(&discovered, &Manifest::default());
         assert!(
             undeclared

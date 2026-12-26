@@ -299,18 +299,6 @@ fn rule_findings(root: &Path, findings: &mut Vec<String>) -> Result<()> {
     let discovered = crate::proofs::discover(root)?;
     let manifest = crate::obligations::load(root)?;
     findings.extend(crate::proofs::declaration_findings(&discovered, &manifest));
-    for (path, found) in &discovered {
-        if found.proofs.is_empty() {
-            findings.push(format!(
-                "{path}: a rule module proves its decision with a `#[kani::proof]` harness in the same file"
-            ));
-        }
-        if !found.has_example {
-            findings.push(format!(
-                "{path}: a rule module shows a fixed input in an enabled `rejects_*` test"
-            ));
-        }
-    }
     for member in members(root)? {
         let source = member.join("src");
         if source.starts_with(&core_source) {
@@ -541,14 +529,10 @@ mod tests {
 verifier = "kani"
 source = "crates/sivi-core/src/count_rules.rs"
 harnesses = [{ name = "count_is_positive", covers = 1, contract = "positive", input_domain = "one", bound = "complete" }]
-probes = []
 "#;
         fs::write(&module, source.as_bytes()).unwrap();
         let path = root.join(crate::obligations::MANIFEST);
         fs::write(&path, manifest.as_bytes()).unwrap();
-        assert_eq!(findings(root).unwrap(), Vec::<String>::new());
-        let native = manifest.replace("probes = []", "");
-        fs::write(&path, native.as_bytes()).unwrap();
         assert_eq!(findings(root).unwrap(), Vec::<String>::new());
         for disabled in [
             source.replace("#[cfg(test)]", "#[cfg(kani)]"),
