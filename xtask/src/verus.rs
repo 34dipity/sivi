@@ -28,32 +28,6 @@ pub const EDITION: &str = "2024";
 /// A crate whose one specification is false, which Verus must refuse.
 pub const NEGATIVE: &str = "xtask/proofs/verus-negative/src/lib.rs";
 
-/// One release asset of the pinned version.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Asset {
-    pub platform: &'static str,
-    pub file: &'static str,
-    pub sha256: &'static str,
-    /// The directory the archive unpacks to.
-    pub directory: &'static str,
-}
-
-/// The assets of the pinned release, by `target_os` and `target_arch`.
-pub const ASSETS: [Asset; 2] = [
-    Asset {
-        platform: "macos-aarch64",
-        file: "verus-0.2026.10.04.426d8b0-arm64-macos.zip",
-        sha256: "83cafc50284caea07fa8762df04b00cc0af441f25cdf1631d6c30987c65af446",
-        directory: "verus-arm64-macos",
-    },
-    Asset {
-        platform: "linux-x86_64",
-        file: "verus-0.2026.10.04.426d8b0-x86-linux.zip",
-        sha256: "624018662868563a7bec0dd07be5e4dd0c3d61124b4b55105765884bf2d4d1a0",
-        directory: "verus-x86-linux",
-    },
-];
-
 #[derive(Debug, Deserialize)]
 struct Report {
     #[serde(rename = "func-details", default)]
@@ -168,7 +142,7 @@ pub fn verify(root: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ASSETS, Report};
+    use super::{INSTALL, Report, VERSION};
 
     #[test]
     fn the_image_must_contain_the_verus_driver() {
@@ -202,10 +176,19 @@ mod tests {
     }
 
     #[test]
-    fn every_asset_pins_a_digest() {
-        for asset in ASSETS {
-            assert_eq!(asset.sha256.len(), 64);
-            assert!(asset.file.contains(super::VERSION));
-        }
+    fn the_image_recipe_alone_pins_the_verus_archive() {
+        let recipe = include_str!("../proofs/rust/Dockerfile");
+        let digest = recipe
+            .lines()
+            .find_map(|line| line.strip_prefix("ARG VERUS_SHA256="))
+            .unwrap();
+        assert_eq!(digest.len(), 64);
+        assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        let archive = format!("/release/{VERSION}/verus-{VERSION}-x86-linux.zip /tmp/verus.zip");
+        assert!(recipe.lines().any(|line| {
+            line.starts_with("ADD --checksum=sha256:${VERUS_SHA256} ") && line.ends_with(&archive)
+        }));
+        assert!(recipe.contains(&format!("unzip -q /tmp/verus.zip -d {INSTALL}")));
+        assert!(!include_str!("verus.rs").contains(digest));
     }
 }
