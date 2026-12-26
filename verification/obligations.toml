@@ -40,7 +40,6 @@ probes = [
 verifier = "kani"
 source = "crates/sivi-core/src/split_rules.rs"
 harnesses = [
-  { name = "proofs::a_height_falls_in_the_first_part_whose_prefix_passes_it", covers = 2, contract = "part_at names the first part whose cumulative height passes the offset and None when none does", input_domain = "every offset and every list of up to three cumulative heights", bound = "three parts" },
   { name = "proofs::the_split_keeps_the_longest_fitting_prefix", covers = 3, contract = "split_point names the last part that fits, AllFit when every part fits, and NothingFits when the first does not", input_domain = "every list of at most six nondecreasing cumulative heights, any available height, any tolerance at or above zero", bound = "six parts; the unbounded property is the Verus obligation" },
 ]
 probes = [

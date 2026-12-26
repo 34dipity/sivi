@@ -1,7 +1,7 @@
 //! Walking the laid-out frames of every page into leaf boxes in page coordinates, and finding the frame of each labelled box and the glyphs no font had.
 //!
-//! A group that clips its frame shows only what lies inside its clip, so every box under it is cut to the clip's box:
-//! an image that covers a box reaches past it as an item, and reads back as the box it shows through.
+//! A clip limits the visible ink of glyphs, shapes, and images.
+//! Labelled frames and the advance of a text run keep their full size.
 
 use crate::convert;
 use crate::introspect::ReadBackError;

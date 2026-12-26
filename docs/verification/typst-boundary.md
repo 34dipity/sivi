@@ -17,7 +17,9 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 | A font family outside the bundle compiles with an `unknown font family` warning, which the adapter surfaces instead of hiding | `a_family_outside_the_bundle_is_a_warning_the_adapter_surfaces` |
 | A marker the emitter promised but the document lacks, or holds twice, is an error and never a verdict | `a_missing_marker_is_an_error_and_never_a_verdict` |
 | The label of a block stays on the group of its frame, and nested blocks give nested groups, so an item belongs to the innermost labelled box around it | `an_item_belongs_to_the_innermost_labelled_box_around_it` |
-| A labelled box that the document lacks, or holds twice, is an error and never a verdict | `a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict` |
+| Each box label must occur once in the document and once in the emitter protocol | `every_labelled_box_needs_one_matching_entry_in_the_emitter_protocol` |
+| A label around the text of a list item or quotation preserves the position of every item | `a_label_around_the_text_of_an_item_or_of_a_quotation_moves_nothing` |
+| The frame inside a list or quotation gives the available width for all three alignments in both text directions | `a_word_wider_than_a_column_passes_the_frame_of_its_label_by_its_whole_excess` |
 | Typst cuts the frame of a block to a finite area around it, so a box keeps its whole height only in an area with room for it | `a_labelled_block_keeps_its_whole_height_only_where_the_area_around_it_has_room` |
 | A word wider than its block passes the right side when it aligns left, the left side when it aligns right, and both sides when it aligns center | `a_word_wider_than_its_block_passes_the_sides_that_its_alignment_leaves_free` |
 | The advances of a wrapped line leave out the space at its end, a shape reads back without its stroke, and a mark passes its line by its `extent` | `a_line_counts_from_its_pen_to_its_last_advance_and_a_shape_without_its_stroke` |
@@ -28,7 +30,7 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 | A font list falls through per glyph to the first family that has the glyph, with `fallback: false` keeping the host's fonts out | `a_font_stack_falls_through_to_the_family_that_has_the_glyph` |
 | A `highlight` fill and an `underline` stroke with an alpha reach the frame as solid paints with that alpha, and as background decorations they come before the text they decorate | `a_translucent_decoration_keeps_its_alpha_and_lies_behind_the_text` |
 | Every carried base16 scheme, written as the core's `tmTheme`, loads through `raw(theme:)` from the world and paints a keyword and a function name with the scheme's keyword and function colors; a token whose color equals the scheme's foreground takes the surrounding fill, which the emitter sets to that foreground | `every_carried_scheme_loads_as_a_raw_theme_and_paints_a_keyword_with_its_keyword_color` |
-| An image with `fit: "cover"` in a clipped block is laid out as an item larger than the block under a group whose clip is the block, so the walker cuts every box to the clips above it and reads the image back as the box it shows through | `a_covering_image_reaches_past_its_box_as_an_item_and_reads_back_as_the_box_it_shows_through` |
+| An image with `fit: "cover"` can extend beyond its clip, so the walker counts only the visible part of the image | `a_covering_image_reaches_past_its_box_as_an_item_and_reads_back_as_the_box_it_shows_through` |
 | A `rect` filled with `gradient.linear` reaches the frame as a shape with a gradient paint, and inside a clipped block its box reads back as the block | `a_gradient_fill_reaches_the_frame_as_a_gradient_paint_inside_its_clip` |
 | The fill and the outline of a shape and the fill of a text run reach the frame as paints, so each item reads back with its colors in sRGB and their opacity | `a_leaf_carries_the_paint_that_fills_it_and_the_paint_of_its_edge` |
 | A `tiling` reaches the frame as a repeated pattern, which the core can't describe, so the read-back stops with an error | `an_item_painted_with_a_repeated_pattern_is_an_error_and_never_a_leaf_without_paint` |
@@ -38,13 +40,18 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 
 ## What the adapter trusts and what it checks
 
-- The adapter trusts Typst's line breaking, shaping, and the `measure` function.
-- The adapter checks every marker it reads: a missing or duplicated marker or box, a value of the wrong type, a length with an `em` part, a cumulative height that decreases, and a length beyond the core's range each become a `ReadBackError`.
-- The adapter never reads a clock: `World::today` returns `None`, so a theme that asks for the date fails to compile.
-- The adapter never reads the host's fonts: the font book holds the bundled fonts and the theme's files alone.
+The adapter trusts Typst's line breaking, shaping, and `measure` function.
+It returns a `ReadBackError` for a missing or duplicate marker, a box without a matching label, or a value of the wrong type.
+It also rejects decreasing cumulative heights, lengths with an `em` component, and lengths beyond the core's range.
+
+`World::today` returns `None`, so a theme that asks for the date fails to compile.
+The font book holds only the bundled fonts and the theme's font files.
 
 ## Known limits of the pinned Typst
 
-- Line breaking follows UAX #14 through ICU4X; JIS X 4051 tables and hanging punctuation are not implemented.
-- A newline between two CJK characters in Typst markup becomes a space in 0.15.1, so the emitter joins soft breaks itself and never relies on markup newlines.
-- `measure` clamps the width to the region, so horizontal overflow is detected only by the frame walk.
+Typst uses ICU4X to break lines according to Unicode Standard Annex #14.
+It lacks the tables in `JIS X 4051` and support for hanging punctuation.
+In Typst 0.15.1, a newline between two CJK characters in markup becomes a space, so the emitter joins soft breaks itself.
+
+`measure` limits the width to the region when the emitter supplies a width.
+The report checks the items in each frame and the natural width of each code block that the emitter measures without a width limit.
