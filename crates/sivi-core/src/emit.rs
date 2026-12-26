@@ -20,8 +20,8 @@ use crate::protocol::{
 use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
 use crate::theme::{
-    Align, Decor, FamilyName, Field, FontStack, ImageStyle, Layer, Mark, Measure, ScrimEdge, Slot,
-    StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign,
+    Align, Decor, FamilyName, Field, FontStack, ImageStyle, InlineStyles, Layer, Mark, Measure,
+    ScrimEdge, Slot, StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign,
 };
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -106,7 +106,7 @@ pub const THEME_ASSET_PREFIX: &str = "theme/";
 /// The pattern in a page number format that the number replaces.
 const PAGE_NUMBER_PATTERN: &str = "{n}";
 /// The stroke under every table cell.
-const TABLE_RULE: &str = "0.5pt";
+const TABLE_RULE: Length = Length::from_millipoints(500);
 /// The factor of the free height a region's content shifts by, per vertical alignment.
 const TOP_SHIFT: &str = "0.0";
 const MIDDLE_SHIFT: &str = "0.5";
@@ -143,6 +143,10 @@ struct Placement<'a> {
 
 fn lit(text: &str) -> String {
     string_literal(text).as_str().into()
+}
+
+fn half(length: Length) -> Length {
+    Length::from_millipoints(length.0.checked_div(HALVES).unwrap_or(0))
 }
 
 /// A multiple of the font size, such as `1.250em`.
@@ -188,6 +192,28 @@ const fn shift_factor(valign: VerticalAlign) -> &'static str {
         VerticalAlign::Middle => MIDDLE_SHIFT,
         VerticalAlign::Bottom => BOTTOM_SHIFT,
     }
+}
+
+/// How far a shape of the content can pass each side of its box: the reach of a mark past its text, or half a table rule.
+#[must_use]
+pub fn bleed(theme: &Theme) -> Length {
+    let InlineStyles {
+        emphasis,
+        strong,
+        code,
+        link,
+        mark,
+    } = &theme.inline;
+    let mut reach = half(TABLE_RULE);
+    for style in [emphasis, strong, code, link, mark] {
+        if let Some(marker) = &style.marker {
+            reach = reach.max(marker.extent);
+        }
+        if let Some(underline) = &style.underline {
+            reach = reach.max(underline.extent);
+        }
+    }
+    reach
 }
 
 struct Emitter<'a> {
@@ -674,8 +700,7 @@ impl Emitter<'_> {
     fn quote(&mut self, style: &TextStyle, align: Option<Align>, paragraph: &Paragraph) -> String {
         let quotes = &self.theme.quotes;
         let (indent, width) = (quotes.indent, quotes.bar_width);
-        let half = Length::from_millipoints(width.0.checked_div(HALVES).unwrap_or(0));
-        let outset = Length::ZERO.saturating_sub(half);
+        let outset = Length::ZERO.saturating_sub(half(width));
         let bar = self.rgb(&quotes.bar);
         let inner = self.paragraph(paragraph);
         self.styled(
@@ -1123,7 +1148,7 @@ pub fn typst_source(
 
 #[cfg(test)]
 mod tests {
-    use super::{AssetOrigin, DECK_ASSET_PREFIX, LineBoxes, typst_source};
+    use super::{AssetOrigin, DECK_ASSET_PREFIX, LineBoxes, bleed, typst_source};
     use crate::bind::bind;
     use crate::diagnostic::Diagnostic;
     use crate::ir::{
@@ -1137,8 +1162,8 @@ mod tests {
     use crate::text::{Identifier, Lang};
     use crate::theme::fixture::{family, slot, style, tiny};
     use crate::theme::{
-        Align, Binding, BlockKindSet, BottomEdge, Color, Decor, Marker, Slot, Theme, Thousandths,
-        TopEdge, Underline,
+        Align, Binding, BlockKindSet, BottomEdge, Color, Decor, InlineStyles, Mark, Marker, Slot,
+        Theme, Thousandths, TopEdge, Underline,
     };
     use alloc::string::String;
     use alloc::vec;
@@ -1639,8 +1664,37 @@ mod tests {
             header: row(),
             rows: vec![row()],
         }));
-        let wanted = "stroke: (rest: none, bottom: 0.5pt + rgb(\"#010203\")), table.header(";
+        let wanted = "stroke: (rest: none, bottom: 0.500pt + rgb(\"#010203\")), table.header(";
         assert_eq!(source.unwrap().matches(wanted).count(), 1);
+    }
+
+    #[test]
+    fn a_shape_bleeds_by_the_widest_reach_of_a_mark_and_by_at_least_half_a_table_rule() {
+        let marks: [fn(&mut InlineStyles) -> &mut Mark; 5] = [
+            |inline| &mut inline.emphasis,
+            |inline| &mut inline.strong,
+            |inline| &mut inline.code,
+            |inline| &mut inline.link,
+            |inline| &mut inline.mark,
+        ];
+        for mark in marks {
+            let mut theme = theme();
+            assert_eq!(bleed(&theme), Length::from_millipoints(250));
+            mark(&mut theme.inline).underline = Some(Underline {
+                extent: Length::from_millipoints(1_000),
+                ..Underline::default()
+            });
+            assert_eq!(bleed(&theme), Length::from_millipoints(1_000));
+            mark(&mut theme.inline).marker = Some(Marker {
+                color: style("ink"),
+                opacity: Thousandths(500),
+                top: TopEdge::XHeight,
+                bottom: BottomEdge::Baseline,
+                extent: Length::from_millipoints(2_000),
+                radius: Length::ZERO,
+            });
+            assert_eq!(bleed(&theme), Length::from_millipoints(2_000));
+        }
     }
 
     #[test]
