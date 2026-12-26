@@ -44,11 +44,12 @@ A build never touches the network; a family the library lacks is a diagnostic th
 | --- | --- |
 | `cargo xtask check` | rustfmt, taplo, typos, clippy and rustdoc with warnings denied, `structure`, the bundled fonts and code themes, the decision records, every comparison of `cargo xtask gen --check`, actionlint and zizmor, nextest, cargo-deny, cargo-audit with the advisories of a pinned commit |
 | `cargo xtask check --staged` | The quick subset over the staged files |
-| `cargo xtask proofs` | Every verifier of `verification/obligations.toml` with its rejecting probe: Kani, Verus, Z3, Alloy, Quint with the trace replay, the Prolog reference, TLC over the publication model, Miri over the pure crates, every fuzz corpus replay, and the mutation campaign over the pure crates; each verifier also refuses its fixture under `xtask/proofs/` |
+| `cargo xtask proofs` | The [verifiers and negative controls](verification/proofs.md) for the [obligation manifest](../verification/obligations.toml) |
 | `cargo xtask push-check` | `check` on the current host, with no heavy verification |
 | `cargo xtask advisories` | cargo-audit with the newest advisories, once a week and at the release gate |
 | `just release-check` | `check`, `advisories`, and then the complete `proofs` inventory, including mutation testing |
 
+The fast gate runs the [publication tests](../crates/sivi/src/publish.rs) on an in-memory file system.
 Pull-request CI repeats only the fast gate on `ubuntu-26.04`.
 The `required` job judges the results in the workflow itself, without a checkout or a build.
 The manually dispatched release workflow runs `just release-check` on the selected candidate, adds native macOS and Windows tests, and requires every job through `release-success` before release acceptance.

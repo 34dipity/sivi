@@ -1,6 +1,6 @@
-//! The one owner of writes to the output: the PDF is staged beside its path, synced, and renamed into place, so the path never names a partial file.
+//! Stage the PDF beside its target, sync the bytes, and rename it into place.
 //!
-//! The order of the steps and what a failure undoes come from `publish_rules`; `specs/publish.tla` checks the protocol with a crash at every step, and the tests here drive every failure through a fake file system.
+//! The tests interrupt each operation after it takes effect and inject failures before it starts.
 
 use sivi_core::publish_rules::{Action, Cleanup, Stage, after, cleanup, next};
 use std::fmt;
@@ -205,6 +205,7 @@ mod tests {
         files: BTreeMap<PathBuf, Vec<u8>>,
         open: Option<PathBuf>,
         fails_at: Option<Action>,
+        interrupt_after: Option<Action>,
         log: Vec<&'static str>,
     }
 
@@ -216,7 +217,14 @@ mod tests {
                 files,
                 open: None,
                 fails_at,
+                interrupt_after: None,
                 log: Vec::new(),
+            }
+        }
+
+        fn interrupt(&self, action: Action) {
+            if self.interrupt_after == Some(action) {
+                std::panic::panic_any(action);
             }
         }
 
@@ -235,6 +243,7 @@ mod tests {
             self.fail_if(Action::Create, "create")?;
             self.files.insert(staging.to_path_buf(), Vec::new());
             self.open = Some(staging.to_path_buf());
+            self.interrupt(Action::Create);
             Ok(())
         }
 
@@ -248,12 +257,14 @@ mod tests {
                 .get_mut(&open)
                 .ok_or_else(|| io::Error::other("the open file vanished"))?
                 .extend_from_slice(bytes);
+            self.interrupt(Action::Write);
             Ok(())
         }
 
         fn sync(&mut self) -> io::Result<()> {
             self.fail_if(Action::Sync, "sync")?;
             self.open = None;
+            self.interrupt(Action::Sync);
             Ok(())
         }
 
@@ -264,6 +275,7 @@ mod tests {
                 .remove(staging)
                 .ok_or_else(|| io::Error::other("no staging file"))?;
             self.files.insert(target.to_path_buf(), bytes);
+            self.interrupt(Action::Rename);
             Ok(())
         }
 
@@ -278,6 +290,29 @@ mod tests {
     }
 
     const ACTIONS: [Action; 4] = [Action::Create, Action::Write, Action::Sync, Action::Rename];
+
+    #[test]
+    fn an_interruption_after_each_step_never_exposes_a_partial_output() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        let target = Path::new("/out/deck.pdf");
+        let staging = staging_path(target, std::process::id());
+        for action in ACTIONS {
+            let mut fake = Fake::failing(target, None);
+            fake.interrupt_after = Some(action);
+            let stopped = catch_unwind(AssertUnwindSafe(|| publish(&mut fake, target, b"new")));
+            assert!(stopped.is_err());
+            assert_eq!(stopped.unwrap_err().downcast_ref::<Action>(), Some(&action));
+            let (output, staged) = match action {
+                Action::Create => (b"old", Some(b"".as_slice())),
+                Action::Write | Action::Sync => (b"old", Some(b"new".as_slice())),
+                Action::Rename => (b"new", None),
+            };
+            assert_eq!(fake.files.get(target).map(Vec::as_slice), Some(&output[..]));
+            assert_eq!(fake.files.get(&staging).map(Vec::as_slice), staged);
+            assert!(!fake.log.contains(&"remove"));
+        }
+    }
 
     #[test]
     fn a_publication_writes_syncs_then_renames_and_leaves_no_staging_file() {

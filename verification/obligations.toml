@@ -194,14 +194,6 @@ generated = 200
 seed = 42
 
 [[obligation]]
-verifier = "tla"
-spec = "specs/publish.tla"
-config = "specs/publish.cfg"
-probe_config = "specs/publish_probe.cfg"
-probe_invariant = "OutputNeverPartial"
-distinct_states = 8
-
-[[obligation]]
 verifier = "alloy"
 spec = "specs/theme.als"
 solver = "sat4j"

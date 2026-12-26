@@ -15,21 +15,19 @@ pub enum Verifier {
     Alloy,
     Quint,
     Prolog,
-    Tla,
     Miri,
     Fuzz,
     Mutants,
 }
 
 impl Verifier {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::Kani,
         Self::Verus,
         Self::Smt,
         Self::Alloy,
         Self::Quint,
         Self::Prolog,
-        Self::Tla,
         Self::Miri,
         Self::Fuzz,
         Self::Mutants,
@@ -44,7 +42,6 @@ impl Verifier {
             Self::Alloy => "alloy",
             Self::Quint => "quint",
             Self::Prolog => "prolog",
-            Self::Tla => "tla",
             Self::Miri => "miri",
             Self::Fuzz => "fuzz",
             Self::Mutants => "mutants",

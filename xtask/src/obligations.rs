@@ -47,21 +47,6 @@ pub enum Obligation {
         generated: u32,
         seed: u64,
     },
-    /// The model checker must hold every invariant and the property in every behavior of the model, and refute the probe configuration.
-    Tla(TlaModel),
-}
-
-/// A TLA+ model with the configuration TLC checks and the one it must refute.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TlaModel {
-    pub spec: String,
-    pub config: String,
-    /// The configuration of the probe, whose named invariant the model checker must find violated.
-    pub probe_config: String,
-    pub probe_invariant: String,
-    /// The distinct states the model checker finds, which a model change must update.
-    pub distinct_states: u64,
 }
 
 /// A Quint model, its probe, and the runs that bind it to the implementation.
@@ -145,6 +130,23 @@ pub fn load(root: &Path) -> Result<Manifest> {
 #[cfg(test)]
 mod tests {
     use super::{Manifest, Obligation};
+
+    #[test]
+    fn the_manifest_rejects_the_retired_publication_model() {
+        let source = r#"
+[[obligation]]
+verifier = "tla"
+spec = "specs/publish.tla"
+config = "specs/publish.cfg"
+probe_config = "specs/publish_probe.cfg"
+probe_invariant = "OutputNeverPartial"
+distinct_states = 8
+"#;
+        assert!(matches!(
+            toml::from_str::<Manifest>(source),
+            Err(error) if error.message().contains("unknown variant `tla`")
+        ));
+    }
 
     #[test]
     fn a_kani_obligation_names_its_harnesses_and_probes() {

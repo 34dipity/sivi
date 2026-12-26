@@ -398,8 +398,7 @@ fn models(manifest: &obligations::Manifest) -> Result<Vec<(String, &QuintModel)>
             Obligation::Kani { .. }
             | Obligation::Verus { .. }
             | Obligation::Alloy { .. }
-            | Obligation::Prolog { .. }
-            | Obligation::Tla(_) => None,
+            | Obligation::Prolog { .. } => None,
         })
         .collect();
     ensure!(
