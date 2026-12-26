@@ -625,6 +625,18 @@ fn fuzz_run(root: &Path, directory: &str, target: &str, arguments: &[&str]) -> C
     command
 }
 
+#[derive(Deserialize)]
+struct FuzzWorkspace {
+    #[serde(default)]
+    bin: Vec<FuzzBinary>,
+}
+
+#[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+struct FuzzBinary {
+    name: String,
+    path: String,
+}
+
 fn fuzz_target_names(root: &Path, directory: &str) -> Result<Vec<String>> {
     let manifest = root.join(directory).join("Cargo.toml");
     ensure!(
@@ -632,16 +644,29 @@ fn fuzz_target_names(root: &Path, directory: &str) -> Result<Vec<String>> {
         "missing fuzz workspace manifest {}",
         portable(&manifest)
     );
+    let workspace = root.join(directory);
     let mut targets = Vec::new();
-    for path in fs::files_with_suffix(&root.join(directory).join("fuzz_targets"), ".rs")? {
+    for path in fs::files_with_suffix(&workspace.join("fuzz_targets"), ".rs")? {
         let stem = path
             .file_stem()
             .and_then(|stem| stem.to_str())
             .context("a fuzz target has a UTF-8 name")?;
-        targets.push(stem.to_owned());
+        targets.push(FuzzBinary {
+            name: stem.to_owned(),
+            path: portable(path.strip_prefix(&workspace)?),
+        });
     }
     ensure!(!targets.is_empty(), "the fuzz workspace defines no target");
-    Ok(targets)
+    let mut declared: FuzzWorkspace = toml::from_str(&fs::read_to_string(&manifest)?)
+        .with_context(|| format!("parse {}", portable(&manifest)))?;
+    targets.sort_unstable();
+    declared.bin.sort_unstable();
+    ensure!(
+        targets == declared.bin,
+        "{} must match the fuzz target sources by name and path",
+        portable(&manifest)
+    );
+    Ok(targets.into_iter().map(|target| target.name).collect())
 }
 
 fn fuzz_targets(root: &Path, directory: &str) -> Result<Vec<String>> {
@@ -1110,6 +1135,24 @@ path = "fuzz_targets/sample.rs"
         assert_eq!(inputs().unwrap(), ["sample"]);
         let actual = crate::root().unwrap();
         super::fuzz_targets(&actual, super::FUZZ).unwrap();
+    }
+
+    #[test]
+    fn every_fuzz_binary_needs_its_source_and_name() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join(super::FUZZ);
+        crate::fs::write(&directory.join("fuzz_targets/sample.rs"), b"").unwrap();
+        let binary = "[[bin]]\nname = \"sample\"\npath = \"fuzz_targets/sample.rs\"\n";
+        for manifest in [
+            String::new(),
+            binary.replace("sample.rs", "missing.rs"),
+            binary.replacen("sample", "other", 1),
+            binary.repeat(2),
+        ] {
+            crate::fs::write(&directory.join("Cargo.toml"), manifest.as_bytes()).unwrap();
+            let names = super::fuzz_target_names(root.path(), super::FUZZ);
+            assert!(matches!(names, Err(error) if error.to_string().contains("target sources")));
+        }
     }
 
     #[test]
