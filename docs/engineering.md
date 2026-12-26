@@ -13,7 +13,7 @@ When a new class of bug appears, the fix adds a rule here, not only a patch.
 | Lengths in the core are integer millipoints, converted once at the Typst boundary with a range check | Float comparisons that differ by host, and silent truncation | `Length` in `sivi-core` and the single `#[expect(clippy::as_conversions)]` in `sivi-typst` |
 | Every `*_rules.rs` module has Kani harnesses and a `rejects_*` probe that fails on a named assertion | A proof that passes because it proves nothing | `cargo xtask structure`, and `cargo xtask proofs`, which requires each probe to fail |
 | The binary reaches the network in `net.rs` alone, for `sivi fonts install`, and compares every fetched file with the digest in the catalog | A build whose output depends on what a server answered today | The lint policy, which disallows every other `ureq` entry point, and `cargo xtask fonts verify` |
-| The obligation manifest matches the harnesses the rule modules define | A harness added or removed without a stated contract and bound | `cargo xtask proofs` |
+| The manifest gives each proof a scope | Stale declarations | `cargo xtask structure` and `cargo xtask proofs` |
 | Every verifier refuses a false claim before its result counts | A tool error or an empty run read as a pass | `cargo xtask proofs` with the fixtures under `xtask/proofs/` |
 | The committed corpus of every fuzz target replays without a failure | A crash that a later change brings back | `cargo xtask proofs` |
 | Each effect has one owner, and only its private `raw` module calls the reserved API | Effects scattered where no policy applies | Clippy `disallowed-methods`, `disallowed-macros`, and `disallowed-types` |

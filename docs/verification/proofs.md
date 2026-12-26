@@ -7,6 +7,13 @@ Push hooks and pull-request CI run only the fast gate.
 The [focused workflow](../../CONTRIBUTING.md#on-demand-heavy-checks) runs one verifier without qualifying a release.
 Unrun heavy checks remain unverified until a candidate run supplies their evidence.
 
+The [structure check](../../xtask/src/structure.rs) compares the manifest with the Kani harnesses and Verus specifications in each rule module.
+The staged check and the Kani worker use the same comparison.
+Each rule module needs one Kani declaration.
+Each harness needs a contract, an input domain, and a bound.
+Every Verus specification needs a contract.
+Reviewers check whether each description matches the proof.
+
 | Verifier | Pinned version | Obligations | Negative control |
 | --- | --- | --- | --- |
 | Kani | 0.68.0 | The harnesses of every `*_rules.rs` module, with the covers each declares | Every `rejects_*` probe, and `xtask/proofs/kani-negative`, whose harness asserts a false claim |
