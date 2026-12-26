@@ -426,7 +426,8 @@ impl<'a> Reporter<'a> {
                 .measure
                 .natural_widths
                 .iter()
-                .find(|(index, _)| usize::try_from(*index) == Ok(part))
+                .filter(|(index, _)| usize::try_from(*index) == Ok(part))
+                .max_by_key(|(_, width)| *width)
         {
             let characters = text.chars().count();
             let fit = i64::try_from(characters)
@@ -1198,7 +1199,7 @@ mod tests {
     fn a_wide_code_line_names_the_line_and_the_columns_that_fit() {
         let deck = deck(vec![code(1, "short\nthe longest line here")]);
         let wide = measurement(
-            vec![region(50_000, &[50_000], &[(0, 800_000)])],
+            vec![region(50_000, &[50_000], &[(0, 190_000), (0, 800_000)])],
             vec![leaf((10_000, 30_000), (780_000, 0))],
         );
         let found = report(&deck, &wide);
@@ -1209,11 +1210,9 @@ mod tests {
             "{}",
             found[0].message
         );
-        assert!(
-            found[0].notes[0]
-                .contains("line 2 of the block, 21 characters wide; about 10 characters fit"),
-            "{:?}",
-            found[0].notes
+        assert_eq!(
+            found[0].notes[0],
+            "the longest line is line 2 of the block, 21 characters wide; about 10 characters fit"
         );
     }
 

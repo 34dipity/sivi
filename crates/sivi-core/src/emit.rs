@@ -128,8 +128,8 @@ const CLEAR: Thousandths = Thousandths(0);
 /// One part of a region's content, measured on its own for the split suggestion.
 struct Part {
     code: String,
-    /// An expression whose natural width is the widest line of the part, for a part that never wraps.
-    natural: Option<String>,
+    /// The label of the marker that records the width of each line in a code block.
+    code_label: Option<String>,
 }
 
 /// One bound region to place.
@@ -603,14 +603,9 @@ impl Emitter<'_> {
         let gap = self.gap(slot);
         let label = MeasureLabel::new(slide_index, region_index);
         let codes: Vec<&str> = parts.iter().map(|part| part.code.as_str()).collect();
-        let widths: Vec<String> = parts
+        let widths: Vec<&str> = parts
             .iter()
-            .map(|part| {
-                part.natural.as_ref().map_or_else(
-                    || String::from("0pt"),
-                    |natural| format!("measure({natural}).width"),
-                )
-            })
+            .map(|part| part.code_label.as_deref().unwrap_or("none"))
             .collect();
         let factor = shift_factor(slot.valign);
         let held = self.promise(ExpectedBox {
@@ -641,7 +636,7 @@ impl Emitter<'_> {
             ));
             return None;
         };
-        let mut natural = None;
+        let mut code_label = None;
         let code = match &block.body {
             BlockBody::Heading(heading) => self.heading(slot, style, heading),
             BlockBody::Paragraph(paragraph) => {
@@ -653,8 +648,8 @@ impl Emitter<'_> {
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::Code(code) => {
-                let (placed, widest) = self.code(style, code);
-                natural = Some(widest);
+                let (placed, label) = self.code(style, code);
+                code_label = Some(label);
                 placed
             }
             BlockBody::Quote(paragraph) => self.quote(outer, style, slot.align, paragraph),
@@ -671,7 +666,7 @@ impl Emitter<'_> {
                 self.styled(table_style, slot.align, &inner)
             }
         };
-        Some(Part { code, natural })
+        Some(Part { code, code_label })
     }
 
     fn heading(&mut self, slot: &Slot, style: &TextStyle, heading: &Heading) -> String {
@@ -757,8 +752,9 @@ impl Emitter<'_> {
             format!(", lang: {}", lit(language))
         });
         // The raw element sets its own font, so only a show-set rule reaches it.
+        let label = format!("<sivi-code-{}>", self.expected.boxes.len());
         let rules = format!(
-            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw.line: it => context box(width: measure(it).width, it);{scheme_rule}",
+            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw: it => context [#metadata(({WIDTHS_KEY}: it.lines.map(line => measure(line).width))) {label}#it]; show raw.line: it => context box(width: measure(it).width, it);{scheme_rule}",
             self.families(&theme.code.font),
             theme.code.size
         );
@@ -774,7 +770,7 @@ impl Emitter<'_> {
                 "{{ {rules} block(width: 100%, fill: {background}, inset: {}, {raw}) }}",
                 theme.code.padding
             ),
-            format!("{{ {rules} {raw} }}"),
+            label,
         )
     }
 

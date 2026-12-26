@@ -146,6 +146,37 @@ fn field<'a>(dict: &'a Dict, key: &str, label: &str) -> Result<&'a Value, ReadBa
         .map_err(|_absent| malformed(label, format!("no `{key}` entry")))
 }
 
+/// Every line of a code block contributes one width, including blank lines.
+fn code_widths(
+    document: &PagedDocument,
+    value: &Value,
+    name: &str,
+    parts: usize,
+) -> Result<Vec<(u32, Length)>, ReadBackError> {
+    let Value::Array(labels) = value else {
+        return Err(malformed(name, "expected an array of code labels"));
+    };
+    if labels.len() != parts {
+        return Err(malformed(name, "expected a width entry for each part"));
+    }
+    let mut widths = Vec::new();
+    for (index, entry) in labels.iter().enumerate() {
+        if matches!(entry, Value::None) {
+            continue;
+        }
+        let Value::Label(label) = entry else {
+            return Err(malformed(name, "expected a code label or none"));
+        };
+        let label = label.resolve();
+        let content = marker(document, &label)?;
+        let dict = dictionary(&content, &label)?;
+        let lines = lengths(field(dict, WIDTHS_KEY, &label)?, &label)?;
+        let part = u32::try_from(index).map_err(|_overflow| malformed(name, "too many parts"))?;
+        widths.extend(lines.into_iter().map(|width| (part, width)));
+    }
+    Ok(widths)
+}
+
 fn page_of(
     document: &PagedDocument,
     content: &Content,
@@ -225,17 +256,12 @@ pub fn regions(
             label: name.to_owned(),
             index: error.index,
         })?;
-        let widths = lengths(field(dict, WIDTHS_KEY, name)?, name)?;
-        let natural_widths = widths
-            .into_iter()
-            .enumerate()
-            .filter(|(_, width)| width.is_positive())
-            .map(|(index, width)| {
-                u32::try_from(index)
-                    .map(|part| (part, width))
-                    .map_err(|_overflow| malformed(name, "too many parts"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let natural_widths = code_widths(
+            document,
+            field(dict, WIDTHS_KEY, name)?,
+            name,
+            prefixes.len(),
+        )?;
         regions.push(RegionMeasure {
             slide: region.slide,
             region: RegionIndex(region.region.0),

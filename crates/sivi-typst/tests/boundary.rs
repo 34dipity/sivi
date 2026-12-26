@@ -70,7 +70,7 @@ fn scaffold(slide: u32, region: u32, place: (i64, i64, i64), parts: &[&str]) -> 
            context {{\n\
              let m = measure(width: {width}pt, body)\n\
              let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}pt, parts.slice(0, k).join()).height)\n\
-             let widths = parts.map(p => 0pt)\n\
+             let widths = parts.map(p => none)\n\
              [#metadata((required: m.height, prefixes: prefixes, widths: widths)) <sivi-m-{slide}-{region}>]\n\
            }}\n\
            body\n\
@@ -207,6 +207,25 @@ fn text_leaves_land_inside_the_region_that_placed_them() {
             leaf.bounds
         );
     }
+}
+
+#[test]
+fn a_raw_block_reports_each_highlighted_line_including_blank_lines() {
+    let markers = r#"#metadata((slide: 0)) <sivi-slide-0>
+#metadata((required: 30pt, prefixes: (10pt, 30pt), widths: (none, <sivi-code-1>))) <sivi-m-0-0>
+#show raw: set text(size: 10pt)
+#show raw: it => context [#metadata((widths: it.lines.map(line => measure(line).width))) <sivi-code-1>#it]
+#show raw.line: it => context box(width: measure(it).width, it)
+#raw(block: true, lang: "rust", "let\n\n  main")
+"#;
+    let compiled = build(&format!("{PAGE}{markers}")).unwrap();
+    let expected = expecting(1, vec![region(0, 0, 2)]);
+    let found = measure(&compiled.document, &expected);
+    assert_eq!(
+        found.map(|items| items.regions[0].natural_widths.clone()),
+        Ok(vec![(1, pt(18)), (1, pt(0)), (1, pt(36))])
+    );
+    assert_eq!(compiled.warnings.len(), 0);
 }
 
 #[test]
