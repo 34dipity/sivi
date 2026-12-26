@@ -1,6 +1,7 @@
 //! The geometry the frame walk reads back from the passing fixtures: a snapshot of every item, and the line-head prohibition of Japanese.
 
 use anyhow::{Context, Result, anyhow};
+use sivi::build::{Request, Sink, judge};
 use sivi_core::measure::{ItemKind, Leaf, Measurement};
 use std::path::PathBuf;
 
@@ -46,6 +47,19 @@ fn measure(name: &str) -> Result<Measurement> {
     let world = sivi_typst::SiviWorld::new(emitted.source.as_str(), loaded.assets, Vec::new())?;
     let compiled = sivi_typst::compile(&world)?;
     Ok(sivi_typst::measure(&compiled.document, &emitted.expected)?)
+}
+
+#[test]
+fn a_judged_deck_hands_back_the_items_it_measured() {
+    let (outcome, judged) = judge(&Request {
+        deck: &deck("pass-basic"),
+        theme: None,
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    });
+    assert_eq!(outcome.failure, None);
+    assert_eq!(format!("{judged:?}").matches("leaves: [Leaf").count(), 1);
 }
 
 /// One line per item: page, kind, and the box in millipoints.

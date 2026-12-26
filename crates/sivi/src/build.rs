@@ -295,7 +295,8 @@ impl Build<'_> {
         }
     }
 
-    fn produce(&mut self, compiled: &Compiled, ident: String, pages: u32) {
+    fn produce(&mut self, judged: &Judged) {
+        let pages = judged.measurement.pages.0;
         if self.request.sink == Sink::Nothing {
             self.outcome.product = Some(Product {
                 pages,
@@ -306,10 +307,10 @@ impl Build<'_> {
             return;
         }
         let settings = PdfSettings {
-            ident,
+            ident: judged.ident.clone(),
             timestamp: self.request.timestamp,
         };
-        let pdf = match export(&compiled.document, &settings) {
+        let pdf = match export(&judged.compiled.document, &settings) {
             Ok(pdf) => pdf,
             Err(error) => {
                 self.outcome.diagnostics.push(Diagnostic::new(
@@ -354,12 +355,12 @@ impl Build<'_> {
     }
 }
 
-/// A deck laid out and judged: its pages, the identity of its inputs, and how many pages it has.
+/// A deck laid out and judged: its pages, the identity of its inputs, and what the layout measured.
 #[derive(Debug)]
 pub struct Judged {
     pub compiled: Compiled,
     pub ident: String,
-    pub pages: u32,
+    pub measurement: Measurement,
 }
 
 impl Build<'_> {
@@ -380,7 +381,7 @@ impl Build<'_> {
         Some(Judged {
             compiled,
             ident,
-            pages: measurement.pages.0,
+            measurement,
         })
     }
 }
@@ -388,17 +389,10 @@ impl Build<'_> {
 /// Runs one build to its end or to its first failing stage.
 #[must_use]
 pub fn run(request: &Request<'_>) -> Outcome {
-    let mut build = Build {
-        request,
-        outcome: Outcome::default(),
-    };
-    if let Some(judged) = build.judge() {
-        build.produce(&judged.compiled, judged.ident, judged.pages);
-    }
-    build.outcome
+    judge(request).0
 }
 
-/// Lays a deck out and judges it as `run` does, and hands back the pages beside the outcome, for a preview or a gallery.
+/// Lays a deck out and judges it as `run` does, and hands back the pages and their measurement beside the outcome.
 ///
 /// The PDF goes where the sink says, as under `run`; the pages stay for the caller to render.
 #[must_use]
@@ -409,7 +403,7 @@ pub fn judge(request: &Request<'_>) -> (Outcome, Option<Judged>) {
     };
     let judged = build.judge();
     if let Some(found) = &judged {
-        build.produce(&found.compiled, found.ident.clone(), found.pages);
+        build.produce(found);
     }
     (build.outcome, judged)
 }
