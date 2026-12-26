@@ -53,7 +53,8 @@ mise x -- just fuzz deck_scanner 20000
 The runner limits image preparation and verification to one campaign, two CPUs, four GiB of memory, no swap, and 256 processes and threads.
 The source stays read-only, the verification network is disabled, and each job owns its writable output.
 A resource stop is inconclusive and supplies no passing evidence.
-Never run Kani, Verus, Miri, cargo-fuzz, cargo-mutants, Z3, or another verifier outside these commands, because only the containers bound its memory.
+On a personal development machine, don't run Kani, Verus, Miri, cargo-fuzz, cargo-mutants, Z3, or another protected verifier natively.
+The [container runner](docs/adr/bounded-container-verification.md) limits memory use during verification.
 Use `just proofs --affected BASE` to select changed contracts, with unknown inputs selecting the entire inventory.
 Use `just proofs --status` to inspect reservations and `just proofs --cleanup ID` to recover an interrupted campaign by its full reservation ID.
 The separate `just proofs --self-check` exercises the container boundary, including an intentional memory-limit stop, and supplies no proof receipt.

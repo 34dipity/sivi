@@ -27,7 +27,8 @@ A hosted repository from the first commit would run the hosted checks and the re
 
 ## Consequences
 
-Only the operating system of that machine supplies evidence until the first hosted run.
+When machines with other operating systems are available, `multi-machine` can run the checks there.
+The results identify the machine and operating system for each local run.
 Publishing the repository needs rulesets, required checks, and protected environments first.
 
 ## Confirmation

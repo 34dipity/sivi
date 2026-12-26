@@ -2,7 +2,7 @@
 
 Every rule here removes a class of bugs.
 The table holds the rules that this repository enforces with the compiler, a lint, a gate, a test, or a hook.
-The section after the table holds the rules that only a review checks.
+The section after the table distinguishes machine-wide checks from rules that rely on review.
 When a new class of bug appears, the fix adds a rule here, not only a patch.
 
 ## Enforced rules
@@ -29,13 +29,15 @@ When a new class of bug appears, the fix adds a rule here, not only a patch.
 | A generated file matches what its generator writes | A catalog, a table, or a trace that contradicts its source | `cargo xtask gen --check` inside `cargo xtask check`, and `cargo xtask proofs` for the Quint traces |
 | A documentation link names an item that exists | A reader sent to an item someone renamed or removed | `cargo doc` with warnings denied inside `cargo xtask check` |
 
-## Rules that a review checks
+## Machine-wide checks and review
 
-No check of this repository covers these rules, so a reviewer looks for each of them.
+Some development machines provide a structural catalog outside the repository.
+The `core-bare-text` rule checks that public core functions return named types, so no caller has to parse text to recover a result.
+The `magic-number` and `hard-coded-location` rules look for numbers, URLs, and paths that need named constants.
+The parser check looks for a fuzz target for each parser, with the target named in `assure.toml`.
+Reviewers check the same rules on machines without the catalog.
 
-A public core function returns a named type, never bare text, so no caller parses the text back.
-A number, URL, or path with a meaning gets a named constant, so its meaning can't drift.
-Every parser has a fuzz target, which `assure.toml` names as its owner.
+Three rules rely on review on every machine.
 Every diagnostic has a fixture deck or theme that earns it.
 Each verifier owns one class of property, which [the portfolio record](adr/verification-portfolio.md) assigns.
 The test of a fix fails without the fix.
