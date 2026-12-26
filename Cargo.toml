@@ -8,7 +8,6 @@ edition = "2024"
 rust-version = "1.99.0"
 license = "MIT OR Apache-2.0"
 publish = false
-authors = ["Yasunobu"]
 readme = "README.md"
 
 [workspace.lints.rust]
