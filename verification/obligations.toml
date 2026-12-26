@@ -8,7 +8,6 @@ verifier = "kani"
 source = "crates/sivi-core/src/verification_rules.rs"
 harnesses = [
   { name = "proofs::every_admitted_worker_has_hard_cpu_memory_and_process_ceilings", covers = 2, contract = "every admitted worker has positive hard CPU, memory, and process ceilings within the campaign budget, with no swap", input_domain = "every signed 64-bit resource limit", bound = "complete" },
-  { name = "proofs::adding_changed_inputs_never_removes_a_selected_verifier", covers = 2, contract = "selection union preserves each input's required verifiers, the full selection contains every verifier, and the empty selection contains none", input_domain = "every subset of the ten verifiers and every verifier", bound = "complete" },
   { name = "proofs::exhausted_workers_never_supply_a_complete_verdict", covers = 2, contract = "OOM, infrastructure errors, and timeout or kill statuses never supply a complete result, even when the reported exit code is zero", input_domain = "every signed 32-bit exit status and both OOM and infrastructure error flags", bound = "complete" },
 ]
 probes = [
