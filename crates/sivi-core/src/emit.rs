@@ -762,7 +762,13 @@ impl Emitter<'_> {
             self.families(&theme.code.font),
             theme.code.size
         );
-        let raw = format!("raw(block: true{lang}, {})", lit(&code.text));
+        let text = code
+            .text
+            .split('\n')
+            .map(|line| line.trim_end_matches([' ', '\t']))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let raw = format!("raw(block: true{lang}, {})", lit(&text));
         (
             format!(
                 "{{ {rules} block(width: 100%, fill: {background}, inset: {}, {raw}) }}",
@@ -1614,6 +1620,29 @@ mod tests {
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"one two\")"));
         assert!(!source.contains("show raw.line:"));
+    }
+
+    #[test]
+    fn code_keeps_indent_and_blank_lines_but_drops_trailing_spaces_and_tabs() {
+        let mut theme = theme();
+        if let Some(page) = theme.masters.last_mut()
+            && let Some(body) = page.slots.get_mut(1)
+        {
+            body.accepts = body.accepts.with(crate::ir::BlockKind::Code);
+        }
+        let code = CodeBlock {
+            language: None,
+            text: String::from("  a b  \t\n \t\n\tc\u{a0}\t\n  "),
+        };
+        let body = block(BlockBody::Code(code));
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![body])],
+        };
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let content = super::lit("  a b\n\n\tc\u{a0}\n");
+        assert!(emitted.source.as_str().contains(&content));
     }
 
     #[test]
