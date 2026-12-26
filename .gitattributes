@@ -4,4 +4,15 @@ fonts/*.ttf binary
 fonts/*.otf binary
 fixtures/**/*.png binary
 fixtures/**/*.jpg binary
-fixtures/**/*.pdf binary
+
+# A command writes each of these files, and GitHub collapses them in a diff.
+**/Cargo.lock linguist-generated
+mise.lock linguist-generated
+xtask/proofs/quint/package-lock.json linguist-generated
+crates/sivi/tests/snapshots/** linguist-generated
+crates/sivi-core/src/color_tables.rs linguist-generated
+docs/diagnostics.md linguist-generated
+fonts/catalog.toml linguist-generated
+specs/smt/** linguist-generated
+specs/traces/** linguist-generated
+themes/code/schemes.toml linguist-generated
