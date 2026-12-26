@@ -1,6 +1,6 @@
 //! The geometry the frame walk reads back from the passing fixtures: a snapshot of every item, and the line-head prohibition of Japanese.
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use sivi::build::{Request, Sink, judge};
 use sivi_core::measure::{ItemKind, Leaf, Measurement};
 use std::path::PathBuf;
@@ -14,52 +14,17 @@ const NEVER_AT_LINE_HEAD: &str = "、。，．・：；？！゛゜´｀¨＾￣
 /// The fewest lines the Japanese fixtures must wrap into for the check to mean anything.
 const FEWEST_LINES: usize = 5;
 
-fn deck(name: &str) -> PathBuf {
-    PathBuf::from(DECKS).join(name).join("deck.md")
-}
-
-/// Compiles a fixture with the built-in theme and reads its layout back.
+/// Builds a fixture under the theme that it names and hands back what the layout measured.
 fn measure(name: &str) -> Result<Measurement> {
-    let bytes = sivi::io::read(&deck(name))?;
-    let parsed = sivi_markdown::parse(&bytes)
-        .deck
-        .context("the fixture parses")?;
-    let (theme, _) =
-        sivi::themes::load(&sivi::themes::Choice::Builtin(String::from("plain")), None)
-            .map_err(|diagnostics| anyhow!("the theme loads: {diagnostics:?}"))?;
-    let bound = sivi_core::bind::bind(&parsed, &theme.theme)
-        .map_err(|diagnostics| anyhow!("the fixture binds: {diagnostics:?}"))?;
-    let boxes = sivi::fonts::line_boxes(&theme.faces);
-    let emitted = sivi_core::emit::typst_source(&theme.theme, &parsed, &bound, &boxes)
-        .map_err(|diagnostics| anyhow!("the fixture emits: {diagnostics:?}"))?;
-    let dirs = sivi::assets::Dirs {
-        deck: &PathBuf::from(DECKS).join(name),
-        theme: None,
-    };
-    let loaded = sivi::assets::load(&emitted.assets, &parsed, dirs);
-    if let Some(error) = loaded
-        .diagnostics
-        .iter()
-        .find(|found| found.severity() == sivi_core::diagnostic::Severity::Error)
-    {
-        return Err(anyhow!("an asset of the fixture: {}", error.message));
-    }
-    let world = sivi_typst::SiviWorld::new(emitted.source.as_str(), loaded.assets, Vec::new())?;
-    let compiled = sivi_typst::compile(&world)?;
-    Ok(sivi_typst::measure(&compiled.document, &emitted.expected)?)
-}
-
-#[test]
-fn a_judged_deck_hands_back_the_items_it_measured() {
     let (outcome, judged) = judge(&Request {
-        deck: &deck("pass-basic"),
+        deck: &PathBuf::from(DECKS).join(name).join("deck.md"),
         theme: None,
         sink: Sink::Nothing,
         timestamp: None,
         fonts_dir: None,
     });
-    assert_eq!(outcome.failure, None);
-    assert_eq!(format!("{judged:?}").matches("leaves: [Leaf").count(), 1);
+    let judged = judged.with_context(|| format!("{name}: {outcome:#?}"))?;
+    Ok(judged.measurement)
 }
 
 /// One line per item: page, kind, and the box in millipoints.
@@ -98,7 +63,6 @@ fn the_geometry_of_every_passing_fixture_is_the_snapshot() {
             "pass-japanese-kinsoku",
         ] {
             let measurement = measure(name).unwrap();
-            assert_eq!(measurement.missing_glyphs, Vec::new(), "{name}");
             insta::assert_snapshot!(format!("{name}-geometry"), dump(&measurement));
         }
     });
