@@ -5,30 +5,9 @@ pub const MEMORY_BYTES: i64 = 4_294_967_296;
 pub const PROCESS_LIMIT: i64 = 256;
 const CPU_COUNT: i64 = 2;
 const FIRST_RESERVED_EXIT: i32 = 124;
-const KANI_BIT: u16 = 0x001;
-const VERUS_BIT: u16 = 0x002;
-const SMT_BIT: u16 = 0x004;
-const ALLOY_BIT: u16 = 0x008;
-const QUINT_BIT: u16 = 0x010;
-const PROLOG_BIT: u16 = 0x020;
-const TLA_BIT: u16 = 0x040;
-const MIRI_BIT: u16 = 0x080;
-const FUZZ_BIT: u16 = 0x100;
-const MUTANTS_BIT: u16 = 0x200;
-const ALL_BITS: u16 = KANI_BIT
-    | VERUS_BIT
-    | SMT_BIT
-    | ALLOY_BIT
-    | QUINT_BIT
-    | PROLOG_BIT
-    | TLA_BIT
-    | MIRI_BIT
-    | FUZZ_BIT
-    | MUTANTS_BIT;
 
 /// One verifier of the obligation portfolio.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum Verifier {
     Kani,
     Verus,
@@ -76,73 +55,6 @@ impl Verifier {
     pub fn named(word: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|step| step.name() == word)
     }
-
-    const fn bit(self) -> u16 {
-        match self {
-            Self::Kani => KANI_BIT,
-            Self::Verus => VERUS_BIT,
-            Self::Smt => SMT_BIT,
-            Self::Alloy => ALLOY_BIT,
-            Self::Quint => QUINT_BIT,
-            Self::Prolog => PROLOG_BIT,
-            Self::Tla => TLA_BIT,
-            Self::Miri => MIRI_BIT,
-            Self::Fuzz => FUZZ_BIT,
-            Self::Mutants => MUTANTS_BIT,
-        }
-    }
-}
-
-/// A monotone union of the verifiers affected by changed inputs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Selection(u16);
-
-impl Selection {
-    pub const NONE: Self = Self(0);
-    pub const ALL: Self = Self(ALL_BITS);
-
-    #[must_use]
-    pub const fn one(verifier: Verifier) -> Self {
-        Self(verifier.bit())
-    }
-    #[must_use]
-    pub const fn contains(self, verifier: Verifier) -> bool {
-        self.0 & verifier.bit() != 0
-    }
-    #[must_use]
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-/// A known model selects its checker; documentation selects none; unknown inputs select everything.
-#[must_use]
-pub fn affected(path: &str) -> Selection {
-    let extension = path.rsplit_once('.').map(|(_, extension)| extension);
-    if path.starts_with("specs/") {
-        if extension.is_some_and(|extension| extension.eq_ignore_ascii_case("als")) {
-            return Selection::one(Verifier::Alloy);
-        }
-        if extension.is_some_and(|extension| extension.eq_ignore_ascii_case("qnt"))
-            || path.starts_with("specs/traces/")
-        {
-            return Selection::one(Verifier::Quint);
-        }
-        if extension.is_some_and(|extension| extension.eq_ignore_ascii_case("pl")) {
-            return Selection::one(Verifier::Prolog);
-        }
-        if extension.is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("tla") || extension.eq_ignore_ascii_case("cfg")
-        }) {
-            return Selection::one(Verifier::Tla);
-        }
-    }
-    if (path.starts_with("docs/") && extension == Some("md"))
-        || matches!(path, "README.md" | "LICENSE-MIT" | "LICENSE-APACHE")
-    {
-        return Selection::NONE;
-    }
-    Selection::ALL
 }
 
 /// Whether an observed worker termination supplies a complete result.
@@ -196,10 +108,7 @@ impl Limits {
 
 #[cfg(kani)]
 mod proofs {
-    use super::{
-        CPU_NANOS, FIRST_RESERVED_EXIT, Limits, MEMORY_BYTES, PROCESS_LIMIT, Selection, Verifier,
-        completed,
-    };
+    use super::{CPU_NANOS, FIRST_RESERVED_EXIT, Limits, MEMORY_BYTES, PROCESS_LIMIT, completed};
 
     #[kani::proof]
     fn every_admitted_worker_has_hard_cpu_memory_and_process_ceilings() {
@@ -232,22 +141,6 @@ mod proofs {
             .bounded(),
             "NEGATIVE_VERIFICATION_CONTROL",
         );
-    }
-
-    #[kani::proof]
-    fn adding_changed_inputs_never_removes_a_selected_verifier() {
-        let first = Selection(kani::any::<u16>() & Selection::ALL.0);
-        let second = Selection(kani::any::<u16>() & Selection::ALL.0);
-        let verifier: Verifier = kani::any();
-        let combined = first.union(second);
-        assert_eq!(
-            combined.contains(verifier),
-            first.contains(verifier) || second.contains(verifier)
-        );
-        assert!(Selection::ALL.contains(verifier));
-        assert!(!Selection::NONE.contains(verifier));
-        kani::cover!(first.contains(verifier) && !second.contains(verifier));
-        kani::cover!(!first.contains(verifier) && second.contains(verifier));
     }
 
     #[kani::proof]

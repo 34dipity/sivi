@@ -70,7 +70,9 @@ impl Options {
         while let Some(word) = words.next() {
             match *word {
                 "--ci" => options.ci = true,
-                "--only" => options.only = Some(Step::named(words.next()?)?),
+                "--only" if options.only.is_none() => {
+                    options.only = Some(Step::named(words.next()?)?);
+                }
                 "--plan" => options.plan = true,
                 _ => return None,
             }
@@ -1045,6 +1047,8 @@ mod tests {
         );
         assert_eq!(Options::from_words(&["--only"]), None);
         assert_eq!(Options::from_words(&["--only", "lean"]), None);
+        let two = ["--only", "miri", "--only", "kani"];
+        assert_eq!(Options::from_words(&two), None);
         assert_eq!(Options::from_words(&["--verbose"]), None);
         assert_eq!(
             Options {
