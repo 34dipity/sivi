@@ -4,15 +4,6 @@ use crate::{check, proofs, tool};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
-fn proof_base() -> Result<Option<String>> {
-    match std::env::var("PROOF_BASE") {
-        Ok(base) if base.is_empty() => Ok(None),
-        Ok(base) => Ok(Some(base)),
-        Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(error) => Err(error).context("read PROOF_BASE"),
-    }
-}
-
 fn proof_options() -> Result<proofs::Options> {
     let full = match std::env::var("PROOF_FULL") {
         Ok(value) if value == "true" => true,
@@ -24,7 +15,6 @@ fn proof_options() -> Result<proofs::Options> {
     Ok(proofs::Options {
         ci: !full,
         only: None,
-        base: if full { None } else { proof_base()? },
         plan: false,
     })
 }
@@ -48,7 +38,7 @@ pub fn run(root: &Path, words: &[&str]) -> Result<()> {
             ]),
             "cargo nextest",
         ),
-        ["proofs"] => proofs::run(root, &proof_options()?),
+        ["proofs"] => proofs::run(root, proof_options()?),
         _ => bail!("usage: cargo xtask ci check|test|proofs"),
     }
 }

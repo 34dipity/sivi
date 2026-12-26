@@ -51,20 +51,18 @@ const CORE_PACKAGE: &str = "sivi-core";
 const FIXTURE_OUTPUT: &str = "target/proofs/fixtures";
 
 pub use sivi_core::verification_rules::Verifier as Step;
-use sivi_core::verification_rules::{Selection, affected};
 
 /// Which verifiers run.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Options {
     /// An automatic run, which leaves mutation testing to an explicit full campaign.
     pub ci: bool,
     pub only: Option<Step>,
-    pub base: Option<String>,
     pub plan: bool,
 }
 
 impl Options {
-    /// Reads `--ci` and `--only STEP`, refusing anything else.
+    /// Reads `--ci`, `--only STEP`, and `--plan`.
     #[must_use]
     pub fn from_words(words: &[&str]) -> Option<Self> {
         let mut options = Self::default();
@@ -73,16 +71,15 @@ impl Options {
             match *word {
                 "--ci" => options.ci = true,
                 "--only" => options.only = Some(Step::named(words.next()?)?),
-                "--affected" => options.base = Some((*words.next()?).to_owned()),
                 "--plan" => options.plan = true,
                 _ => return None,
             }
         }
-        (!(options.only.is_some() && options.base.is_some())).then_some(options)
+        Some(options)
     }
 
     #[must_use]
-    pub fn selected(&self) -> Vec<Step> {
+    pub fn selected(self) -> Vec<Step> {
         self.only.map_or_else(
             || {
                 Step::ALL
@@ -94,64 +91,16 @@ impl Options {
         )
     }
 
-    fn selection(&self, root: &Path) -> Result<Plan> {
-        let Some(base) = &self.base else {
-            return Ok(Plan {
-                base: None,
-                inputs: containers::source_digest(root)?,
-                steps: self.selected().iter().map(|step| step.name()).collect(),
-            });
-        };
-        let commit = tool::capture(
-            Tool::Git.command(root).args([
-                "rev-parse",
-                "--verify",
-                "--end-of-options",
-                &format!("{base}^{{commit}}"),
-            ]),
-            "resolve the proof selection base",
-        )?;
-        let commit = commit.trim();
-        let paths = tool::capture(
-            Tool::Git.command(root).args([
-                "diff",
-                "--no-renames",
-                "--name-only",
-                "-z",
-                commit,
-                "--",
-            ]),
-            "select changed proof inputs",
-        )?;
-        let untracked = tool::capture(
-            Tool::Git
-                .command(root)
-                .args(["ls-files", "--others", "--exclude-standard", "-z"]),
-            "select new proof inputs",
-        )?;
-        let selection = paths
-            .split('\0')
-            .chain(untracked.split('\0'))
-            .filter(|path| !path.is_empty())
-            .fold(Selection::NONE, |selected, path| {
-                selected.union(affected(path))
-            });
+    fn selection(self, root: &Path) -> Result<Plan> {
         Ok(Plan {
-            base: Some(commit.to_owned()),
             inputs: containers::source_digest(root)?,
-            steps: self
-                .selected()
-                .iter()
-                .filter(|step| selection.contains(**step))
-                .map(|step| step.name())
-                .collect(),
+            steps: self.selected().iter().map(|step| step.name()).collect(),
         })
     }
 }
 
 #[derive(Debug, serde::Serialize)]
 struct Plan {
-    base: Option<String>,
     inputs: String,
     steps: Vec<&'static str>,
 }
@@ -927,7 +876,7 @@ fn verify_prolog(root: &Path, campaign: &Campaign<'_>) -> Result<()> {
 /// # Errors
 ///
 /// Returns an error naming each failed verifier.
-pub fn run(root: &Path, options: &Options) -> Result<()> {
+pub fn run(root: &Path, options: Options) -> Result<()> {
     let plan = options.selection(root)?;
     eprintln!("{}", serde_json::to_string_pretty(&plan)?);
     if options.plan {
@@ -938,10 +887,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         &root.join(RECEIPTS).join("plan.json"),
         &serde_json::to_vec_pretty(&plan)?,
     )?;
-    if plan.steps.is_empty() {
-        return Ok(());
-    }
-    let campaign = if options.ci || options.base.is_some() || options.only.is_some() {
+    let campaign = if options.ci || options.only.is_some() {
         Campaign::selected(root)?
     } else {
         Campaign::open(root)?
@@ -1066,6 +1012,17 @@ mod tests {
 
     fn negative() -> KaniReport {
         serde_json::from_str(r#"{"metadata":{"kani_version":"0.68.0"},"property_details":[{"harness_id":"rejects_x","property_details":{"failed":1,"undetermined":0,"solver_error":0,"satisfied":0,"unsatisfiable":0}}],"verification_results":{"summary":{"total_harnesses":1,"executed":1,"status":"completed","successful":0,"failed":1},"results":[{"harness_id":"rejects_x","status":"Failure","checks":[{"status":"Failure","description":"NEGATIVE_X_CONTROL","category":"assertion"}]}]}}"#).unwrap()
+    }
+
+    #[test]
+    fn proofs_require_an_explicit_verifier_for_a_focused_run() {
+        assert_eq!(Options::from_words(&["--affected", "HEAD"]), None);
+        assert_eq!(Options::default().selected(), Step::ALL);
+        for step in Step::ALL {
+            let plan = Options::from_words(&["--only", step.name(), "--plan"]).unwrap();
+            assert!(plan.plan);
+            assert_eq!(plan.selected(), [step]);
+        }
     }
 
     #[test]
