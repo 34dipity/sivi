@@ -10,7 +10,6 @@ Unrun heavy checks remain unverified until a candidate run supplies their eviden
 | --- | --- | --- | --- |
 | Kani | 0.68.0 | The harnesses of every `*_rules.rs` module, with the covers each declares | Every `rejects_*` probe, and `xtask/proofs/kani-negative`, whose harness asserts a false claim |
 | Verus | 0.2026.10.04.426d8b0 on Rust 1.98.1 | The functions `verification/obligations.toml` lists under `verus`, verified for inputs of any size with `--no-cheating` | `xtask/proofs/verus-negative`, whose specification states the opposite of its function |
-| Z3 | 5.1.0 | `specs/smt/millipoints.smt2`, generated from the core's constants: the fixed-point verdict agrees with the real one outside a band of one millipoint | `specs/smt/millipoints-negative.smt2`, a claim rounding breaks, which Z3 must find satisfiable |
 | Alloy | 6.2.0 in a pinned image, offline | `specs/theme.als`: under the theme validators a point lies in at most one front slot interior, with a backdrop under a front slot in the instance, every section number names one slot, and every `follows` chain ends; each with an instance | Each assertion without its validator, which Alloy must refute |
 | Quint | 0.33.0 with Apalache 0.62.1 in a pinned image, offline | `specs/binder.qnt`: the binding automaton holds `safe` in every reachable state under TLC with the recorded state count, witnesses every outcome, and reproduces the committed traces, which `crates/sivi/tests/binder_replay.rs` replays through `binder::step`; `specs/ui.qnt`: the interface machine holds `safe`, that quitting is one key away, one build runs at a time, and every selection stays within its count, with its traces replayed by `crates/sivi/tests/ui_replay.rs` through `ui_rules::step` | `binder_probe`, the automaton without capacities, and `ui_probe`, the machine without its build guard, which TLC must refute |
 | Prolog | SWI-Prolog 10.1.16 | `specs/binding.pl`, an executable reference of the binding grammar written apart from the binder: every fixture slide and two hundred generated slides bind the same way under both | A tampered binding of one slide, which the comparison must refuse |
@@ -46,6 +45,10 @@ Each run writes a receipt under `target/proofs/receipts/` bound to the complete 
 The [publication tests](../../crates/sivi/src/publish.rs) interrupt the file operations after creation, writing, sync, and rename.
 The target holds the old bytes until the rename and the complete replacement afterward.
 Tests for ordinary failures also check cleanup.
+
+The [conversion tests](../../crates/sivi-typst/src/convert.rs) check both endpoints, their nearest floating-point neighbors, and both infinities.
+They check ties of half a millipoint and the fit decision on either side of the tolerance.
+The tests sample the conversion before the integer rules apply.
 
 ## What the fuzz targets replay
 
