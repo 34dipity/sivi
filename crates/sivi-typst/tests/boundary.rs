@@ -5,8 +5,8 @@
 use sivi_core::length::{EPSILON, Length, MILLIPOINTS_PER_POINT, Point, Rect, Size};
 use sivi_core::mark_rules::OPAQUE;
 use sivi_core::measure::{
-    Expected, ExpectedBox, ExpectedRegion, Held, ItemKind, Leaf, PageCount, PageNumber,
-    Paint as Shown, Tint,
+    Expected, ExpectedBox, ExpectedRegion, Held, ItemKind, Leaf, Measurement, PageCount,
+    PageNumber, Paint as Shown, Tint,
 };
 use sivi_core::protocol::{BoxIndex, RegionIndex, SlideIndex};
 use sivi_core::syntax_theme::{FUNCTIONS, KEYWORDS, PALETTE_SIZE, Scheme, Variant};
@@ -320,6 +320,75 @@ fn an_item_belongs_to_the_innermost_labelled_box_around_it() {
             row(Some(1), "inner")
         ]
     );
+}
+
+/// The rules that set each alignment, in a language that runs to the right and in one that runs to the left.
+fn directions() -> impl Iterator<Item = String> {
+    let aligned = |lang| {
+        let rules = move |align| format!("set text(lang: \"{lang}\"); set align({align})");
+        ["left", "center", "right"].map(rules)
+    };
+    ["en", "ar"].into_iter().flat_map(aligned)
+}
+
+/// The forms that give `words` a column narrower than the 100pt around it, with a label around each such text when `labelled`.
+fn columns(rules: &str, words: &str, labelled: bool) -> Result<Measurement, String> {
+    let label = |index: usize, body: &str| {
+        if labelled {
+            format!("[#block(width: 100%, {body}) <sivi-b-{index}>]")
+        } else {
+            body.to_owned()
+        }
+    };
+    let text = format!("text(\"{words}\")");
+    let outer = format!("{text} + list(list.item({}))", label(3, &text));
+    let quoted = label(4, &format!("par({text})"));
+    let forms = [
+        format!("list(list.item({}), [- next])", label(0, &text)),
+        format!("enum(enum.item({}))", label(1, &text)),
+        format!("list(list.item({}))", label(2, &outer)),
+        format!("block(width: 100%, inset: (left: 10pt), {quoted})"),
+    ];
+    let source = format!(
+        "{PAGE}#place(block(width: 100pt, {{ {rules}; stack(dir: ttb, {}) }}))\n",
+        forms.join(", ")
+    );
+    let compiled = build(&source).map_err(|error| error.to_string())?;
+    let count = source.matches("<sivi-b-").count();
+    measure(&compiled.document, &boxes(count)).map_err(|error| error.to_string())
+}
+
+#[test]
+fn a_label_around_the_text_of_an_item_or_of_a_quotation_moves_nothing() {
+    let shown = |rules: &str, words: &str, labelled: bool| -> Vec<_> {
+        let leaves = columns(rules, words, labelled).unwrap().leaves.into_iter();
+        leaves.map(|leaf| (leaf.extent, leaf.text)).collect()
+    };
+    let long = "W".repeat(20);
+    for rules in directions() {
+        for words in ["", "ab", "lines that wrap between these words", &long] {
+            let bare = shown(&rules, words, false);
+            assert_eq!(shown(&rules, words, true), bare, "{rules}: {words}");
+        }
+    }
+}
+
+#[test]
+fn a_word_wider_than_a_column_passes_the_frame_of_its_label_by_its_whole_excess() {
+    let word = "W".repeat(20);
+    for rules in directions() {
+        let found = columns(&rules, &word, true).unwrap();
+        let items = found.by_owner();
+        for (index, placed) in found.boxes.iter().enumerate() {
+            let mut drawn = items[&Some(BoxIndex(index))].iter();
+            let line = drawn.find(|item| item.text.as_ref() == Some(&word));
+            let excess = line.unwrap().overrun(placed.frame, Length::ZERO);
+            let width = placed.frame.size.width;
+            assert!(width < pt(100), "{rules}: {width}");
+            let whole = line.unwrap().extent.size.width.saturating_sub(width);
+            assert!(near(excess, whole), "{rules}: {excess} of {whole}");
+        }
+    }
 }
 
 #[test]
