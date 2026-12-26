@@ -105,7 +105,9 @@ Unit tests exercise both rules, and the Kani manifest retains both harnesses.
 ## What the fuzz targets replay
 
 The [Cargo manifest](../../fuzz/Cargo.toml) must list each target source by name and path.
-The native tests and the worker require at least one target and a corpus file for each target.
+The [native tests](../../crates/sivi/tests/parser_corpus.rs) and the worker require at least one target and a corpus file for each target.
+Both call the same [parser checks](../../fuzz/fuzz_targets/).
+When adding a target, include its name in a native test group and [register its check](../../fuzz/replay.rs).
 The worker replays the product inputs before checking the fixture panic.
 
 | Target | Entry point | Properties |

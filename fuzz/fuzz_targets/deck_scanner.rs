@@ -1,7 +1,10 @@
 //! The deck scanner never panics, keeps every line of a slide in place, and reads the same deck the same way twice.
-#![no_main]
+#![cfg_attr(not(test), no_main)]
 
-libfuzzer_sys::fuzz_target!(|data: &[u8]| {
+#[cfg(not(test))]
+libfuzzer_sys::fuzz_target!(|data: &[u8]| check(data));
+
+pub(crate) fn check(data: &[u8]) {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
@@ -15,7 +18,12 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         let spanned = if slide.text.is_empty() {
             0
         } else {
-            slide.span.end.line - slide.first_line + 1
+            slide
+                .span
+                .end
+                .line
+                .strict_sub(slide.first_line)
+                .strict_add(1)
         };
         assert_eq!(
             lines, spanned,
@@ -32,4 +40,4 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         sivi_markdown::scanner::parse(text),
         "the scan is deterministic"
     );
-});
+}
