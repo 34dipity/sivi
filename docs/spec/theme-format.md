@@ -48,6 +48,9 @@ Typst paints the band once per shaped run, and a run ends where the script chang
 An `underline` is `true` for the plain line in the text color, or a table of `color`, `opacity`, `thickness`, `offset` below the baseline, `extent`, and `behind`, which lays the line behind the glyphs and across their descenders.
 An `opacity` needs a `color` beside it, since the plain line takes the text color.
 
+A table draws one line in the color `rule` under each row and no other line.
+A quotation sets its text `indent` from the left edge of its region, and its `bar` fills the first `bar_width` of the region.
+
 A style sets text in a bundled family, a family of the theme's own `fonts`, or a family of the font catalog, which `sivi fonts list` shows and `sivi fonts install` places in the library.
 
 A `palette` grows ten colors from one seed in the OKLCH space: `paper`, `ink`, `muted`, `rule`, `code_bg`, `accent`, `accent2`, `accent3`, `highlight`, and `soft`, each at a lightness and a chroma the mode sets, on hues the harmony sets, so the ink reads on the paper at seven to one, every accent at three to one, and the palette holds at most three hue families.
@@ -99,6 +102,8 @@ An `image` table shapes an image that fills a slot alone; an image in a stack wi
 | `image` | `region`, `path` |
 | `page_number` | `region`, `text`, `align`, `format` with `{n}` |
 | `field` | `region`, `text`, `align`, `field` of `title`, `author`, or `date` |
+
+The `align` of a `page_number` or a `field` replaces the `align` of its text style.
 
 ## What the loader refuses
 
