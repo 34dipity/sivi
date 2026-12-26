@@ -1252,6 +1252,37 @@ mod tests {
     }
 
     #[test]
+    fn only_a_mutation_job_can_apply_either_filter() {
+        let workflow = include_str!("../../.github/workflows/release-check.yml");
+        let (jobs, gate) = workflow.split_once("\n  release-success:").unwrap();
+        let (linux, native) = jobs.split_once("\n  test:").unwrap();
+        let (fast, workers) = linux.split_once("\n  proofs:").unwrap();
+        let (proofs, boundary) = workers.split_once("\n  self-check:").unwrap();
+        let unfiltered = "inputs.package == '' && inputs.base == ''";
+        let candidate = format!("if: inputs.verifier == '' && {unfiltered}");
+        assert!(fast.contains(&candidate));
+        assert!(fast.contains("inputs.package }}-${{ inputs.base }}"));
+        assert!(native.contains(&candidate));
+        assert!(boundary.contains(&format!(") && {unfiltered}")));
+        for required in [
+            &format!("inputs.verifier == 'mutants' || ({unfiltered})"),
+            "fetch-depth: ${{ inputs.base != '' && '0' || '1' }}",
+            r#"filters+=(--package "$PACKAGE")"#,
+            r#"filters+=(--base "$BASE")"#,
+            r#"cargo xtask proofs --only "$VERIFIER" "${filters[@]}""#,
+        ] {
+            assert!(proofs.contains(required), "{required}");
+        }
+        for input in ["package", "base"] {
+            assert!(fast.contains(&format!("\n      {input}:\n")));
+            let env = format!("{}: ${{{{ inputs.{input} }}}}", input.to_ascii_uppercase());
+            assert!(proofs.contains(&env));
+            assert!(gate.contains(&env));
+        }
+        assert!(gate.contains(r#"test -z "$VERIFIER" && test -z "$PACKAGE" && test -z "$BASE""#));
+    }
+
+    #[test]
     fn a_focused_dispatch_selects_one_verifier_and_never_qualifies_a_release() {
         let workflow = include_str!("../../.github/workflows/release-check.yml");
         let (jobs, gate) = workflow.split_once("\n  release-success:").unwrap();
