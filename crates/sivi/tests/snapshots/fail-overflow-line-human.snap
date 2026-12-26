@@ -1,0 +1,32 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::human(&outcome.diagnostics, &sources, false)"
+---
+error[E0402]: content in slot `left` exceeds its available width by 193.480pt
+  --> ../../fixtures/decks/fail-overflow-line/deck.md:13:1
+   |
+13 | an_identifier_wider_than_its_column
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+   |
+   = note: slide 1, master `columns`
+   = help: shorten the text, resize the image, or use a master with a wider slot
+
+error[E0402]: content in slot `center` exceeds its available width by 193.480pt
+  --> ../../fixtures/decks/fail-overflow-line/deck.md:19:1
+   |
+19 | an_identifier_wider_than_its_column
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+   |
+   = note: slide 1, master `columns`
+   = help: shorten the text, resize the image, or use a master with a wider slot
+
+error[E0402]: content in slot `right` exceeds its available width by 193.480pt
+  --> ../../fixtures/decks/fail-overflow-line/deck.md:25:1
+   |
+25 | an_identifier_wider_than_its_column
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+   |
+   = note: slide 1, master `columns`
+   = help: shorten the text, resize the image, or use a master with a wider slot
+
+error: aborting due to 3 errors

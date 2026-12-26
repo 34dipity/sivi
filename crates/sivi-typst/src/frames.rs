@@ -1,40 +1,74 @@
-//! Walking the laid-out frames of every page into leaf boxes in page coordinates, and finding glyphs no font had.
+//! Walking the laid-out frames of every page into leaf boxes in page coordinates, and finding the frame of each labelled box and the glyphs no font had.
 //!
-//! A group that clips its frame shows only what lies inside its clip, so every box under it is cut to the clip's box:
-//! an image that covers a box reaches past it as an item, and reads back as the box it shows through.
+//! A clip limits the visible ink of glyphs, shapes, and images.
+//! Labelled frames and the advance of a text run keep their full size.
 
 use crate::convert;
 use crate::introspect::ReadBackError;
-use sivi_core::length::{Rect, Size};
-use sivi_core::measure::{ItemKind, Leaf, MissingGlyph, PageNumber, Paint, Tint};
+use sivi_core::length::Rect;
+use sivi_core::measure::{ItemKind, Leaf, MissingGlyph, PageNumber, Paint, PlacedBox, Tint};
+use sivi_core::protocol::{BoxIndex, BoxLabel};
 use sivi_core::theme::Color;
-use typst::layout::{Frame, FrameItem, Point as TypstPoint, Rect as TypstRect, Transform};
+use std::collections::BTreeMap;
+use typst::foundations::Label;
+use typst::layout::{
+    Frame, FrameItem, GroupItem, Point as TypstPoint, Rect as TypstRect, Transform,
+};
 use typst::text::TextItem;
 use typst::visualize::{Color as TypstColor, FixedStroke, Paint as TypstPaint, ProcessColor};
 use typst_layout::PagedDocument;
 
 const NOTDEF_GLYPH: u16 = 0;
 
-/// Where a walk stands: the transform to the page and the box, in page coordinates, that the enclosing groups show.
-#[derive(Clone, Copy)]
+/// Where a walk stands: the transform to the page, the box in page coordinates that the enclosing groups show, and the innermost labelled box.
+#[derive(Clone, Copy, Default)]
 struct Place {
     transform: Transform,
     clip: Option<TypstRect>,
+    owner: Option<BoxIndex>,
 }
 
 /// What a walk over the pages found.
 #[derive(Debug, Default)]
-struct Found {
-    leaves: Vec<Leaf>,
-    missing: Vec<MissingGlyph>,
+pub struct Found {
+    pub leaves: Vec<Leaf>,
+    pub missing: Vec<MissingGlyph>,
+    pub boxes: BTreeMap<BoxIndex, PlacedBox>,
 }
 
-/// Every text, shape, and image box of every page in page coordinates, and every character shown with the missing glyph.
+impl Found {
+    /// The box that the label of `group` names, after recording its frame, which lands on the page through `transform`.
+    fn enter(
+        &mut self,
+        group: &GroupItem,
+        transform: Transform,
+        page: PageNumber,
+    ) -> Result<Option<BoxIndex>, ReadBackError> {
+        let named = |label: Label| BoxIndex::named(&label.resolve());
+        let Some(index) = group.label.and_then(named) else {
+            return Ok(None);
+        };
+        let whole = TypstRect::from_pos_size(TypstPoint::zero(), group.frame.size());
+        let uncut = Place {
+            transform,
+            ..Place::default()
+        };
+        let frame = bounds(whole, uncut, page)?;
+        match self.boxes.insert(index, PlacedBox { page, frame }) {
+            None => Ok(Some(index)),
+            Some(_) => Err(ReadBackError::DuplicateMarker {
+                label: BoxLabel::new(index).to_string(),
+            }),
+        }
+    }
+}
+
+/// Every text, shape, and image box of every page in page coordinates, every character shown with the missing glyph, and the frame of every labelled box.
 ///
 /// # Errors
 ///
-/// Returns an error when a page count, a box, or a paint cannot be represented by the core.
-pub fn leaves(document: &PagedDocument) -> Result<(Vec<Leaf>, Vec<MissingGlyph>), ReadBackError> {
+/// Returns an error when two frames carry the label of one box, or when a page count, a box, or a paint cannot be represented by the core.
+pub fn read(document: &PagedDocument) -> Result<Found, ReadBackError> {
     let mut found = Found::default();
     for (index, page) in document.pages().iter().enumerate() {
         let number = u32::try_from(index.saturating_add(1)).map_err(|_overflow| {
@@ -44,15 +78,12 @@ pub fn leaves(document: &PagedDocument) -> Result<(Vec<Leaf>, Vec<MissingGlyph>)
         })?;
         walk(
             &page.frame,
-            Place {
-                transform: Transform::identity(),
-                clip: None,
-            },
+            Place::default(),
             PageNumber(number),
             &mut found,
         )?;
     }
-    Ok((found.leaves, found.missing))
+    Ok(found)
 }
 
 /// The box `local` lands in on the page under `transform`, as its least and greatest corners.
@@ -85,19 +116,10 @@ fn clipped(shown: TypstRect, clip: Option<TypstRect>) -> TypstRect {
 
 fn bounds(local: TypstRect, place: Place, page: PageNumber) -> Result<Rect, ReadBackError> {
     let shown = clipped(on_page(local, place.transform), place.clip);
-    let unrepresentable = |error: convert::Unrepresentable| ReadBackError::UnrepresentableItem {
+    convert::rect(shown).map_err(|error| ReadBackError::UnrepresentableItem {
         page,
         points: error.points,
-    };
-    let origin = convert::point(shown.min).map_err(unrepresentable)?;
-    let far = convert::point(shown.max).map_err(unrepresentable)?;
-    Ok(Rect::new(
-        origin,
-        Size {
-            width: far.x.saturating_sub(origin.x),
-            height: far.y.saturating_sub(origin.y),
-        },
-    ))
+    })
 }
 
 /// `color` in sRGB, each channel rounded to a byte.
@@ -152,22 +174,35 @@ fn walk(
             transform: place
                 .transform
                 .pre_concat(Transform::translate(position.x, position.y)),
-            clip: place.clip,
+            ..place
         };
         match item {
             FrameItem::Group(group) => {
                 let transform = placed.transform.pre_concat(group.transform);
+                let owner = found.enter(group, transform, page)?.or(placed.owner);
                 let clip = group.clip.as_ref().map_or(placed.clip, |curve| {
                     Some(clipped(on_page(curve.bbox(None), transform), placed.clip))
                 });
-                walk(&group.frame, Place { transform, clip }, page, found)?;
+                let inside = Place {
+                    transform,
+                    clip,
+                    owner,
+                };
+                walk(&group.frame, inside, page, found)?;
             }
             FrameItem::Text(text) => {
                 missing_glyphs(text, page, &mut found.missing);
+                let pen = TypstRect::new(TypstPoint::zero(), TypstPoint::with_x(text.width()));
+                let whole = Place {
+                    clip: None,
+                    ..placed
+                };
                 found.leaves.push(Leaf {
                     page,
+                    owner: placed.owner,
                     kind: ItemKind::Text,
                     bounds: bounds(text.bbox(), placed, page)?,
+                    extent: bounds(pen, whole, page)?,
                     text: Some(text.text.to_string()),
                     fill: Some(paint(&text.fill, page)?),
                     stroke: outline(text.stroke.as_ref(), page)?,
@@ -176,8 +211,10 @@ fn walk(
             FrameItem::Shape(shape, _) => {
                 found.leaves.push(Leaf {
                     page,
+                    owner: placed.owner,
                     kind: ItemKind::Shape,
                     bounds: bounds(shape.bbox(true), placed, page)?,
+                    extent: bounds(shape.bbox(false), placed, page)?,
                     text: None,
                     fill: shape
                         .fill
@@ -191,8 +228,10 @@ fn walk(
                 let local = TypstRect::new(TypstPoint::zero(), TypstPoint::new(size.x, size.y));
                 found.leaves.push(Leaf {
                     page,
+                    owner: placed.owner,
                     kind: ItemKind::Image,
                     bounds: bounds(local, placed, page)?,
+                    extent: bounds(local, placed, page)?,
                     text: None,
                     fill: None,
                     stroke: None,

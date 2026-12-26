@@ -18,7 +18,8 @@ deck text ─ scan + parse ─> Deck ─ deck and front matter rules ─> Slides
 
 Every arrow without a crate name is a pure function of `sivi-core`.
 The adapters read files, run Typst, and write the PDF; they turn every fact into a value before the core sees it.
-`Expected` lists the measurement markers the adapter must read back, so a missing marker is an error and never a silent "fits".
+`Expected` lists the markers and the labelled boxes that the adapter must read back, so a missing one is an error and never a silent "fits".
+`Measurement` names the box that holds each item, and the report compares the item with that box alone.
 
 ## Crates
 

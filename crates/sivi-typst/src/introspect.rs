@@ -5,8 +5,8 @@ use crate::frames;
 use sivi_core::length::Length;
 use sivi_core::measure::{Expected, Measurement, PageCount, PageNumber, Prefixes, RegionMeasure};
 use sivi_core::protocol::{
-    MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY, SlideIndex, SlideLabel,
-    WIDTHS_KEY,
+    BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY,
+    SlideIndex, SlideLabel, WIDTHS_KEY,
 };
 use std::fmt;
 use typst::foundations::{Content, Dict, Label, Selector, Value};
@@ -21,7 +21,7 @@ pub enum ReadBackError {
     MissingMarker { label: String },
     /// The label appears more than once, so neither occurrence is the region's.
     DuplicateMarker { label: String },
-    /// The marker carries something other than the dictionary the protocol defines.
+    /// The label or its contents violate the emitter protocol.
     MalformedMarker { label: String, reason: String },
     /// A measured length is not finite or lies beyond what the core represents.
     Unrepresentable { label: String, points: f64 },
@@ -260,12 +260,27 @@ pub fn measure(
         u32::try_from(document.pages().len()).map_err(|_overflow| ReadBackError::TooManyPages {
             pages: document.pages().len(),
         })?;
-    let (leaves, missing_glyphs) = frames::leaves(document)?;
+    let found = frames::read(document)?;
+    if let Some((&index, _)) = found.boxes.range(BoxIndex(expected.boxes.len())..).next() {
+        let label = BoxLabel::new(index);
+        return Err(malformed(
+            label.as_str(),
+            "the emitter did not declare this box",
+        ));
+    }
+    let frame = |position| {
+        let index = BoxIndex(position);
+        let label = BoxLabel::new(index).to_string();
+        let placed = found.boxes.get(&index).copied();
+        placed.ok_or(ReadBackError::MissingMarker { label })
+    };
+    let boxes = (0..expected.boxes.len()).map(frame);
     Ok(Measurement {
         regions: regions(document, expected)?,
         pages: PageCount(pages),
         slide_pages: slide_pages(document, expected)?,
-        leaves,
-        missing_glyphs,
+        boxes: boxes.collect::<Result<_, _>>()?,
+        leaves: found.leaves,
+        missing_glyphs: found.missing,
     })
 }

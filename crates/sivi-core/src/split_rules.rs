@@ -1,4 +1,4 @@
-//! Where content that overflows its region could be split so that the first part fits.
+//! Where to split the content of a region to keep the longest prefix that fits.
 //!
 //! The admitted inputs are cumulative heights that never decrease, as [`crate::measure::Prefixes`] guarantees.
 

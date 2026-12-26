@@ -1,0 +1,15 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::human(&outcome.diagnostics, &sources, false)"
+---
+error[E0402]: content in slot `body` exceeds its available width by 34.430pt
+  --> ../../fixtures/decks/fail-list-rtl/deck.md:9:1
+   |
+ 9 | / - aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai
+10 | | - Short
+   | |_______^ the content is too wide here
+   |
+   = note: slide 1, master `bullets`
+   = help: shorten the text, resize the image, or use a master with a wider slot
+
+error: aborting due to 1 errors

@@ -5,9 +5,10 @@
 use sivi_core::length::{EPSILON, Length, MILLIPOINTS_PER_POINT, Point, Rect, Size};
 use sivi_core::mark_rules::OPAQUE;
 use sivi_core::measure::{
-    Expected, ExpectedRegion, ItemKind, PageCount, PageNumber, Paint as Shown, Tint,
+    Expected, ExpectedBox, ExpectedRegion, Held, ItemKind, Leaf, Measurement, PageCount,
+    PageNumber, Paint as Shown, Tint,
 };
-use sivi_core::protocol::{RegionIndex, SlideIndex};
+use sivi_core::protocol::{BoxIndex, RegionIndex, SlideIndex};
 use sivi_core::syntax_theme::{FUNCTIONS, KEYWORDS, PALETTE_SIZE, Scheme, Variant};
 use sivi_core::theme::Color;
 use sivi_typst::world::Asset;
@@ -26,25 +27,30 @@ const fn pt(points: i64) -> Length {
     Length::from_millipoints(points.saturating_mul(MILLIPOINTS_PER_POINT))
 }
 
-/// A region on the slide, as `(x, y, width, height)` in points.
-const fn region(
-    slide: u32,
-    index: u32,
-    bounds: (i64, i64, i64, i64),
-    split_points: u32,
-) -> ExpectedRegion {
-    let (x, y, width, height) = bounds;
+const fn region(slide: u32, index: u32, split_points: u32) -> ExpectedRegion {
     ExpectedRegion {
         slide: SlideIndex(slide),
         region: RegionIndex(index),
-        bounds: Rect::new(
-            Point { x: pt(x), y: pt(y) },
-            Size {
-                width: pt(width),
-                height: pt(height),
-            },
-        ),
         split_points,
+    }
+}
+
+const fn rect(x: i64, y: i64, width: i64, height: i64) -> Rect {
+    Rect::new(
+        Point { x: pt(x), y: pt(y) },
+        Size {
+            width: pt(width),
+            height: pt(height),
+        },
+    )
+}
+
+/// What the adapter must read back from a document of `slides` slides with `regions` and no other box.
+fn expecting(slides: u32, regions: Vec<ExpectedRegion>) -> Expected {
+    Expected {
+        slides,
+        regions,
+        ..Expected::default()
     }
 }
 
@@ -95,11 +101,7 @@ fn measure_at_the_region_width_reports_the_required_height_and_rising_prefixes()
         )
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 50), 3)],
-    };
+    let expected = expecting(1, vec![region(0, 0, 3)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     let [region] = measurement.regions.as_slice() else {
         panic!("one region")
@@ -126,11 +128,7 @@ fn japanese_text_wraps_at_the_region_width_without_spaces() {
         scaffold(0, 0, (10, 10, 200), &[text])
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     let required = measurement.regions[0].required;
     let two_lines = pt(24);
@@ -146,11 +144,7 @@ fn japanese_text_wraps_at_the_region_width_without_spaces() {
 fn a_placed_region_that_overflows_the_page_never_adds_a_page() {
     let source = format!("{PAGE}{}", scaffold(0, 0, (10, 10, 200), &["#lorem(400)"]));
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert_eq!(measurement.pages, PageCount(1));
     assert!(measurement.regions[0].required > pt(200));
@@ -172,14 +166,8 @@ fn each_slide_marker_lands_on_its_own_page() {
         scaffold(1, 0, (10, 10, 200), &["#lorem(5)"])
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 2,
-        regions: vec![
-            region(0, 0, (10, 10, 200, 100), 1),
-            region(1, 0, (10, 10, 200, 100), 1),
-        ],
-    };
+    let regions = [0, 1].map(|slide| region(slide, 0, 1));
+    let expected = expecting(2, regions.to_vec());
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert_eq!(measurement.pages, PageCount(2));
     assert_eq!(
@@ -201,11 +189,7 @@ fn each_slide_marker_lands_on_its_own_page() {
 fn text_leaves_land_inside_the_region_that_placed_them() {
     let source = format!("{PAGE}{}", scaffold(0, 0, (100, 50, 150), &["#lorem(3)"]));
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (100, 50, 150, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     let texts: Vec<_> = measurement
         .leaves
@@ -232,11 +216,7 @@ fn an_unbreakable_code_line_leaves_the_region_to_the_right() {
         scaffold(0, 0, (10, 10, 100), &["#raw(\"x\" * 80, block: true)"])
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 100, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     let widest = measurement
         .leaves
@@ -252,11 +232,7 @@ fn an_unbreakable_code_line_leaves_the_region_to_the_right() {
 fn a_character_no_bundled_font_has_is_reported_as_a_missing_glyph() {
     let source = format!("{PAGE}{}", scaffold(0, 0, (10, 10, 200), &["crab 🦀 here"]));
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert!(
         measurement
@@ -289,11 +265,7 @@ fn a_family_outside_the_bundle_is_a_warning_the_adapter_surfaces() {
 fn a_missing_marker_is_an_error_and_never_a_verdict() {
     let source = format!("{PAGE}#metadata((slide: 0)) <sivi-slide-0>\n#lorem(3)\n");
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, 1)]);
     assert_eq!(
         measure(&compiled.document, &expected),
         Err(ReadBackError::MissingMarker {
@@ -304,17 +276,177 @@ fn a_missing_marker_is_an_error_and_never_a_verdict() {
         "{PAGE}#metadata((slide: 0)) <sivi-slide-0>\n#metadata((slide: 0)) <sivi-slide-0>\n"
     );
     let twice = build(&duplicated).unwrap();
-    let only_slides = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: Vec::new(),
-    };
     assert_eq!(
-        measure(&twice.document, &only_slides),
+        measure(&twice.document, &expecting(1, Vec::new())),
         Err(ReadBackError::DuplicateMarker {
             label: "sivi-slide-0".to_owned()
         })
     );
+}
+
+/// What the adapter must read back from a page that holds the first `count` boxes and nothing else.
+fn boxes(count: usize) -> Expected {
+    let placed = ExpectedBox {
+        slide: SlideIndex(0),
+        holds: Held::Region(RegionIndex(0)),
+        bounds: rect(10, 10, 200, 100),
+    };
+    Expected {
+        boxes: vec![placed; count],
+        ..Expected::default()
+    }
+}
+
+#[test]
+fn an_item_belongs_to_the_innermost_labelled_box_around_it() {
+    let nested = "#block[inner] <sivi-b-1>";
+    let source = format!("{PAGE}#block[outer {nested}] <sivi-b-0>\n#block[neither]\n");
+    let found = measure(&build(&source).unwrap().document, &boxes(2)).unwrap();
+    let words: Vec<_> = found
+        .by_owner()
+        .into_iter()
+        .map(|(owner, items)| (owner, items[0].text.clone().unwrap(), items.len()))
+        .collect();
+    let row = |owner: Option<usize>, word: &str| (owner.map(BoxIndex), word.to_owned(), 1);
+    assert_eq!(
+        words,
+        vec![
+            row(None, "neither"),
+            row(Some(0), "outer"),
+            row(Some(1), "inner")
+        ]
+    );
+}
+
+/// The rules that set each alignment, in a language that runs to the right and in one that runs to the left.
+fn directions() -> impl Iterator<Item = String> {
+    let aligned = |lang| {
+        let rules = move |align| format!("set text(lang: \"{lang}\"); set align({align})");
+        ["left", "center", "right"].map(rules)
+    };
+    ["en", "ar"].into_iter().flat_map(aligned)
+}
+
+/// The forms that give `words` a column narrower than the 100pt around it, with a label around each such text when `labelled`.
+fn columns(rules: &str, words: &str, labelled: bool) -> Result<Measurement, String> {
+    let label = |index: usize, body: &str| {
+        if labelled {
+            format!("[#block(width: 100%, {body}) <sivi-b-{index}>]")
+        } else {
+            body.to_owned()
+        }
+    };
+    let text = format!("text(\"{words}\")");
+    let outer = format!("{text} + list(list.item({}))", label(3, &text));
+    let quoted = label(4, &format!("par({text})"));
+    let forms = [
+        format!("list(list.item({}), [- next])", label(0, &text)),
+        format!("enum(enum.item({}))", label(1, &text)),
+        format!("list(list.item({}))", label(2, &outer)),
+        format!("block(width: 100%, inset: (left: 10pt), {quoted})"),
+    ];
+    let source = format!(
+        "{PAGE}#place(block(width: 100pt, {{ {rules}; stack(dir: ttb, {}) }}))\n",
+        forms.join(", ")
+    );
+    let compiled = build(&source).map_err(|error| error.to_string())?;
+    let count = source.matches("<sivi-b-").count();
+    measure(&compiled.document, &boxes(count)).map_err(|error| error.to_string())
+}
+
+#[test]
+fn a_label_around_the_text_of_an_item_or_of_a_quotation_moves_nothing() {
+    let shown = |rules: &str, words: &str, labelled: bool| -> Vec<_> {
+        let leaves = columns(rules, words, labelled).unwrap().leaves.into_iter();
+        leaves.map(|leaf| (leaf.extent, leaf.text)).collect()
+    };
+    let long = "W".repeat(20);
+    for rules in directions() {
+        for words in ["", "ab", "lines that wrap between these words", &long] {
+            let bare = shown(&rules, words, false);
+            assert_eq!(shown(&rules, words, true), bare, "{rules}: {words}");
+        }
+    }
+}
+
+#[test]
+fn a_word_wider_than_a_column_passes_the_frame_of_its_label_by_its_whole_excess() {
+    let word = "W".repeat(20);
+    for rules in directions() {
+        let found = columns(&rules, &word, true).unwrap();
+        let items = found.by_owner();
+        for (index, placed) in found.boxes.iter().enumerate() {
+            let mut drawn = items[&Some(BoxIndex(index))].iter();
+            let line = drawn.find(|item| item.text.as_ref() == Some(&word));
+            let excess = line.unwrap().overrun(placed.frame, Length::ZERO);
+            let width = placed.frame.size.width;
+            assert!(width < pt(100), "{rules}: {width}");
+            let whole = line.unwrap().extent.size.width.saturating_sub(width);
+            assert!(near(excess, whole), "{rules}: {excess} of {whole}");
+        }
+    }
+}
+
+#[test]
+fn every_labelled_box_needs_one_matching_entry_in_the_emitter_protocol() {
+    let bare = build(&format!("{PAGE}#block(width: 200pt)[x]")).unwrap();
+    assert_eq!(
+        measure(&bare.document, &boxes(1)),
+        Err(ReadBackError::MissingMarker {
+            label: "sivi-b-0".to_owned()
+        })
+    );
+    let labelled = "#block(width: 20pt)[x] <sivi-b-0>\n";
+    let extra = build(&format!("{PAGE}{labelled}#block[y] <sivi-b-2>")).unwrap();
+    assert_eq!(
+        measure(&extra.document, &boxes(1)),
+        Err(ReadBackError::MalformedMarker {
+            label: "sivi-b-2".to_owned(),
+            reason: "the emitter did not declare this box".to_owned(),
+        })
+    );
+    let twice = build(&format!("{PAGE}{labelled}{labelled}")).unwrap();
+    assert_eq!(
+        measure(&twice.document, &boxes(1)),
+        Err(ReadBackError::DuplicateMarker {
+            label: "sivi-b-0".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_labelled_block_keeps_its_whole_height_only_where_the_area_around_it_has_room() {
+    let frame = |around: &str| {
+        let body = "[#block(width: 80pt, rect(width: 100%, height: 60pt)) <sivi-b-0>]";
+        let source = format!(
+            "{PAGE}#place(top + left, dx: 10pt, dy: 20pt, block(width: 80pt, height: {around}, place(top + left, dy: 5pt, {body})))"
+        );
+        let found = measure(&build(&source).unwrap().document, &boxes(1)).unwrap();
+        assert_eq!(found.boxes[0].page, PageNumber(1));
+        found.boxes[0].frame
+    };
+    let whole = rect(10, 25, 80, 60);
+    assert_eq!(frame("1000000000pt"), whole);
+    assert_eq!(frame("40pt").size.height, pt(40));
+}
+
+#[test]
+fn a_clip_limits_glyph_ink_but_preserves_the_advance_and_the_labelled_frame() {
+    let body = "#block(width: 80pt)[WWWW] <sivi-b-0>";
+    let read = |clip| {
+        let source = format!("{PAGE}#block(width: 12pt, height: 40pt, clip: {clip})[{body}]");
+        measure(&build(&source).unwrap().document, &boxes(1)).unwrap()
+    };
+    let whole = read(false);
+    let clipped = read(true);
+    assert_eq!(clipped.boxes, whole.boxes);
+    assert_eq!(clipped.boxes[0].frame.size.width, pt(80));
+    let text = &clipped.leaves[0];
+    assert_eq!(text.kind, ItemKind::Text);
+    assert_eq!(text.owner, Some(BoxIndex(0)));
+    assert_eq!(text.extent, whole.leaves[0].extent);
+    assert!(text.extent.size.width > pt(12));
+    assert_eq!(text.bounds.right(), Some(pt(12)));
 }
 
 #[test]
@@ -353,11 +485,7 @@ const STRICT_PAGE: &str = "#set page(width: 300pt, height: 200pt, margin: 0pt)\n
 fn text_leaves(part: &str) -> Result<usize, String> {
     let source = format!("{STRICT_PAGE}{}", scaffold(0, 0, (10, 10, 200), &[part]));
     let compiled = build(&source).map_err(|error| error.to_string())?;
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, 1)]);
     let measurement = measure(&compiled.document, &expected).map_err(|error| error.to_string())?;
     Ok(measurement
         .leaves
@@ -384,14 +512,8 @@ fn a_heading_under_show_set_rules_measures_as_its_lines() {
         scaffold(1, 0, (10, 10, 200), &[paragraph])
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 2,
-        regions: vec![
-            region(0, 0, (10, 10, 200, 100), 1),
-            region(1, 0, (10, 10, 200, 100), 1),
-        ],
-    };
+    let regions = [0, 1].map(|slide| region(slide, 0, 1));
+    let expected = expecting(2, regions.to_vec());
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert_eq!(
         measurement.regions[0].required,
@@ -407,14 +529,8 @@ fn text_widths(first: &str, second: &str) -> Result<(Length, Length), String> {
         scaffold(1, 0, (10, 10, 200), &[second])
     );
     let compiled = build(&source).map_err(|error| error.to_string())?;
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 2,
-        regions: vec![
-            region(0, 0, (10, 10, 200, 100), 1),
-            region(1, 0, (10, 10, 200, 100), 1),
-        ],
-    };
+    let regions = [0, 1].map(|slide| region(slide, 0, 1));
+    let expected = expecting(2, regions.to_vec());
     let measurement = measure(&compiled.document, &expected).map_err(|error| error.to_string())?;
     let widest = |page: u32| {
         measurement
@@ -603,11 +719,7 @@ fn a_font_stack_falls_through_to_the_family_that_has_the_glyph() {
     let stacked = "#text(font: (\"Playfair Display\", \"Shippori Mincho\"))[Mincho 明朝]";
     let source = format!("{STRICT_PAGE}{}", scaffold(0, 0, (10, 10, 200), &[stacked]));
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert_eq!(measurement.missing_glyphs, Vec::new());
     let shown: String = measurement
@@ -663,12 +775,7 @@ fn a_covering_image_reaches_past_its_box_as_an_item_and_reads_back_as_the_box_it
     let (item_width, item_height) = sizes[0];
     assert!(item_width > Abs::pt(390.0), "{item_width:?}");
     assert!(item_height.approx_eq(Abs::pt(100.0)), "{item_height:?}");
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: Vec::new(),
-    };
-    let measurement = measure(&compiled.document, &expected).unwrap();
+    let measurement = measure(&compiled.document, &expecting(1, Vec::new())).unwrap();
     let images: Vec<_> = measurement
         .leaves
         .iter()
@@ -707,14 +814,44 @@ fn a_leaf_carries_the_paint_that_fills_it_and_the_paint_of_its_edge() {
     assert_eq!(text.fill, Some(Shown::Solid(blue)));
 }
 
-/// The boxes of the items of `kind` that `body` draws from the point (20pt, 30pt) of a page.
-fn drawn(kind: ItemKind, body: &str) -> Result<Vec<Rect>, String> {
+/// The items of `kind` that `body` draws from the point (20pt, 30pt) of a page.
+fn items(kind: ItemKind, body: &str) -> Result<Vec<Leaf>, String> {
     let source = format!("{PAGE}#place(top + left, dx: 20pt, dy: 30pt, {body})\n");
     let compiled = build(&source).map_err(|error| error.to_string())?;
     let measurement = measure(&compiled.document, &Expected::default());
-    let leaves = measurement.map_err(|error| error.to_string())?.leaves;
-    let items = leaves.iter().filter(|leaf| leaf.kind == kind);
-    Ok(items.map(|leaf| leaf.bounds).collect())
+    let mut leaves = measurement.map_err(|error| error.to_string())?.leaves;
+    leaves.retain(|leaf| leaf.kind == kind);
+    Ok(leaves)
+}
+
+/// The boxes of the items of `kind` that `body` draws from the point (20pt, 30pt) of a page.
+fn drawn(kind: ItemKind, body: &str) -> Result<Vec<Rect>, String> {
+    Ok(items(kind, body)?.iter().map(|leaf| leaf.bounds).collect())
+}
+
+#[test]
+fn a_line_counts_from_its_pen_to_its_last_advance_and_a_shape_without_its_stroke() {
+    let room = rect(20, 30, 100, 50);
+    let past = |kind: ItemKind, bleed: i64, body: &str| -> Vec<Length> {
+        let found = items(kind, &format!("block(width: 100pt, {{ {body} }})")).unwrap();
+        let past = found.iter().map(|leaf| leaf.overrun(room, pt(bleed)));
+        past.collect()
+    };
+    let word = "W".repeat(20);
+    let words = "lines that wrap between these words end in a space";
+    let [left, center, right] = ["left", "center", "right"].map(|align| {
+        let wrapped = past(ItemKind::Text, 0, &format!("set align({align}); [{words}]"));
+        assert!(wrapped.len() > 2, "{wrapped:?}");
+        assert!(wrapped.iter().all(|line| *line <= EPSILON), "{wrapped:?}");
+        past(ItemKind::Text, 0, &format!("set align({align}); [{word}]"))[0]
+    });
+    assert!(left > pt(50), "{left}");
+    assert!(near(center, left) && near(right, left), "{center} {right}");
+    let framed = "rect(width: 100%, height: 10pt, stroke: 4pt)";
+    assert_eq!(past(ItemKind::Shape, 0, framed), [Length::ZERO]);
+    let marked = "highlight(extent: 3pt)[W]";
+    assert_eq!(past(ItemKind::Shape, 0, marked), [pt(3)]);
+    assert_eq!(past(ItemKind::Shape, 3, marked), [Length::ZERO]);
 }
 
 #[test]
@@ -728,6 +865,24 @@ fn a_period_at_the_end_of_a_right_aligned_line_stays_inside_the_block_without_ov
     };
     assert!(end(true) > pt(120), "{}", end(true));
     assert!(end(false) <= pt(120), "{}", end(false));
+}
+
+#[test]
+fn a_word_wider_than_its_block_passes_the_sides_that_its_alignment_leaves_free() {
+    let word = |align: &str| {
+        let text = "W".repeat(20);
+        let body = format!("block(width: 100pt, {{ set align({align}); [{text}] }})");
+        drawn(ItemKind::Text, &body).unwrap()[0]
+    };
+    let [left, center, right] = ["left", "center", "right"].map(word);
+    let excess = left.size.width.saturating_sub(pt(100));
+    assert!(excess > pt(50), "{left:?}");
+    let before = |line: Rect| pt(20).saturating_sub(line.origin.x);
+    assert!(before(left) <= Length::ZERO, "{left:?}");
+    assert!(before(center) > pt(20), "{center:?}");
+    assert!(center.right().unwrap() > pt(140), "{center:?}");
+    assert!(before(right) > pt(50), "{right:?}");
+    assert!(right.right().unwrap() <= pt(120), "{right:?}");
 }
 
 #[test]
@@ -791,8 +946,9 @@ fn a_gradient_fill_reaches_the_frame_as_a_gradient_paint_inside_its_clip() {
             .iter()
             .any(|page| has_gradient_fill(&page.frame))
     );
-    let (leaves, _) = sivi_typst::frames::leaves(&compiled.document).unwrap();
-    let shapes: Vec<_> = leaves
+    let measurement = measure(&compiled.document, &Expected::default()).unwrap();
+    let shapes: Vec<_> = measurement
+        .leaves
         .iter()
         .filter(|leaf| leaf.kind == ItemKind::Shape)
         .collect();

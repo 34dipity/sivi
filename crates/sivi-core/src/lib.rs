@@ -19,7 +19,6 @@
 
 extern crate alloc;
 
-pub mod attribute_rules;
 pub mod bind;
 pub mod binder;
 pub mod calendar;

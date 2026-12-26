@@ -25,12 +25,11 @@ Each run writes a receipt under `target/proofs/receipts/` bound to the complete 
 
 | Module | Kani (bounded, with a rejecting probe) | Verus (unbounded) |
 | --- | --- | --- |
-| `fit_rules` | `fit` overflows exactly when the excess passes the tolerance, over every length within `BOUND`; a smaller measurement fits wherever a larger one fits; `pages` names the exact difference | `fit` reports `Fits` exactly when the excess is within the tolerance |
-| `split_rules` | the verdict names the longest fitting prefix for up to six parts | the verdict names the longest fitting prefix for prefixes of any length |
+| `fit_rules` | `fit` overflows exactly when the excess passes the tolerance, over every length within `BOUND`; a smaller measurement fits wherever a larger one fits; `overrun` adds up exactly the distances beyond the ends of a room, over every box within `BOUND`; `pages` names the exact difference | `fit` reports `Fits` exactly when the excess is within the tolerance |
+| `split_rules` | the longest fitting prefix for up to six parts | the longest fitting prefix for any number of parts |
 | `geometry_rules` | three regions in either layer: a layout is valid exactly when no region is degenerate or outside and no two front regions overlap, so a backdrop may lie under anything; overlap is symmetric | — |
 | `escape_rules` | every character's spelling reads back to the character and holds no raw control character or quote | — |
 | `softbreak_rules` | a soft break vanishes exactly between two East Asian characters, for every pair | — |
-| `attribute_rules` | a point belongs to the first region containing it; a height falls in the first part whose prefix passes it; an item is covered exactly when a backdrop holds each of its edges within the tolerance, for three regions, parts, or backdrops | — |
 | `deck_rules` | a line is a separator, a code fence, a key and value, a blank, or content exactly as the deck format says; a fence closes only with its marker at its length or more; a table row declares its cells as GFM counts them, for lines of up to six bytes | — |
 | `front_matter_rules` | identifiers, dates, and language tags follow their grammars, complete for dates and tags and up to seven bytes for identifiers; every key is allowed exactly where it belongs | — |
 | `subset_rules` | what passes is exactly the Markdown subset, and raw markup never does, for every node kind | — |

@@ -1,0 +1,5 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::json(&outcome.diagnostics, &sources, outcome.product.as_ref())"
+---
+{"deck":"../../fixtures/decks/fail-link-underline/deck.md","diagnostics":[{"code":"E0402","doc":"docs/diagnostics.md#e0402","helps":["shorten the text, resize the image, or use a master with a wider slot"],"message":"content in slot `body` exceeds its available width by 521.040pt","notes":[],"severity":"error","slide":{"id":null,"master":"bullets","number":1},"spans":[{"end":{"column":131,"line":9},"file":"../../fixtures/decks/fail-link-underline/deck.md","primary":true,"start":{"column":1,"line":9},"text":"the content is too wide here"}]}],"format":"sivi.diagnostics","output":null,"version":1}

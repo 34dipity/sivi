@@ -97,14 +97,14 @@ pub enum Code {
     TitlePosition,
     /// E0308: a link to a slide id no slide carries.
     UnknownSlideId,
-    /// E0401: content taller than its region.
+    /// E0401: content taller than its region or a mark above or below the page.
     VerticalOverflow,
-    /// E0402: a line wider than its region.
+    /// E0402: content wider than its available space or a mark beyond either side of the page.
     HorizontalOverflow,
     /// E0403: a slide that spilled onto a second page.
     MultiplePages,
-    /// E0404: an item laid out beyond the page.
-    OutsidePage,
+    /// E0404: a text of the decor that passes its box.
+    DecorOverflow,
     /// E0405: more lines than the slot allows.
     TooManyLines,
     /// E0501: a theme file that is not TOML.
@@ -155,9 +155,9 @@ pub enum Code {
     FontNotInstalled,
     /// E0901: the generated Typst source failed to compile.
     TypstCompile,
-    /// E0902: a measurement marker missing or malformed.
+    /// E0902: a marker or a box missing or malformed, or an item outside every box.
     MarkerMissing,
-    /// E0903: the measure and the frame walk disagree.
+    /// E0903: a frame that differs from its measure, or a shape or a picture that passes its box.
     OracleDisagreement,
     /// E0904: the PDF export failed.
     PdfExport,
@@ -235,7 +235,7 @@ impl Code {
         Self::VerticalOverflow,
         Self::HorizontalOverflow,
         Self::MultiplePages,
-        Self::OutsidePage,
+        Self::DecorOverflow,
         Self::TooManyLines,
         Self::ThemeToml,
         Self::ThemeSchema,
@@ -325,7 +325,7 @@ impl Code {
             Self::VerticalOverflow => "E0401",
             Self::HorizontalOverflow => "E0402",
             Self::MultiplePages => "E0403",
-            Self::OutsidePage => "E0404",
+            Self::DecorOverflow => "E0404",
             Self::TooManyLines => "E0405",
             Self::ThemeToml => "E0501",
             Self::ThemeSchema => "E0502",

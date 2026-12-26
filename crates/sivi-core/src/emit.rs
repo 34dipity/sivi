@@ -12,16 +12,16 @@ use crate::ir::{
 };
 use crate::length::{Length, Rect, Size};
 use crate::mark_rules;
-use crate::measure::{Expected, ExpectedBackdrop, ExpectedRegion};
+use crate::measure::{Expected, ExpectedBox, ExpectedRegion, Held};
 use crate::protocol::{
-    MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY, SlideIndex, SlideLabel,
-    WIDTHS_KEY,
+    BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY,
+    SlideIndex, SlideLabel, WIDTHS_KEY,
 };
 use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
 use crate::theme::{
-    Align, Decor, FamilyName, Field, FontStack, ImageStyle, Layer, Mark, Measure, ScrimEdge, Slot,
-    StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign,
+    Align, Decor, FamilyName, Field, FontStack, ImageStyle, InlineStyles, Layer, Mark, Measure,
+    ScrimEdge, Slot, StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign,
 };
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -105,14 +105,14 @@ pub const DECK_ASSET_PREFIX: &str = "deck/";
 pub const THEME_ASSET_PREFIX: &str = "theme/";
 /// The pattern in a page number format that the number replaces.
 const PAGE_NUMBER_PATTERN: &str = "{n}";
-/// The numbering of page numbers, Arabic.
-const PAGE_NUMBERING: &str = "1";
 /// The stroke under every table cell.
-const TABLE_RULE: &str = "0.5pt";
+const TABLE_RULE: Length = Length::from_millipoints(500);
 /// The factor of the free height a region's content shifts by, per vertical alignment.
 const TOP_SHIFT: &str = "0.0";
 const MIDDLE_SHIFT: &str = "0.5";
 const BOTTOM_SHIFT: &str = "1.0";
+/// The height of the area around a labelled box, far beyond every page, because Typst cuts a frame to the area it lies in.
+const UNCUT: Length = Length::from_millipoints(1_000_000_000_000);
 const THOUSAND: i64 = 1000;
 const HALVES: i64 = 2;
 /// The heading levels of a slide title and of a section heading, which the PDF outline nests.
@@ -145,6 +145,10 @@ fn lit(text: &str) -> String {
     string_literal(text).as_str().into()
 }
 
+fn half(length: Length) -> Length {
+    Length::from_millipoints(length.0.checked_div(HALVES).unwrap_or(0))
+}
+
 /// A multiple of the font size, such as `1.250em`.
 fn em(value: Thousandths) -> String {
     let whole = value.0.checked_div(THOUSAND).unwrap_or(0);
@@ -167,14 +171,10 @@ const fn align_name(align: Align) -> &'static str {
     }
 }
 
-/// The number of the page between the words of `pattern`.
-fn page_number(pattern: &str) -> String {
-    let counter = format!("(context counter(page).display({}))", lit(PAGE_NUMBERING));
-    pattern
-        .split(PAGE_NUMBER_PATTERN)
-        .map(|text| format!("text({})", lit(text)))
-        .collect::<Vec<_>>()
-        .join(&format!(" + {counter} + "))
+/// The words of `pattern` around `number`, which is the page of its slide because no slide takes two pages.
+fn page_number(pattern: &str, number: usize) -> String {
+    let words = pattern.replace(PAGE_NUMBER_PATTERN, &number.to_string());
+    format!("text({})", lit(&words))
 }
 
 const fn column_alignment(alignment: Alignment) -> &'static str {
@@ -192,6 +192,33 @@ const fn shift_factor(valign: VerticalAlign) -> &'static str {
         VerticalAlign::Middle => MIDDLE_SHIFT,
         VerticalAlign::Bottom => BOTTOM_SHIFT,
     }
+}
+
+/// A table rule lies on the edge of a cell.
+pub(crate) fn rule_overhang() -> Length {
+    half(TABLE_RULE)
+}
+
+/// A shape can extend beyond its box by the reach of a mark or half a table rule.
+#[must_use]
+pub fn bleed(theme: &Theme) -> Length {
+    let InlineStyles {
+        emphasis,
+        strong,
+        code,
+        link,
+        mark,
+    } = &theme.inline;
+    let mut reach = rule_overhang();
+    for style in [emphasis, strong, code, link, mark] {
+        if let Some(marker) = &style.marker {
+            reach = reach.max(marker.extent);
+        }
+        if let Some(underline) = &style.underline {
+            reach = reach.max(underline.extent);
+        }
+    }
+    reach
 }
 
 struct Emitter<'a> {
@@ -212,6 +239,19 @@ impl Emitter<'_> {
 
     fn internal(&mut self, message: String) {
         self.errors.push(Diagnostic::new(Code::Internal, message));
+    }
+
+    /// Promises the adapter one more box and returns the label that its content goes down under.
+    fn promise(&mut self, placed: ExpectedBox) -> BoxLabel {
+        let label = BoxLabel::new(BoxIndex(self.expected.boxes.len()));
+        self.expected.boxes.push(placed);
+        label
+    }
+
+    /// `content` over the whole width around it, under the label of the box `placed`.
+    fn held(&mut self, placed: ExpectedBox, content: &str) -> String {
+        let label = self.promise(placed);
+        format!("[#block(width: {FULL}, {content}) <{label}>]")
     }
 
     /// The color `name` as Typst spells it, or black after recording that the theme lacks it.
@@ -354,8 +394,13 @@ impl Emitter<'_> {
         // The backdrops go down first, then the decor, then the content, so each lies over what came before.
         for layer in [Layer::Back, Layer::Front] {
             if layer == Layer::Front {
-                for decor in &master.decor {
-                    self.decor(decor);
+                for (order, decor) in master.decor.iter().enumerate() {
+                    let placed = ExpectedBox {
+                        slide: bound.index,
+                        holds: Held::Decor(order),
+                        bounds: decor.region(),
+                    };
+                    self.decor(placed, decor, slide.number);
                 }
             }
             for (number, region) in bound.regions.iter().enumerate() {
@@ -397,27 +442,33 @@ impl Emitter<'_> {
         }
     }
 
-    /// A line of the decor over the middle of its box, at the edge that `align` names whatever its text style says.
-    fn line(&mut self, size: Size, style: &StyleName, align: Align, content: &str) -> String {
+    /// A line of the decor, at the edge that `align` names whatever its text style says.
+    fn line(&mut self, style: &StyleName, align: Align, content: &str) -> String {
         let Some(style) = self.theme.text_style(style) else {
             self.internal(format!(
                 "a decor names the style `{style}`, which the theme lacks"
             ));
-            return String::new();
+            return String::from("none");
         };
-        let settings = self.settings(style, Some(align));
-        format!(
-            "block(width: {}, height: {}, align({} + horizon, {{ {settings} par({content}) }}))",
-            size.width,
-            size.height,
-            align_name(align)
-        )
+        self.styled(style, Some(align), &format!("par({content})"))
     }
 
-    fn decor(&mut self, decor: &Decor) {
-        let region = decor.region();
-        let (width, height) = (region.size.width, region.size.height);
-        let inner = match decor {
+    /// Puts `drawn` down over the middle of the area of `placed`, under the label of its box.
+    fn place(&mut self, placed: ExpectedBox, drawn: &str) {
+        let Rect { origin, size } = placed.bounds;
+        let label = self.promise(placed);
+        self.push(&format!(
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let drawn = {drawn}\n  context {{\n    let shift = calc.max(0pt, ({height} - measure(width: {width}, drawn).height) * {MIDDLE_SHIFT})\n    place(top + left, dy: shift, [#block(width: {width}, drawn) <{label}>])\n  }}\n}}))\n",
+            origin.x,
+            origin.y,
+            width = size.width,
+            height = size.height
+        ));
+    }
+
+    fn decor(&mut self, placed: ExpectedBox, decor: &Decor, number: usize) {
+        let Size { width, height } = placed.bounds.size;
+        let drawn = match decor {
             Decor::Rect { color, .. } => {
                 let fill = self.rgb(color);
                 format!("rect(width: {width}, height: {height}, fill: {fill}, stroke: none)")
@@ -439,20 +490,17 @@ impl Emitter<'_> {
                 align,
                 format: pattern,
                 ..
-            } => self.line(region.size, text, *align, &page_number(pattern)),
+            } => self.line(text, *align, &page_number(pattern, number)),
             Decor::Field {
                 text, align, field, ..
             } => {
                 let Some(value) = self.field(*field) else {
                     return;
                 };
-                self.line(region.size, text, *align, &format!("text({})", lit(&value)))
+                self.line(text, *align, &format!("text({})", lit(&value)))
             }
         };
-        self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, {inner})\n",
-            region.origin.x, region.origin.y
-        ));
+        self.place(placed, &drawn);
     }
 
     /// The gap between the blocks of a region, resolved against the slot's text size.
@@ -474,13 +522,13 @@ impl Emitter<'_> {
         }
     }
 
-    /// A backdrop: the slot's one image placed behind the content without a marker, since nothing measures against it.
+    /// A backdrop: the slot's one image, placed behind the content.
     fn backdrop(&mut self, placement: Placement<'_>) {
         let Placement {
             slide,
             slot,
             region,
-            at: (slide_index, _),
+            at: (slide_index, region_index),
         } = placement;
         let image = region.blocks.first().and_then(|position| {
             slide
@@ -505,14 +553,12 @@ impl Emitter<'_> {
         };
         let bounds = slot.region;
         let picture = self.image(image, &slot.image, bounds, true);
-        self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, {picture})\n",
-            bounds.origin.x, bounds.origin.y
-        ));
-        self.expected.backdrops.push(ExpectedBackdrop {
+        let placed = ExpectedBox {
             slide: slide_index,
+            holds: Held::Backdrop(region_index),
             bounds,
-        });
+        };
+        self.place(placed, &picture);
     }
 
     fn region(&mut self, placement: Placement<'_>) {
@@ -536,7 +582,13 @@ impl Emitter<'_> {
                 ));
                 continue;
             };
-            if let Some(part) = self.part(slot, block, sole) {
+            let placed = ExpectedBox {
+                slide: slide_index,
+                holds: Held::Block(region_index, parts.len()),
+                bounds: slot.region,
+            };
+            if let Some(mut part) = self.part(placed, slot, block, sole) {
+                part.code = self.held(placed, &part.code);
                 parts.push(part);
             }
         }
@@ -562,8 +614,13 @@ impl Emitter<'_> {
             })
             .collect();
         let factor = shift_factor(slot.valign);
+        let held = self.promise(ExpectedBox {
+            slide: slide_index,
+            holds: Held::Region(region_index),
+            bounds,
+        });
         self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {height}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}, stack(dir: ttb, spacing: {gap}, ..parts.slice(0, k))).height)\n    let widths = ({},)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height, {PREFIXES_KEY}: prefixes, {WIDTHS_KEY}: widths)) <{label}>]\n    place(top + left, dy: shift, block(width: {width}, body))\n  }}\n}}))\n",
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}, stack(dir: ttb, spacing: {gap}, ..parts.slice(0, k))).height)\n    let widths = ({},)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height, {PREFIXES_KEY}: prefixes, {WIDTHS_KEY}: widths)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
             bounds.origin.x,
             bounds.origin.y,
             codes.join(", "),
@@ -572,12 +629,11 @@ impl Emitter<'_> {
         self.expected.regions.push(ExpectedRegion {
             slide: slide_index,
             region: region_index,
-            bounds,
             split_points,
         });
     }
 
-    fn part(&mut self, slot: &Slot, block: &Block, sole: bool) -> Option<Part> {
+    fn part(&mut self, outer: ExpectedBox, slot: &Slot, block: &Block, sole: bool) -> Option<Part> {
         let theme = self.theme;
         let Some(style) = theme.text_style(&slot.text) else {
             self.internal(format!(
@@ -594,7 +650,7 @@ impl Emitter<'_> {
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::List(list) => {
-                let inner = self.list(list);
+                let inner = self.list(outer, list);
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::Code(code) => {
@@ -602,7 +658,7 @@ impl Emitter<'_> {
                 natural = Some(widest);
                 placed
             }
-            BlockBody::Quote(paragraph) => self.quote(style, slot.align, paragraph),
+            BlockBody::Quote(paragraph) => self.quote(outer, style, slot.align, paragraph),
             BlockBody::Image(image) => self.image(image, &slot.image, slot.region, sole),
             BlockBody::Table(table) => {
                 let inner = self.table(table);
@@ -653,13 +709,19 @@ impl Emitter<'_> {
     }
 
     /// A quotation behind its bar, whose center the outset moves from the edge of the block to half the width of the bar inside.
-    fn quote(&mut self, style: &TextStyle, align: Option<Align>, paragraph: &Paragraph) -> String {
+    fn quote(
+        &mut self,
+        outer: ExpectedBox,
+        style: &TextStyle,
+        align: Option<Align>,
+        paragraph: &Paragraph,
+    ) -> String {
         let quotes = &self.theme.quotes;
         let (indent, width) = (quotes.indent, quotes.bar_width);
-        let half = Length::from_millipoints(width.0.checked_div(HALVES).unwrap_or(0));
-        let outset = Length::ZERO.saturating_sub(half);
+        let outset = Length::ZERO.saturating_sub(half(width));
         let bar = self.rgb(&quotes.bar);
         let inner = self.paragraph(paragraph);
+        let inner = self.held(outer, &inner);
         self.styled(
             style,
             align,
@@ -790,15 +852,15 @@ impl Emitter<'_> {
         )
     }
 
-    fn list(&mut self, list: &List) -> String {
+    fn list(&mut self, outer: ExpectedBox, list: &List) -> String {
         let theme = self.theme;
         let mut items = Vec::new();
         for item in &list.items {
             let mut body = self.inlines(&item.inlines);
             if let Some(nested) = &item.nested {
-                body = format!("{body} + {}", self.list(nested));
+                body = format!("{body} + {}", self.list(outer, nested));
             }
-            items.push(body);
+            items.push(self.held(outer, &body));
         }
         let spacing = format!(
             "indent: 0pt, body-indent: {}, spacing: {}, tight: true",
@@ -1105,7 +1167,7 @@ pub fn typst_source(
 
 #[cfg(test)]
 mod tests {
-    use super::{AssetOrigin, DECK_ASSET_PREFIX, LineBoxes, typst_source};
+    use super::{AssetOrigin, DECK_ASSET_PREFIX, LineBoxes, bleed, typst_source};
     use crate::bind::bind;
     use crate::diagnostic::Diagnostic;
     use crate::ir::{
@@ -1113,14 +1175,15 @@ mod tests {
         Inline, LinkDest, List, ListItem, ListKind, Paragraph, PlainText, Slide, Table, TableRow,
     };
     use crate::length::{Length, Point, Rect, Size};
-    use crate::protocol::{RegionIndex, SlideIndex};
+    use crate::measure::Held;
+    use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
     use crate::span::Span;
     use crate::syntax_theme::Scheme;
     use crate::text::{Identifier, Lang};
     use crate::theme::fixture::{family, slot, style, tiny};
     use crate::theme::{
-        Align, Binding, BlockKindSet, BottomEdge, Color, Decor, Marker, Slot, Theme, Thousandths,
-        TopEdge, Underline,
+        Align, Binding, BlockKindSet, BottomEdge, Color, Decor, InlineStyles, Mark, Marker, Slot,
+        Theme, Thousandths, TopEdge, Underline,
     };
     use alloc::string::String;
     use alloc::vec;
@@ -1274,10 +1337,9 @@ mod tests {
         assert_eq!(emitted.expected.regions[1].slide, SlideIndex(0));
         assert_eq!(emitted.expected.regions[1].region, RegionIndex(1));
         assert_eq!(emitted.expected.regions[1].split_points, 2);
-        assert_eq!(
-            emitted.expected.regions[1].bounds,
-            region(HEIGHT_MILLIPOINTS)
-        );
+        let held = Held::Region(RegionIndex(1));
+        let (_, placed) = emitted.expected.find(SlideIndex(0), held).unwrap();
+        assert_eq!(placed.bounds, region(HEIGHT_MILLIPOINTS));
         assert_eq!(emitted.assets.len(), 1);
         assert_eq!(
             emitted.assets[0].path,
@@ -1290,8 +1352,7 @@ mod tests {
     }
 
     #[test]
-    fn a_backdrop_goes_down_first_without_a_marker_and_a_framed_image_carries_its_shadow_and_scrim()
-    {
+    fn a_backdrop_goes_down_first_and_a_framed_image_carries_its_shadow_and_scrim() {
         use crate::theme::{Fit, ImageStyle, Layer, Scrim, ScrimEdge, Shadow};
         let mut theme = theme();
         let mut hero = crate::theme::fixture::master("hero", &[]);
@@ -1362,11 +1423,13 @@ mod tests {
             .unwrap();
         let title = source.find("<sivi-m-0-0>").unwrap();
         assert!(backdrop < rect && rect < title, "{source}");
-        assert_eq!(emitted.expected.backdrops.len(), 1);
-        assert_eq!(emitted.expected.backdrops[0].slide, SlideIndex(0));
-        assert_eq!(emitted.expected.backdrops[0].bounds, region(0));
+        let held = Held::Backdrop(RegionIndex(1));
+        let (index, placed) = emitted.expected.find(SlideIndex(0), held).unwrap();
+        assert_eq!((index, placed.bounds), (BoxIndex(0), region(0)));
         assert_eq!(emitted.expected.regions.len(), 1);
         assert!(!source.contains("<sivi-m-0-1>"), "{source}");
+        assert_eq!(emitted.expected.boxes.len(), 4);
+        assert_eq!(source.matches(", drawn) <sivi-b-").count(), 2, "{source}");
         // The box gives up the shadow's offset, and the three bands each take a third of the opacity.
         assert!(
             source.contains("block(width: 394.000pt, height: 94.000pt, clip: true, radius: 12.000pt, { image(\"deck/pics/a.svg\", alt: \"\", width: 100%, height: 100%, fit: \"cover\"); place(top + left, rect(width: 100%, height: 100%, fill: gradient.linear(dir: ttb, rgb(\"#01020300\"), rgb(\"#01020399\")), stroke: none)) })"),
@@ -1401,7 +1464,6 @@ mod tests {
             "{source}"
         );
         assert!(source.contains("heading(level: 1, text("), "{source}");
-        assert!(source.contains("counter(page).display(\"1\")"), "{source}");
         assert!(source.contains("set align(center);"), "{source}");
         assert!(
             source.contains("image(\"deck/pics/a.svg\", alt: \"\", width: 100%, fit: \"contain\")"),
@@ -1410,12 +1472,63 @@ mod tests {
     }
 
     #[test]
+    fn the_content_of_each_region_goes_down_under_a_label_where_no_height_cuts_it() {
+        let (theme, deck) = (theme(), sample());
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        let uncut = "block(width: 400.000pt, height: 1000000000.000pt, {\n  let parts";
+        assert_eq!(source.matches(uncut).count(), 3, "{source}");
+        let labelled = "place(top + left, dy: shift, [#block(width: 400.000pt, body) <sivi-b-";
+        assert_eq!(source.matches(labelled).count(), 3, "{source}");
+    }
+
+    #[test]
+    fn the_blocks_and_the_list_item_take_the_width_of_their_container() {
+        let (theme, deck) = (theme(), sample());
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        let blocks = source.matches("[#block(width: 100%, ").count();
+        assert_eq!(blocks, 6, "{source}");
+        let list = Held::Block(RegionIndex(1), 1);
+        let owned = emitted
+            .expected
+            .boxes
+            .iter()
+            .filter(|placed| placed.slide == SlideIndex(0) && placed.holds == list);
+        assert_eq!(owned.count(), 2);
+        let labels = source.matches("<sivi-b-").count();
+        assert_eq!(emitted.expected.boxes.len(), labels, "{source}");
+    }
+
+    #[test]
+    fn a_decor_goes_down_under_a_label_over_the_middle_of_its_box() {
+        let (theme, deck) = (theme(), sample());
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        let uncut =
+            "block(width: 400.000pt, height: 1000000000.000pt, {\n  let drawn = { set text(";
+        assert_eq!(source.matches(uncut).count(), 2, "{source}");
+        let middle = "calc.max(0pt, (100.000pt - measure(width: 400.000pt, drawn).height) * 0.5)";
+        assert_eq!(source.matches(middle).count(), 2, "{source}");
+        let labelled = "place(top + left, dy: shift, [#block(width: 400.000pt, drawn) <sivi-b-";
+        assert_eq!(source.matches(labelled).count(), 2, "{source}");
+        assert_eq!(emitted.expected.boxes.len(), 11);
+    }
+
+    #[test]
     fn a_page_number_takes_the_alignment_of_its_decor_and_not_of_its_text_style() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
         let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
-        let held = "set align(right); par(text(\"p. \") + (context counter(page)";
-        assert_eq!(emitted.source.as_str().matches(held).count(), 2);
+        let source = emitted.source.as_str();
+        let held = ["1", "2"].map(|number| {
+            let line = alloc::format!("set align(right); par(text(\"p. {number}\"))");
+            source.matches(line.as_str()).count()
+        });
+        assert_eq!(held, [1, 1], "{source}");
     }
 
     #[test]
@@ -1569,6 +1682,28 @@ mod tests {
     }
 
     #[test]
+    fn each_list_body_and_the_paragraph_inside_a_quote_keep_their_own_width() {
+        let words = || vec![Inline::Text(String::from("words"))];
+        let list = |kind, nested| List {
+            kind,
+            items: vec![ListItem {
+                span: Span::line(1, 1),
+                inlines: words(),
+                nested,
+            }],
+        };
+        let inner = list(ListKind::Bullet, None);
+        let outer = list(ListKind::Ordered { start: 1 }, Some(inner));
+        let source = source_of(BlockBody::List(outer)).unwrap();
+        for marker in ["list", "enum"] {
+            let column = alloc::format!("{marker}.item([#block(width: 100%, ");
+            assert_eq!(source.matches(&column).count(), 1);
+        }
+        let quote = source_of(BlockBody::Quote(Paragraph { inlines: words() })).unwrap();
+        assert!(quote.contains("[#block(width: 100%, par(text(\"words\"))) <sivi-b-"));
+    }
+
+    #[test]
     fn the_bar_of_a_quotation_starts_where_its_region_starts() {
         let source = source_of(BlockBody::Quote(Paragraph {
             inlines: vec![Inline::Text(String::from("q"))],
@@ -1588,8 +1723,37 @@ mod tests {
             header: row(),
             rows: vec![row()],
         }));
-        let wanted = "stroke: (rest: none, bottom: 0.5pt + rgb(\"#010203\")), table.header(";
+        let wanted = "stroke: (rest: none, bottom: 0.500pt + rgb(\"#010203\")), table.header(";
         assert_eq!(source.unwrap().matches(wanted).count(), 1);
+    }
+
+    #[test]
+    fn a_shape_bleeds_by_the_widest_reach_of_a_mark_and_by_at_least_half_a_table_rule() {
+        let marks: [fn(&mut InlineStyles) -> &mut Mark; 5] = [
+            |inline| &mut inline.emphasis,
+            |inline| &mut inline.strong,
+            |inline| &mut inline.code,
+            |inline| &mut inline.link,
+            |inline| &mut inline.mark,
+        ];
+        for mark in marks {
+            let mut theme = theme();
+            assert_eq!(bleed(&theme), Length::from_millipoints(250));
+            mark(&mut theme.inline).underline = Some(Underline {
+                extent: Length::from_millipoints(1_000),
+                ..Underline::default()
+            });
+            assert_eq!(bleed(&theme), Length::from_millipoints(1_000));
+            mark(&mut theme.inline).marker = Some(Marker {
+                color: style("ink"),
+                opacity: Thousandths(500),
+                top: TopEdge::XHeight,
+                bottom: BottomEdge::Baseline,
+                extent: Length::from_millipoints(2_000),
+                radius: Length::ZERO,
+            });
+            assert_eq!(bleed(&theme), Length::from_millipoints(2_000));
+        }
     }
 
     #[test]

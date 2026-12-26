@@ -29,6 +29,7 @@ source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [
   { name = "proofs::content_overflows_exactly_when_its_excess_passes_the_tolerance", covers = 2, contract = "fit reports Overflows with the exact excess when measured - limit > epsilon and Fits otherwise", input_domain = "every length within BOUND millipoints of zero and every tolerance at or above zero", bound = "complete over the admitted domain" },
   { name = "proofs::less_content_never_overflows_where_more_content_fits", covers = 1, contract = "a smaller measured length fits wherever a larger one fits", input_domain = "every pair of lengths within BOUND millipoints of zero", bound = "complete over the admitted domain" },
+  { name = "proofs::an_item_passes_its_room_by_the_distance_beyond_the_ends_it_passes", covers = 3, contract = "on each axis overrun is zero when the item passes no end of the room, the distance beyond the one end it passes, and the difference of the extents when it passes both", input_domain = "every pair of boxes whose coordinates and extents lie within BOUND millipoints of zero", bound = "complete over the admitted domain" },
   { name = "proofs::pages_match_slides_or_name_the_exact_difference", covers = 3, contract = "pages reports Matches exactly when the counts agree and otherwise the exact surplus or shortfall", input_domain = "every pair of 32-bit counts", bound = "complete" },
 ]
 probes = [
@@ -209,18 +210,6 @@ checks = [
   { assertion = "AttributionIsUnique", instance = "Populated", counterexample = "AttributionUnchecked", scope = "for 4 but 4 Int, 6 Binding" },
   { assertion = "SectionsAreHandles", instance = "Populated", counterexample = "SectionsUnchecked", scope = "for 4 but 4 Int, 6 Binding" },
   { assertion = "FollowsChainsEnd", instance = "Populated", counterexample = "FollowsUnchecked", scope = "for 4 but 4 Int, 6 Binding" },
-]
-
-[[obligation]]
-verifier = "kani"
-source = "crates/sivi-core/src/attribute_rules.rs"
-harnesses = [
-  { name = "proofs::a_point_belongs_to_the_first_region_that_contains_it", covers = 2, contract = "region_of names the first region containing the point and None when none does", input_domain = "every point and up to three regions with coordinates within 2^30 millipoints of zero", bound = "three regions" },
-  { name = "proofs::a_height_falls_in_the_first_part_whose_prefix_passes_it", covers = 2, contract = "part_at names the first part whose cumulative height passes the offset and None when none does", input_domain = "every offset and up to three cumulative heights within 2^30 millipoints of zero", bound = "three parts" },
-  { name = "proofs::an_item_is_covered_exactly_when_a_backdrop_holds_each_of_its_edges", covers = 2, contract = "covered is true exactly when some backdrop holds every edge of the item within the tolerance, where a box whose far edges overflow holds nothing and lies in nothing", input_domain = "every item, every tolerance from zero, and up to three backdrops with coordinates within 2^30 millipoints of zero", bound = "three backdrops" },
-]
-probes = [
-  { harness = "proofs::rejects_attributing_a_height_to_a_later_part", assertion = "NEGATIVE_ATTRIBUTE_CONTROL" },
 ]
 
 [[obligation]]
