@@ -45,7 +45,7 @@ expression: rows
 5 image 204000 156000 552000 276000
 5 text 336725 440896 285399 17086 fill #5f6368 "The caption under the figure"
 6 text 887977 500099 10318 15477 fill #5f6368 "6"
-6 shape 58000 201600 4000 76800 fill #0b57d0
+6 shape 60000 201600 4000 76800 fill #0b57d0
 6 text 84391 203194 221984 30375 fill #1f1f1f "A quote with "
 6 text 321141 205788 113375 27781 fill #1f1f1f "strong"
 6 text 448516 203194 405828 27906 fill #1f1f1f " words and a soft break "

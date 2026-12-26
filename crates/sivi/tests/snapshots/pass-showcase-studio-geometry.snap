@@ -42,7 +42,7 @@ expression: rows
 5 image 234667 156000 490666 276000
 5 text 369831 442844 219834 16740 fill #9aa0b4 "A caption in the muted tone"
 6 text 889956 501745 9486 12816 fill #9aa0b4 "6"
-6 shape 58000 220496 4000 39008 fill #5ef2c2
+6 shape 60000 220496 4000 39008 fill #5ef2c2
 6 text 87648 227728 504704 29952 fill #f3f4f8 "Make it bold, then make it quiet"
 6 text 421815 382844 116208 13194 fill #9aa0b4 "The studio rule"
 7 text 889974 501853 9252 12600 fill #9aa0b4 "7"
