@@ -555,10 +555,13 @@ harnesses = [{ name = "count_is_positive", covers = 1, contract = "positive", in
     }
 
     #[test]
-    fn a_clean_checkout_has_no_findings() {
+    fn an_empty_inventory_cannot_pass_the_kani_check() {
         let root = tempfile::tempdir().unwrap();
         clean_checkout(root.path());
-        assert_eq!(findings(root.path()).unwrap(), Vec::<String>::new());
+        assert_eq!(
+            findings(root.path()).unwrap(),
+            ["Kani needs at least one rule module"]
+        );
     }
 
     #[test]

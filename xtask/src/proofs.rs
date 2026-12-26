@@ -375,6 +375,9 @@ pub fn declaration_findings(
     manifest: &Manifest,
 ) -> Vec<String> {
     let mut findings = Vec::new();
+    if discovered.is_empty() {
+        findings.push("Kani needs at least one rule module".to_owned());
+    }
     for (source, found) in discovered {
         if found.proofs.is_empty() {
             findings.push(format!(
@@ -538,38 +541,30 @@ fn verify_kani(root: &Path) -> Result<()> {
     );
     let scratch = root.join("target/proofs/kani");
     fs::create_dir_all(&scratch)?;
-    let has_kani = manifest
+    let qualified: Vec<Harness> = manifest
         .obligation
         .iter()
-        .any(|obligation| matches!(obligation, Obligation::Kani { .. }));
-    if has_kani {
-        let qualified: Vec<Harness> = manifest
-            .obligation
-            .iter()
-            .flat_map(|obligation| match obligation {
-                Obligation::Kani {
-                    source, harnesses, ..
-                } => harnesses
-                    .iter()
-                    .map(|harness| Harness {
-                        name: qualify(source, &harness.name),
-                        ..harness.clone()
-                    })
-                    .collect::<Vec<_>>(),
-                Obligation::Verus { .. } | Obligation::Quint(_) => Vec::new(),
-            })
-            .collect();
-        let harnesses: Vec<&Harness> = qualified.iter().collect();
-        let report = scratch.join("proofs.json");
-        let mut command = kani_command(root, None, &scratch.join("target"), &report);
-        for harness in &harnesses {
-            command.args(["--harness", &harness.name]);
-        }
-        tool::succeed(&mut command, "cargo kani")?;
-        check_positive(&read_report(&report)?, &harnesses)?;
-    } else {
-        eprintln!("kani: the core defines no rule module yet, so only the fixture runs");
+        .flat_map(|obligation| match obligation {
+            Obligation::Kani {
+                source, harnesses, ..
+            } => harnesses
+                .iter()
+                .map(|harness| Harness {
+                    name: qualify(source, &harness.name),
+                    ..harness.clone()
+                })
+                .collect::<Vec<_>>(),
+            Obligation::Verus { .. } | Obligation::Quint(_) => Vec::new(),
+        })
+        .collect();
+    let harnesses: Vec<&Harness> = qualified.iter().collect();
+    let report = scratch.join("proofs.json");
+    let mut command = kani_command(root, None, &scratch.join("target"), &report);
+    for harness in &harnesses {
+        command.args(["--harness", &harness.name]);
     }
+    tool::succeed(&mut command, "cargo kani")?;
+    check_positive(&read_report(&report)?, &harnesses)?;
     run_kani_fixture(root, &scratch).context("the Kani fixture must be refused")
 }
 
