@@ -201,11 +201,17 @@ fn walk(
             }
             FrameItem::Text(text) => {
                 missing_glyphs(text, page, &mut found.missing);
+                let pen = TypstRect::new(TypstPoint::zero(), TypstPoint::with_x(text.width()));
+                let whole = Place {
+                    clip: None,
+                    ..placed
+                };
                 found.leaves.push(Leaf {
                     page,
                     owner: placed.owner,
                     kind: ItemKind::Text,
                     bounds: bounds(text.bbox(), placed, page)?,
+                    extent: bounds(pen, whole, page)?,
                     text: Some(text.text.to_string()),
                     fill: Some(paint(&text.fill, page)?),
                     stroke: outline(text.stroke.as_ref(), page)?,
@@ -217,6 +223,7 @@ fn walk(
                     owner: placed.owner,
                     kind: ItemKind::Shape,
                     bounds: bounds(shape.bbox(true), placed, page)?,
+                    extent: bounds(shape.bbox(false), placed, page)?,
                     text: None,
                     fill: shape
                         .fill
@@ -233,6 +240,7 @@ fn walk(
                     owner: placed.owner,
                     kind: ItemKind::Image,
                     bounds: bounds(local, placed, page)?,
+                    extent: bounds(local, placed, page)?,
                     text: None,
                     fill: None,
                     stroke: None,

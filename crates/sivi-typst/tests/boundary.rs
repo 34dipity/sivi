@@ -5,8 +5,8 @@
 use sivi_core::length::{EPSILON, Length, MILLIPOINTS_PER_POINT, Point, Rect, Size};
 use sivi_core::mark_rules::OPAQUE;
 use sivi_core::measure::{
-    Expected, ExpectedBox, ExpectedRegion, Held, ItemKind, PageCount, PageNumber, Paint as Shown,
-    Tint,
+    Expected, ExpectedBox, ExpectedRegion, Held, ItemKind, Leaf, PageCount, PageNumber,
+    Paint as Shown, Tint,
 };
 use sivi_core::protocol::{BoxIndex, RegionIndex, SlideIndex};
 use sivi_core::syntax_theme::{FUNCTIONS, KEYWORDS, PALETTE_SIZE, Scheme, Variant};
@@ -722,14 +722,44 @@ fn a_leaf_carries_the_paint_that_fills_it_and_the_paint_of_its_edge() {
     assert_eq!(text.fill, Some(Shown::Solid(blue)));
 }
 
-/// The boxes of the items of `kind` that `body` draws from the point (20pt, 30pt) of a page.
-fn drawn(kind: ItemKind, body: &str) -> Result<Vec<Rect>, String> {
+/// The items of `kind` that `body` draws from the point (20pt, 30pt) of a page.
+fn items(kind: ItemKind, body: &str) -> Result<Vec<Leaf>, String> {
     let source = format!("{PAGE}#place(top + left, dx: 20pt, dy: 30pt, {body})\n");
     let compiled = build(&source).map_err(|error| error.to_string())?;
     let measurement = measure(&compiled.document, &Expected::default());
-    let leaves = measurement.map_err(|error| error.to_string())?.leaves;
-    let items = leaves.iter().filter(|leaf| leaf.kind == kind);
-    Ok(items.map(|leaf| leaf.bounds).collect())
+    let mut leaves = measurement.map_err(|error| error.to_string())?.leaves;
+    leaves.retain(|leaf| leaf.kind == kind);
+    Ok(leaves)
+}
+
+/// The boxes of the items of `kind` that `body` draws from the point (20pt, 30pt) of a page.
+fn drawn(kind: ItemKind, body: &str) -> Result<Vec<Rect>, String> {
+    Ok(items(kind, body)?.iter().map(|leaf| leaf.bounds).collect())
+}
+
+#[test]
+fn a_line_counts_from_its_pen_to_its_last_advance_and_a_shape_without_its_stroke() {
+    let room = region(0, 0, (20, 30, 100, 50), 1).bounds;
+    let past = |kind: ItemKind, bleed: i64, body: &str| -> Vec<Length> {
+        let found = items(kind, &format!("block(width: 100pt, {{ {body} }})")).unwrap();
+        let past = found.iter().map(|leaf| leaf.overrun(room, pt(bleed)));
+        past.collect()
+    };
+    let word = "W".repeat(20);
+    let words = "lines that wrap between these words end in a space";
+    let [left, center, right] = ["left", "center", "right"].map(|align| {
+        let wrapped = past(ItemKind::Text, 0, &format!("set align({align}); [{words}]"));
+        assert!(wrapped.len() > 2, "{wrapped:?}");
+        assert!(wrapped.iter().all(|line| *line <= EPSILON), "{wrapped:?}");
+        past(ItemKind::Text, 0, &format!("set align({align}); [{word}]"))[0]
+    });
+    assert!(left > pt(50), "{left}");
+    assert!(near(center, left) && near(right, left), "{center} {right}");
+    let framed = "rect(width: 100%, height: 10pt, stroke: 4pt)";
+    assert_eq!(past(ItemKind::Shape, 0, framed), [Length::ZERO]);
+    let marked = "highlight(extent: 3pt)[W]";
+    assert_eq!(past(ItemKind::Shape, 0, marked), [pt(3)]);
+    assert_eq!(past(ItemKind::Shape, 3, marked), [Length::ZERO]);
 }
 
 #[test]

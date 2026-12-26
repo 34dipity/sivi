@@ -913,20 +913,22 @@ mod tests {
     }
 
     fn leaf(origin: (i64, i64), size: (i64, i64)) -> Leaf {
+        let bounds = Rect::new(
+            Point {
+                x: mp(origin.0),
+                y: mp(origin.1),
+            },
+            Size {
+                width: mp(size.0),
+                height: mp(size.1),
+            },
+        );
         Leaf {
             page: PageNumber(1),
             owner: None,
             kind: ItemKind::Text,
-            bounds: Rect::new(
-                Point {
-                    x: mp(origin.0),
-                    y: mp(origin.1),
-                },
-                Size {
-                    width: mp(size.0),
-                    height: mp(size.1),
-                },
-            ),
+            bounds,
+            extent: bounds,
             text: None,
             fill: None,
             stroke: None,

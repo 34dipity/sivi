@@ -1,5 +1,6 @@
 //! What the Typst adapter reports back about a compiled deck, as values the report rules decide on.
 
+use crate::fit_rules::overrun;
 use crate::length::{Length, Rect};
 use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
 use crate::theme::Color;
@@ -160,13 +161,31 @@ pub struct Leaf {
     /// The innermost box around the item, or nothing when no box holds it.
     pub owner: Option<BoxIndex>,
     pub kind: ItemKind,
+    /// The box around the ink, or the part of it that the clips show.
     pub bounds: Rect,
+    /// What counts against a box: the line a text's pen draws up to its last advance, a shape without its stroke, or what the clips show of an image.
+    pub extent: Rect,
     /// The text a text item shows, for the checks that read what a line starts with.
     pub text: Option<String>,
     /// The paint of the glyphs or of the area, which an image and a bare outline lack.
     pub fill: Option<Paint>,
     /// The paint of the outline, when the item has one.
     pub stroke: Option<Paint>,
+}
+
+impl Leaf {
+    /// How far the item passes the two sides of `room` together, once a shape has passed each by `bleed`.
+    #[must_use]
+    pub const fn overrun(&self, room: Rect, bleed: Length) -> Length {
+        let free = match self.kind {
+            ItemKind::Shape => bleed,
+            ItemKind::Text | ItemKind::Image => Length::ZERO,
+        };
+        let mut widened = room;
+        widened.origin.x = room.origin.x.saturating_sub(free);
+        widened.size.width = room.size.width.saturating_add(free).saturating_add(free);
+        overrun(self.extent, widened).width
+    }
 }
 
 /// A character the bundled and theme fonts cannot show.
