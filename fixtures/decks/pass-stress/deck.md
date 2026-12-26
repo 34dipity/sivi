@@ -80,3 +80,69 @@ master: quote
 master: statement
 ---
 42%
+
+---
+master: figure
+---
+# 夜間の変換は日の出の前に終わり、朝の要求を待たせない
+
+![A chart of requests over a day in a white window](assets/screen.svg)
+
+図1：一日の要求の量
+
+---
+master: hero
+---
+# 朝の要求を待たせない
+
+![Dusk over a ridge](assets/dusk.svg)
+
+The queue drains before the first visitor arrives
+
+---
+master: image-left
+---
+# 変換の待ち行列を地域ごとに分ける
+
+![The tide at noon](assets/tide.svg)
+
+- 地域の障害を越えない
+- 行列の長さで課金する
+  - 上限は1日あたり2万件
+
+---
+master: image-right
+---
+# The dashboard shows one line per region
+
+- A gap means that a region stopped
+- 色ではなく線の形で見分ける
+
+![A chart of requests over a day in a white window](assets/screen.svg)
+
+---
+master: image-full
+---
+![The tide at noon](assets/tide.svg)
+
+夜明け前の一時間が、最も空いている
+
+---
+master: grid-2
+---
+# Before and after the change
+
+![Dusk over a ridge](assets/dusk.svg)
+
+![A chart of requests over a day in a white window](assets/screen.svg)
+
+---
+master: grid-3
+---
+# Three regions, three curves
+
+![Dusk over a ridge](assets/dusk.svg)
+
+![A chart of requests over a day in a white window](assets/screen.svg)
+
+![The tide at noon](assets/tide.svg)
