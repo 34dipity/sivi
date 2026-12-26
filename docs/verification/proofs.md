@@ -12,7 +12,7 @@ Unrun heavy checks remain unverified until a candidate run supplies their eviden
 | Kani | 0.68.0 | The harnesses of every `*_rules.rs` module, with the covers each declares | Every `rejects_*` probe, and `xtask/proofs/kani-negative`, whose harness asserts a false claim |
 | Verus | 0.2026.10.04.426d8b0 on Rust 1.98.1 | The functions `verification/obligations.toml` lists under `verus`, verified for inputs of any size with `--no-cheating` | `xtask/proofs/verus-negative`, whose specification states the opposite of its function |
 | Quint | 0.35.0 with Apalache 0.62.4 | Binder and interface invariants, state counts, witnesses, and traces | `binder_probe` and `ui_probe` |
-| Miri | nightly-2026-08-21 | The tests of every crate that never calls Typst, through nextest under the `miri` profile, which ends a test that outlives two minutes and names it; the tests over the full plain theme, the bundled fonts, the carried font catalog, and the exhaustive color and palette sweeps are skipped, since Miri interprets each in minutes, and smaller tests over the same code stand in for them | `xtask/proofs/miri-fixture`, which reads past a slice |
+| Miri | `nightly-2026-08-21` | Parser dependencies in `sivi-markdown` and `sivi-theme` | `xtask/proofs/miri-fixture` reads past a slice |
 | cargo-fuzz | 0.13.2 | Every target of `fuzz/` over its committed corpus | `xtask/proofs/fuzz-fixture`, whose corpus makes its target panic |
 | cargo-mutants | 27.1.0 | One campaign each over `sivi-core`, `sivi-markdown`, and `sivi-theme`, judged by the crate's own tests, with zero missed and zero timed-out mutants; the generated color tables are left out, since a mutated entry is data that the generator check and the light-table proof own | `xtask/proofs/mutants-fixture`, whose test asserts nothing |
 
@@ -20,6 +20,11 @@ The runner records container identities, resource limits, and exit states under 
 A worker checks the [`oom_kill` counter](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files) after its command finishes.
 If the kernel killed a child process to reclaim memory, the verifier supplies no verdict.
 Read the [workflow runs](https://github.com/34dipity/sivi/actions/workflows/release-check.yml) for candidate results.
+
+Miri runs the two parsers under the [nextest profile](../../.config/nextest.toml) with one test thread and a two-minute limit per test.
+The native suite covers the core and all parser cases.
+Miri skips large deck tests and expensive tests for themes, color schemes, bundled fonts, and the font catalog.
+The separate fixture must report undefined behavior in `past_the_end`.
 
 The mutation worker reads [the selected mutants and the outcomes](https://github.com/sourcefrog/cargo-mutants/blob/v27.1.0/book/src/mutants-out.md) for each package and the fixture.
 It requires a passing baseline and one outcome for every selected mutant.

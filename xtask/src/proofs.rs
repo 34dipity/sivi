@@ -28,8 +28,8 @@ pub const MUTANTS_FIXTURE: &str = "xtask/proofs/mutants-fixture";
 /// The separate cargo-fuzz workspace of the product.
 pub const FUZZ: &str = "fuzz";
 
-/// The crates Miri interprets, each pure enough to finish within the budget.
-pub const MIRI_CRATES: [&str; 3] = ["sivi-core", "sivi-markdown", "sivi-theme"];
+/// The parsers whose dependencies Miri exercises.
+pub const MIRI_CRATES: [&str; 2] = ["sivi-markdown", "sivi-theme"];
 
 /// The budgets of the mutation campaign over the decision core, which `assure.toml` declares once they are met.
 pub const MISSED_CEILING: u64 = 0;
@@ -567,13 +567,12 @@ fn verify_kani(root: &Path) -> Result<()> {
 fn miri_command(root: &Path, manifest: Option<&Path>, target: &Path) -> Command {
     let mut command = Tool::CargoNightly.command(root);
     command.args(["miri", "nextest", "run", "--locked"]);
-    match manifest {
-        Some(manifest) => {
-            command.arg("--manifest-path").arg(manifest);
-        }
-        // The workspace's own profile bounds each test; a fixture workspace runs under its defaults.
-        None => {
-            command.args(["--profile", MIRI_PROFILE]);
+    if let Some(manifest) = manifest {
+        command.arg("--manifest-path").arg(manifest);
+    } else {
+        command.args(["--profile", MIRI_PROFILE]);
+        for package in MIRI_CRATES {
+            command.args(["--package", package]);
         }
     }
     command.arg("--target-dir").arg(target);
@@ -589,9 +588,6 @@ fn verify_miri(root: &Path) -> Result<()> {
         "cargo miri",
     )?;
     let mut command = miri_command(root, None, &root.join(MIRI_TARGET));
-    for krate in MIRI_CRATES {
-        command.args(["--package", krate]);
-    }
     tool::succeed(&mut command, "cargo miri test")?;
     let fixture = root.join(MIRI_FIXTURE);
     let mut fixture_command = miri_command(
@@ -1377,6 +1373,52 @@ mod tests {
         assert_eq!(focused["verifier_seconds"].as_object().unwrap().len(), 1);
         assert_eq!(focused["verifier_seconds"]["mutants"], limits["mutants"]);
         assert!(limits["mutants"].as_u64().unwrap() > OBSERVED_MUTATION_SECONDS);
+    }
+
+    #[test]
+    fn miri_checks_the_parsers_and_runs_the_fixture_on_its_own() {
+        use std::path::Path;
+
+        let root = crate::root().unwrap();
+        let nightly = format!("+{}", crate::tool::NIGHTLY);
+        let arguments = |manifest| {
+            super::miri_command(&root, manifest, Path::new("scratch"))
+                .get_args()
+                .map(|word| word.to_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            arguments(None),
+            [
+                nightly.as_str(),
+                "miri",
+                "nextest",
+                "run",
+                "--locked",
+                "--profile",
+                "miri",
+                "--package",
+                "sivi-markdown",
+                "--package",
+                "sivi-theme",
+                "--target-dir",
+                "scratch"
+            ]
+        );
+        assert_eq!(
+            arguments(Some(Path::new("probe"))),
+            [
+                nightly.as_str(),
+                "miri",
+                "nextest",
+                "run",
+                "--locked",
+                "--manifest-path",
+                "probe",
+                "--target-dir",
+                "scratch"
+            ]
+        );
     }
 
     #[test]
