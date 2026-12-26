@@ -1,0 +1,86 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::human(&outcome.diagnostics, &sources, false)"
+---
+error[E0402]: content in slot `body` exceeds its available width by 22.480pt
+ --> ../../fixtures/decks/fail-column-width/deck.md:7:1
+  |
+7 | > an_identifier_wider_than_its_column
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+  |
+  = note: slide 1, master `right`
+  = help: shorten the text, resize the image, or use a master with a wider slot
+
+error[E0402]: content in slot `body` exceeds its available width by 38.558pt
+ --> ../../fixtures/decks/fail-column-width/deck.md:9:1
+  |
+9 | - an_identifier_wider_than_its_column
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+  |
+  = note: slide 1, master `right`
+  = help: shorten the text, resize the image, or use a master with a wider slot
+
+error[E0402]: content in slot `body` exceeds its available width by 51.039pt
+  --> ../../fixtures/decks/fail-column-width/deck.md:11:1
+   |
+11 | 1. an_identifier_wider_than_its_column
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+   |
+   = note: slide 1, master `right`
+   = help: shorten the text, resize the image, or use a master with a wider slot
+
+error[E0402]: content in slot `body` exceeds its available width by 22.480pt
+  --> ../../fixtures/decks/fail-column-width/deck.md:16:1
+   |
+16 | > an_identifier_wider_than_its_column
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+   |
+   = note: slide 2, master `center`
+   = help: shorten the text, resize the image, or use a master with a wider slot
+
+error[E0402]: content in slot `body` exceeds its available width by 38.558pt
+  --> ../../fixtures/decks/fail-column-width/deck.md:18:1
+   |
+18 | - an_identifier_wider_than_its_column
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+   |
+   = note: slide 2, master `center`
+   = help: shorten the text, resize the image, or use a master with a wider slot
+
+error[E0402]: content in slot `body` exceeds its available width by 106.516pt
+  --> ../../fixtures/decks/fail-column-width/deck.md:20:1
+   |
+20 | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+   |
+   = note: slide 2, master `center`
+   = help: shorten the text, resize the image, or use a master with a wider slot
+
+error[E0402]: content in slot `body` exceeds its available width by 106.516pt
+  --> ../../fixtures/decks/fail-column-width/deck.md:22:1
+   |
+22 | aaaaaaaaaaaa[aaaaaaaaaaaa](https://example.test/)aaaaaaaaaaaa
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
+   |
+   = note: slide 2, master `center`
+   = help: shorten the text, resize the image, or use a master with a wider slot
+
+error[E0402]: a mark in slot `body` extends 30.000pt past the edge of the page
+  --> ../../fixtures/decks/fail-column-width/deck.md:27:1
+   |
+27 | ==The mark== crosses the left edge.
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the page cuts off part of this mark
+   |
+   = note: slide 3, master `edge`
+   = help: remove the mark or use a theme with more space around the text
+
+error[E0401]: a mark in slot `body` extends 9.117pt past the edge of the page
+  --> ../../fixtures/decks/fail-column-width/deck.md:29:1
+   |
+29 | The [underline](https://example.test/) crosses the bottom edge.
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the page cuts off part of this mark
+   |
+   = note: slide 3, master `edge`
+   = help: remove the mark or use a theme with more space around the text
+
+error: aborting due to 9 errors

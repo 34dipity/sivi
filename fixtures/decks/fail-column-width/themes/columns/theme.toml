@@ -1,0 +1,79 @@
+schema = 1
+
+[theme]
+name = "columns"
+
+[page]
+width = "960pt"
+height = "540pt"
+background = "paper"
+
+[colors]
+paper = "#ffffff"
+ink = "#000000"
+
+[typography]
+min_size = "18pt"
+paragraph_gap = "0.6em"
+fallback = ["BIZ UDPGothic"]
+
+[text.body]
+font = "BIZ UDPGothic"
+size = "24pt"
+weight = 400
+color = "ink"
+line_height = 1.45
+
+[inline]
+emphasis = { weight = 700 }
+strong = { weight = 700 }
+code = { font = "JetBrains Mono" }
+link = { underline = { color = "ink", thickness = "8pt", offset = "8pt", behind = true } }
+mark = { marker = { color = "ink", extent = "40pt" } }
+
+[lists]
+bullets = ["•"]
+ordered = "1."
+indent = "1.25em"
+gap = "0.4em"
+
+[code]
+font = "JetBrains Mono"
+size = "18pt"
+line_height = 1.4
+background = "paper"
+padding = "12pt"
+highlight = false
+tab_width = 4
+
+[tables]
+text = "body"
+header_weight = 700
+rule = "ink"
+padding = "6pt"
+
+[quotes]
+bar = "ink"
+bar_width = "2pt"
+indent = "24pt"
+
+[masters.right.slots.body]
+binds = "flow"
+accepts = ["paragraph", "quote", "list"]
+region = { x = "200pt", y = "90pt", width = "455pt", height = "300pt" }
+text = "body"
+align = "right"
+
+[masters.center.slots.body]
+binds = "flow"
+accepts = ["paragraph", "quote", "list"]
+region = { x = "200pt", y = "90pt", width = "455pt", height = "300pt" }
+text = "body"
+align = "center"
+
+[masters.edge.slots.body]
+binds = "flow"
+accepts = ["paragraph"]
+region = { x = "10pt", y = "40pt", width = "840pt", height = "500pt" }
+text = "body"
+valign = "bottom"
