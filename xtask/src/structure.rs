@@ -510,6 +510,51 @@ mod tests {
     }
 
     #[test]
+    fn the_character_proof_keeps_the_string_writer_in_native_tests() {
+        use syn::visit::Visit;
+
+        struct SharedImports;
+
+        impl Visit<'_> for SharedImports {
+            fn visit_ident(&mut self, name: &syn::Ident) {
+                assert_ne!(
+                    name, "string_literal",
+                    "only native tests write full strings"
+                );
+            }
+        }
+
+        let source = crate::root()
+            .unwrap()
+            .join(CORE)
+            .join("src/escape_rules.rs");
+        let file = syn::parse_file(&fs::read_to_string(&source).unwrap()).unwrap();
+        let (_, proofs) = file
+            .items
+            .iter()
+            .find_map(|item| {
+                if let syn::Item::Mod(module) = item
+                    && module.ident == "proofs"
+                {
+                    module.content.as_ref()
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        for item in proofs {
+            if let syn::Item::Use(import) = item
+                && !import.attrs.iter().any(|attr| {
+                    attr.path().is_ident("cfg")
+                        && attr.parse_args::<syn::Ident>().is_ok_and(|id| id == "test")
+                })
+            {
+                SharedImports.visit_item_use(import);
+            }
+        }
+    }
+
+    #[test]
     fn the_structure_check_refuses_a_renamed_harness() {
         let fixture = tempfile::tempdir().unwrap();
         let root = fixture.path();
