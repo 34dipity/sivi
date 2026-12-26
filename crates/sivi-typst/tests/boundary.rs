@@ -754,8 +754,9 @@ fn a_gradient_fill_reaches_the_frame_as_a_gradient_paint_inside_its_clip() {
             .iter()
             .any(|page| has_gradient_fill(&page.frame))
     );
-    let (leaves, _) = sivi_typst::frames::leaves(&compiled.document).unwrap();
-    let shapes: Vec<_> = leaves
+    let measurement = measure(&compiled.document, &Expected::default()).unwrap();
+    let shapes: Vec<_> = measurement
+        .leaves
         .iter()
         .filter(|leaf| leaf.kind == ItemKind::Shape)
         .collect();

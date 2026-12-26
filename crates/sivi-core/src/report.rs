@@ -938,7 +938,7 @@ mod tests {
             pages: PageCount(1),
             slide_pages: vec![(SlideIndex(0), PageNumber(1))],
             leaves,
-            missing_glyphs: Vec::new(),
+            ..Measurement::default()
         }
     }
 
