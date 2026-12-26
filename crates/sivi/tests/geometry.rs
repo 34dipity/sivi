@@ -6,7 +6,8 @@ use sivi_core::bind::{BoundSlide, bind};
 use sivi_core::length::{Length, Rect};
 use sivi_core::mark_rules::OPAQUE;
 use sivi_core::measure::{ItemKind, Leaf, Measurement, PageNumber, Paint, Tint};
-use sivi_core::theme::{Align, Decor, Master, Theme};
+use sivi_core::syntax_theme::Scheme;
+use sivi_core::theme::{Align, Color, Decor, Master, Theme};
 use std::{ops::RangeInclusive, path::PathBuf};
 
 /// The fixtures, relative to the crate, which is the working directory of a test.
@@ -165,6 +166,33 @@ fn the_text_of_every_decor_lies_against_the_edge_its_alignment_names() {
         }
     }
     assert_eq!(loose, Vec::<String>::new());
+}
+
+/// Every color that covers a part of an item or draws its outline.
+fn colors(leaf: &Leaf) -> Vec<Color> {
+    let paints = [&leaf.fill, &leaf.stroke].into_iter().flatten();
+    let tints = paints.flat_map(|paint| match paint {
+        Paint::Solid(tint) => vec![*tint],
+        Paint::Gradient(stops) => stops.clone(),
+    });
+    tints.map(|tint| tint.color).collect()
+}
+
+#[test]
+fn every_line_and_every_area_takes_a_color_that_the_theme_names() {
+    let mut strays = String::new();
+    for builtin in sivi_theme::BUILTINS {
+        let theme = sivi_theme::parse(builtin.text).unwrap();
+        let mut named: Vec<Color> = theme.colors.iter().map(|(_, color)| *color).collect();
+        named.extend(theme.code.theme.as_ref().map(Scheme::background));
+        for leaf in measure(SHARED, Some(builtin.name)).unwrap().leaves {
+            let known = colors(&leaf).iter().all(|color| named.contains(color));
+            if leaf.kind == ItemKind::Shape && !known {
+                strays.push_str(&row(&leaf));
+            }
+        }
+    }
+    assert_eq!(strays, "");
 }
 
 /// The leftmost text item of every line, by page and top edge.
