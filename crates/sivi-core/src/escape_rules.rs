@@ -146,7 +146,7 @@ pub fn string_literal(text: &str) -> TypstString {
 /// The properties Kani proves for every character and the tests check over the texts they list.
 #[cfg(any(test, kani))]
 mod proofs {
-    use super::{BACKSLASH, HEX_RADIX, QUOTE, escaped, string_literal};
+    use super::{BACKSLASH, HEX_RADIX, QUOTE, escaped};
     #[cfg(test)]
     use alloc::string::String;
 
@@ -235,7 +235,7 @@ mod proofs {
 
     #[cfg(test)]
     pub(super) fn spec_round_trip(text: &str) {
-        let literal = string_literal(text);
+        let literal = super::string_literal(text);
         let written = literal.as_str();
         assert!(written.starts_with(QUOTE) && written.ends_with(QUOTE));
         assert!(written.len() >= 2);
