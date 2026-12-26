@@ -299,7 +299,7 @@ impl Emitter<'_> {
         });
         if let Some(stack) = first {
             self.push(&format!(
-                "#set text(font: {}, fallback: false, top-edge: \"ascender\", bottom-edge: \"descender\"{lang})\n",
+                "#set text(font: {}, fallback: false, overhang: false, top-edge: \"ascender\", bottom-edge: \"descender\"{lang})\n",
                 self.families(&stack)
             ));
         }
@@ -1558,6 +1558,14 @@ mod tests {
         let bound = bind(&deck, &theme)?;
         let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default())?;
         Ok(String::from(emitted.source.as_str()))
+    }
+
+    #[test]
+    fn punctuation_at_the_end_of_a_line_stays_inside_the_line() {
+        let source = source_of(BlockBody::Paragraph(Paragraph {
+            inlines: vec![Inline::Text(String::from("p."))],
+        }));
+        assert_eq!(source.unwrap().matches("overhang: false").count(), 1);
     }
 
     #[test]
