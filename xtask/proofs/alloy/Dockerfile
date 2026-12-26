@@ -1,5 +1,5 @@
 # The offline host of the Alloy obligations, which `cargo xtask proofs` runs with `--network none`.
-FROM docker.io/library/eclipse-temurin:27-jre@sha256:8f8cfda6393f63a029dbe83ceda4c19a31d268184662e96d9641f57afdaf870b
+FROM docker.io/library/eclipse-temurin:27-jre@sha256:e75a6c838b4ae25e225bd1c3d9cec1e705a2f451ab766b14315b93882623267d
 
 # The release publishes no checksum file, so this file pins the digest of the jar the release serves.
 ARG ALLOY_VERSION=6.2.0
