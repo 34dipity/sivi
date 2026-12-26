@@ -516,11 +516,20 @@ impl<'a> Reporter<'a> {
         }
     }
 
-    /// The slide on `page`, by the page that the marker of the slide landed on.
-    fn shown_on(&self, page: PageNumber) -> Option<(&'a Slide, SlideRef)> {
+    /// The slide whose marker landed on `page`.
+    fn landed_on(&self, page: PageNumber) -> Option<SlideIndex> {
         let mut landed = self.measured.measurement.slide_pages.iter();
         let (index, _) = landed.find(|(_, found)| *found == page)?;
-        Some((self.slide_of(*index)?, self.reference(*index)?))
+        Some(*index)
+    }
+
+    /// Reports `found` at the whole slide that shows it.
+    fn show(&mut self, index: Option<SlideIndex>, mut found: Diagnostic) {
+        if let Some(slide) = index.and_then(|index| self.slide_of(index)) {
+            found = found.at(slide.span, String::from("this slide shows it"));
+        }
+        found.slide = index.and_then(|index| self.reference(index));
+        self.diagnostics.push(found);
     }
 
     /// The decor that `placed` holds.
@@ -543,18 +552,28 @@ impl<'a> Reporter<'a> {
         past
     }
 
-    /// Reports each text of the decor that passes its box, once for the deck by its largest excess.
-    fn decor(&mut self) {
+    /// Judges each box that no measure covers: the decor, and the pictures behind the content.
+    ///
+    /// A text of the decor is reported once for the deck by its largest excess.
+    /// The emitter cuts a shape or a picture to its box, so one that passes the box is a defect.
+    fn unmeasured(&mut self) {
         let mut largest: BTreeMap<_, (Length, SlideIndex)> = BTreeMap::new();
+        let mut displaced = None;
         let expected = self.measured.expected.boxes.iter();
         let boxes = expected.zip(&self.measured.measurement.boxes).enumerate();
         for (index, (held, placed)) in boxes {
+            let past = self.excess(index, placed.frame, held.bounds);
             let key = match self.decor_of(held) {
                 Some(Decor::Field { field, .. }) => Some(field.key()),
                 Some(Decor::PageNumber { .. }) => None,
-                Some(Decor::Rect { .. } | Decor::Image { .. }) | None => continue,
+                Some(Decor::Rect { .. } | Decor::Image { .. }) | None => {
+                    let by = past.width.max(past.height);
+                    if by > EPSILON && !matches!(held.holds, Held::Region(_)) {
+                        displaced.get_or_insert((held, by));
+                    }
+                    continue;
+                }
             };
-            let past = self.excess(index, placed.frame, held.bounds);
             for (side, by) in [("taller", past.height), ("wider", past.width)] {
                 let known = largest.entry((key, side)).or_default();
                 if by > known.0.max(EPSILON) {
@@ -562,19 +581,22 @@ impl<'a> Reporter<'a> {
                 }
             }
         }
-        for ((key, side), (by, index)) in largest {
-            if let Some(slide) = self.slide_of(index).filter(|_| by > Length::ZERO) {
-                let shown = key.unwrap_or("page number");
-                let message = format!("the {shown} in the decor is {by} {side} than its box");
-                let mut found = Diagnostic::new(Code::DecorOverflow, message)
-                    .at(slide.span, String::from("this slide shows it"));
-                if let Some(key) = key {
-                    found = found.help(format!("shorten or remove `{key}` in the front matter"));
-                }
-                found = found.help(String::from("use a theme with more room for it"));
-                found.slide = self.reference(index);
-                self.diagnostics.push(found);
+        largest.retain(|_, (by, _)| *by > Length::ZERO);
+        for ((key, side), (by, slide)) in largest {
+            let shown = key.unwrap_or("page number");
+            let message = format!("the {shown} in the decor is {by} {side} than its box");
+            let mut found = Diagnostic::new(Code::DecorOverflow, message);
+            if let Some(key) = key {
+                found = found.help(format!("shorten or remove `{key}` in the front matter"));
             }
+            let room = String::from("use a theme with more room for it");
+            self.show(Some(slide), found.help(room));
+        }
+        if let Some((held, by)) = displaced {
+            let Point { x, y } = held.bounds.origin;
+            let message = format!("a shape or a picture passes its box at ({x}, {y}) by {by}");
+            let found = Diagnostic::new(Code::OracleDisagreement, message);
+            self.show(Some(held.slide), found.help(String::from(DEFECT)));
         }
     }
 
@@ -585,12 +607,8 @@ impl<'a> Reporter<'a> {
         };
         let Point { x, y } = item.bounds.origin;
         let message = format!("an item at ({x}, {y}) lies in no box that sivi placed");
-        let mut found = Diagnostic::new(Code::MarkerMissing, message).help(String::from(DEFECT));
-        if let Some((slide, reference)) = self.shown_on(item.page) {
-            let shown = String::from("this slide shows it");
-            found = found.at(slide.span, shown).on_slide(reference);
-        }
-        self.diagnostics.push(found);
+        let found = Diagnostic::new(Code::MarkerMissing, message).help(String::from(DEFECT));
+        self.show(self.landed_on(item.page), found);
     }
 
     fn disagreement(&mut self, site: &Site<'_>) {
@@ -644,14 +662,14 @@ impl<'a> Reporter<'a> {
                 continue;
             }
             seen.push(glyph.character);
-            let located = self.shown_on(glyph.page).map(|(slide, reference)| {
+            let index = self.landed_on(glyph.page);
+            let shown = index.and_then(|index| self.slide_of(index));
+            let span = shown.map_or(Span::line(1, 1), |slide| {
                 let mut blocks = slide.blocks.iter();
-                let span = blocks
+                blocks
                     .find(|block| ir::block_text(block).as_str().contains(glyph.character))
-                    .map_or(slide.span, |block| block.span);
-                (span, Some(reference))
+                    .map_or(slide.span, |block| block.span)
             });
-            let (span, reference) = located.unwrap_or((Span::line(1, 1), None));
             let fonts: Vec<String> = self
                 .theme
                 .text
@@ -684,9 +702,7 @@ impl<'a> Reporter<'a> {
             .help(String::from(
                 "replace the character, or add a font that has it under `[[fonts]]`",
             ));
-            if let Some(reference) = reference {
-                diagnostic = diagnostic.on_slide(reference);
-            }
+            diagnostic.slide = index.and_then(|index| self.reference(index));
             self.diagnostics.push(diagnostic);
         }
     }
@@ -712,7 +728,7 @@ pub fn diagnose(
     for measure in &measured.measurement.regions {
         reporter.region(measure);
     }
-    reporter.decor();
+    reporter.unmeasured();
     reporter.unowned();
     reporter.missing_glyphs();
     reporter.diagnostics
@@ -1251,6 +1267,24 @@ mod tests {
     }
 
     #[test]
+    fn a_shape_of_the_decor_past_its_box_is_a_defect_reported_once() {
+        let decor = Decor::Rect {
+            region: leaf((500_000, 500_000), (100_000, 20_000)).bounds,
+            color: StyleName::new("ink").unwrap(),
+        };
+        let report = |heights| report_on_decor(&decor, heights, Vec::new());
+        assert_eq!(report([20_000, 20_010, 19_000]), Vec::new());
+        let found = report([20_000, 32_000, 44_000]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, Code::OracleDisagreement);
+        assert_eq!(
+            found[0].message,
+            "a shape or a picture passes its box at (500.000pt, 500.000pt) by 12.000pt"
+        );
+        assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
+    }
+
+    #[test]
     fn an_image_or_a_shape_inside_a_backdrop_belongs_to_it_and_the_text_over_it_still_answers() {
         use crate::ir::Image;
         use crate::measure::ItemKind;
@@ -1316,7 +1350,12 @@ mod tests {
             kind: ItemKind::Shape,
             ..leaf((0, 0), (PAGE_WIDTH, PAGE_HEIGHT))
         };
-        assert_eq!(report(vec![picture, scrim]), Vec::new());
+        assert_eq!(report(vec![picture, scrim.clone()]), Vec::new());
+        let mut wide = scrim;
+        wide.extent.size.width = mp(PAGE_WIDTH + 12_000);
+        let defect = report(vec![wide]);
+        assert_eq!(defect.len(), 1);
+        assert_eq!(defect[0].code, Code::OracleDisagreement);
         // The text over it is still held to its region.
         let text = Leaf {
             owner: Some(BoxIndex(1)),
