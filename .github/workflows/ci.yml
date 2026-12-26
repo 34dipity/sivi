@@ -41,35 +41,20 @@ jobs:
         with:
           shared-key: sivi-ci-v1
           cache-bin: false
-      - run: cargo xtask ci ${{ matrix.os == 'ubuntu-26.04' && 'check' || 'test' }}
-
-  ci-success:
-    name: ci-success
-    if: always()
-    needs: [check]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550 # v5.2.2
-        with:
-          install_args: rust
-      - name: Require the fast gate
-        env:
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: cargo xtask ci gate ci
+      - env:
+          TASK: ${{ matrix.os == 'ubuntu-26.04' && 'check' || 'test' }}
+        shell: bash
+        run: cargo xtask ci "$TASK"
 
   required:
     name: required
     if: always()
-    needs: [ci-success]
+    needs: [check]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require the fast CI gate
+      - name: Require every job to succeed
         env:
-          CI_RESULT: ${{ needs.ci-success.result }}
-        run: test "$CI_RESULT" = success
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq --exit-status 'map_values(.result) | ., all(. == "success")' <<< "$NEEDS"
