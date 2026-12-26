@@ -69,7 +69,7 @@ impl Site<'_> {
         fit(apart.max(past), Length::ZERO, EPSILON) != Fit::Fits
     }
 
-    /// How far each block passes the two sides of its box together, by its widest line or item.
+    /// How far each block passes the two sides of its box together.
     ///
     /// A shape passes a side only beyond `bleed`.
     fn excesses(&self, bleed: Length) -> BTreeMap<usize, Length> {
@@ -77,10 +77,10 @@ impl Site<'_> {
             let part = usize::try_from(*part).unwrap_or(usize::MAX);
             (part, width.saturating_sub(self.bounds.size.width))
         });
-        let drawn = self.boxes.iter().flat_map(|(part, frame, items)| {
-            let widths = items.iter().map(|item| item.overrun(*frame, bleed));
-            widths.map(|by| (*part, by))
-        });
+        let drawn = self
+            .boxes
+            .iter()
+            .map(|(part, frame, items)| (*part, Leaf::excess(items, *frame, bleed)));
         let mut widest = BTreeMap::new();
         for (part, by) in natural.chain(drawn) {
             if fit(by, Length::ZERO, EPSILON) != Fit::Fits {
@@ -531,12 +531,11 @@ impl<'a> Reporter<'a> {
         self.theme.masters.get(master)?.decor.get(order)
     }
 
-    /// How far the content of the box at `index` passes `bounds`, by its frame and by its widest item.
+    /// How far the frame and its contents pass the bounds of the box at `index`.
     fn excess(&self, index: usize, frame: Rect, bounds: Rect) -> Size {
         let mut past = overrun(frame, bounds);
-        let items = self.items.get(&Some(BoxIndex(index)));
-        for item in items.into_iter().flatten() {
-            past.width = past.width.max(item.overrun(bounds, Length::ZERO));
+        if let Some(items) = self.items.get(&Some(BoxIndex(index))) {
+            past.width = past.width.max(Leaf::excess(items, bounds, Length::ZERO));
         }
         past
     }
@@ -1144,6 +1143,35 @@ mod tests {
         assert_eq!(found(vec![rule(-250, 400_250)]), Vec::new());
         let bled = found(vec![rule(-1_250, 401_250)]);
         assert_eq!(bled, vec![wider("2.000pt", 1)]);
+    }
+
+    #[test]
+    fn a_centered_line_counts_both_ends_even_when_different_runs_draw_them() {
+        let deck = deck(vec![paragraph(1, "ab")]);
+        let content = region(40_000, &[40_000], &[]);
+        let runs = vec![
+            leaf((-7_000, 0), (207_000, 0)),
+            leaf((200_000, 0), (207_000, 0)),
+        ];
+        let found = report(&deck, &measurement(vec![content], runs));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, Code::HorizontalOverflow);
+        assert!(found[0].message.contains("14.000pt"));
+
+        let decor = Decor::PageNumber {
+            region: leaf((0, 0), (400_000, 20_000)).bounds,
+            text: StyleName::new("body").unwrap(),
+            align: Align::Center,
+            format: String::from("{n}"),
+        };
+        let digits = vec![
+            leaf((120_000, 0), (287_000, 0)),
+            leaf((-7_000, 0), (127_000, 0)),
+        ];
+        let number = report_on_decor(&decor, [20_000; 3], digits);
+        assert_eq!(number.len(), 1);
+        assert_eq!(number[0].code, Code::DecorOverflow);
+        assert!(number[0].message.contains("14.000pt"));
     }
 
     #[test]

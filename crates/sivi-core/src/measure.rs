@@ -179,15 +179,24 @@ pub struct Leaf {
 impl Leaf {
     /// How far the item passes the two sides of `room` together, once a shape has passed each by `bleed`.
     #[must_use]
-    pub const fn overrun(&self, room: Rect, bleed: Length) -> Length {
-        let free = match self.kind {
-            ItemKind::Shape => bleed,
-            ItemKind::Text | ItemKind::Image => Length::ZERO,
-        };
-        let mut widened = room;
-        widened.origin.x = room.origin.x.saturating_sub(free);
-        widened.size.width = room.size.width.saturating_add(free).saturating_add(free);
-        overrun(self.extent, widened).width
+    pub fn overrun(&self, room: Rect, bleed: Length) -> Length {
+        Self::excess(&[self], room, bleed)
+    }
+
+    /// Different runs of a centered line can pass opposite sides of the same box.
+    pub(crate) fn excess(items: &[&Self], room: Rect, bleed: Length) -> Length {
+        let (mut least, mut greatest) = (room.origin, room.origin);
+        for item in items {
+            let free = match item.kind {
+                ItemKind::Shape => bleed,
+                ItemKind::Text | ItemKind::Image => Length::ZERO,
+            };
+            let start = item.extent.origin.x;
+            let end = start.saturating_add(item.extent.size.width);
+            least.x = least.x.min(start.saturating_add(free));
+            greatest.x = greatest.x.max(end.saturating_sub(free));
+        }
+        overrun(Rect::between(least, greatest), room).width
     }
 }
 
