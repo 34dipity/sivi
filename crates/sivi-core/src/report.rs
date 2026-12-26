@@ -2,14 +2,14 @@
 //!
 //! Every number in a diagnostic comes from the adapter's measurement; the report never guesses a layout.
 
-use crate::attribute_rules::{covered, part_at, region_of};
+use crate::attribute_rules::part_at;
 use crate::bind::{BoundDeck, BoundRegion};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
-use crate::length::{EPSILON, Length, Point, Rect};
-use crate::measure::{Expected, Held, ItemKind, Leaf, Measurement, RegionMeasure};
+use crate::length::{EPSILON, Length, Rect};
+use crate::measure::{Expected, Held, Leaf, Measurement, RegionMeasure};
 use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
@@ -21,6 +21,8 @@ use alloc::vec::Vec;
 
 /// Where the catalog of diagnostics explains each code.
 pub const DIAGNOSTICS_DOC: &str = "docs/diagnostics.md";
+/// What a person does about a layout that no deck and no theme explains.
+const DEFECT: &str = "this is a defect of sivi or of the pinned Typst; report it with the deck";
 /// The fill beyond which a region is nearly full, in percent.
 const NEARLY_FULL_PERCENT: i64 = 95;
 const PERCENT: i64 = 100;
@@ -518,19 +520,8 @@ impl<'a> Reporter<'a> {
         }
     }
 
-    /// Checks every laid-out item against the region that placed it and against the page.
-    ///
-    /// An image or a shape inside a backdrop's box is the backdrop's own, clipped to that box, so no region owns it;
-    /// the text set over a backdrop still answers to its region.
+    /// Reports each slide that shows an item outside every box.
     fn leaves(&mut self) {
-        let page_size = self.theme.page.size;
-        let page_box = Rect::new(
-            Point {
-                x: Length::ZERO,
-                y: Length::ZERO,
-            },
-            page_size,
-        );
         let measurement = self.measured.measurement;
         let mut strayed: Vec<SlideIndex> = Vec::new();
         for (index, page) in measurement.slide_pages.iter().copied() {
@@ -546,50 +537,13 @@ impl<'a> Reporter<'a> {
                 .iter()
                 .filter_map(|region| self.site(region))
                 .collect();
-            let boxes: Vec<Rect> = sites.iter().map(|site| site.bounds).collect();
-            let backdrops: Vec<Rect> = self
-                .measured
-                .expected
-                .backdrops
-                .iter()
-                .filter(|backdrop| backdrop.slide == index)
-                .map(|backdrop| backdrop.bounds)
-                .collect();
             let unowned = measurement
                 .leaves
                 .iter()
                 .filter(|leaf| leaf.owner.is_none());
             for leaf in unowned.filter(|leaf| leaf.page == page) {
-                if leaf.kind != ItemKind::Text && covered(&backdrops, leaf.bounds, EPSILON) {
-                    continue;
-                }
-                self.leaf(leaf, &sites, &boxes, &page_box, &mut strayed);
+                self.stray(leaf, &sites, &mut strayed);
             }
-        }
-    }
-
-    fn leaf(
-        &mut self,
-        leaf: &Leaf,
-        sites: &[Site<'_>],
-        boxes_and_page: &[Rect],
-        page_box: &Rect,
-        strayed: &mut Vec<SlideIndex>,
-    ) {
-        let beyond_page = leaf.bounds.right().is_none_or(|right| {
-            matches!(
-                fit(right, page_box.size.width, EPSILON),
-                Fit::Overflows { .. }
-            )
-        }) || leaf.bounds.bottom().is_none_or(|bottom| {
-            matches!(
-                fit(bottom, page_box.size.height, EPSILON),
-                Fit::Overflows { .. }
-            )
-        }) || leaf.bounds.origin.x < Length::ZERO
-            || leaf.bounds.origin.y < Length::ZERO;
-        if beyond_page && region_of(boxes_and_page, leaf.bounds.origin).is_none() {
-            self.stray(leaf, sites, strayed);
         }
     }
 
@@ -603,17 +557,14 @@ impl<'a> Reporter<'a> {
         strayed.push(site.measure.slide);
         self.diagnostics.push(
             Diagnostic::new(
-                Code::OutsidePage,
+                Code::MarkerMissing,
                 format!(
-                    "an item of slide {} lies beyond the page, at ({}, {})",
-                    site.slide.number, leaf.bounds.origin.x, leaf.bounds.origin.y
+                    "an item at ({}, {}) lies in no box that sivi placed",
+                    leaf.bounds.origin.x, leaf.bounds.origin.y
                 ),
             )
-            .at(site.slide.span, String::from("this slide"))
-            .note(String::from(
-                "the item belongs to no bound region, so a decor of the theme placed it",
-            ))
-            .help(String::from("move the decor inside the page in the theme"))
+            .at(site.slide.span, String::from("this slide shows it"))
+            .help(String::from(DEFECT))
             .on_slide(site.reference()),
         );
     }
@@ -637,9 +588,7 @@ impl<'a> Reporter<'a> {
                 site.bounds.size.height,
                 site.bounds.origin.y
             ))
-            .help(String::from(
-                "this is a defect of sivi or of the pinned Typst; report it with the deck",
-            ))
+            .help(String::from(DEFECT))
             .on_slide(site.reference()),
         );
     }
@@ -1170,6 +1119,25 @@ mod tests {
     }
 
     #[test]
+    fn an_item_outside_every_box_is_a_defect_wherever_it_lies() {
+        let deck = deck(vec![paragraph(1, "a")]);
+        let content = region(40_000, &[40_000], &[]);
+        for (x, y) in [(0, 30_000), (500_000, 300_000), (-20_000, 0), (0, 600_000)] {
+            let stray = Leaf {
+                owner: None,
+                ..leaf((x, y), (10_000, 10_000))
+            };
+            let measured = measurement(vec![content.clone()], vec![stray.clone(), stray]);
+            let found = report(&deck, &measured);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].code, Code::MarkerMissing);
+            let place = format!("an item at ({}, {}) lies in no box", mp(x), mp(y));
+            assert!(found[0].message.starts_with(&place), "{found:?}");
+            assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(1));
+        }
+    }
+
+    #[test]
     fn an_image_or_a_shape_inside_a_backdrop_belongs_to_it_and_the_text_over_it_still_answers() {
         use crate::ir::Image;
         use crate::measure::ItemKind;
@@ -1364,29 +1332,5 @@ mod tests {
         let found = report(&deck, &spilled);
         assert_eq!(found[0].code, Code::MultiplePages);
         assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
-    }
-
-    #[test]
-    fn stray_items_are_reported_only_beyond_the_page() {
-        let deck = deck(vec![paragraph(1, "a")]);
-        let codes = |origin: (i64, i64), size: (i64, i64)| {
-            let stray = Leaf {
-                owner: None,
-                ..leaf(origin, size)
-            };
-            let measured = measurement(vec![region(40_000, &[40_000], &[])], vec![stray]);
-            let found = report(&deck, &measured);
-            found.iter().map(|found| found.code).collect::<Vec<_>>()
-        };
-        for origin in [(900_000, 530_000), (900_000, 300_000)] {
-            assert_eq!(codes(origin, (100_000, 20_000)), vec![Code::OutsidePage]);
-        }
-        for origin in [(-1, 300_000), (500_000, -1)] {
-            assert_eq!(codes(origin, (10_000, 10_000)), vec![Code::OutsidePage]);
-        }
-        for origin in [(0, 300_000), (500_000, 0)] {
-            assert_eq!(codes(origin, (10_000, 10_000)), Vec::new());
-        }
-        assert_eq!(codes((0, 30_000), (500_000, 10_000)), Vec::new());
     }
 }
