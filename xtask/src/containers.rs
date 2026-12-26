@@ -950,8 +950,8 @@ pub fn require_worker() -> Result<()> {
 /// # Errors
 ///
 /// Reports incomplete or failed verification and preserves the job's outputs.
-pub fn rust_worker(root: &Path, campaign: &Campaign<'_>, words: &[&str]) -> Result<()> {
-    let output = rust_output(root, campaign, words, RustStage::Proofs)?;
+pub fn rust_worker(campaign: &Campaign<'_>, words: &[&str], patch: Option<&str>) -> Result<()> {
+    let output = rust_output(campaign, words, RustStage::Proofs, patch)?;
     ensure!(
         output.status.success(),
         worker::refusal(format!(
@@ -1088,11 +1088,12 @@ impl RustStage {
 }
 
 fn rust_output(
-    root: &Path,
     campaign: &Campaign<'_>,
     words: &[&str],
     stage: RustStage,
+    patch: Option<&str>,
 ) -> Result<Output> {
+    let root = campaign.root;
     let image = match stage {
         RustStage::Proofs => rust_image(root)?,
         RustStage::Boundary => format!("sivi-proof-boundary:{}", source_digest(root)?),
@@ -1106,6 +1107,7 @@ fn rust_output(
         },
     )?;
     let job = job(root, "rust-")?;
+    crate::mutation::stage(&job, patch)?;
     fs::create_dir_all(&job.join("tmp"))?;
     for corpus in CORPORA {
         fs::copy_directory(&root.join(corpus), &job.join(corpus))?;
@@ -1162,10 +1164,10 @@ pub fn self_check(root: &Path) -> Result<()> {
             .context("resource boundary checks reached their safety stop")?;
         let campaign = Campaign::open_for(root, remaining)?;
         let result = rust_output(
-            root,
             &campaign,
             &["proof-boundary", probe],
             RustStage::Boundary,
+            None,
         );
         let checked = match (probe, result) {
             ("mounts", Ok(output)) if output.status.success() => Ok(()),

@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 const USAGE_EXIT_CODE: u8 = 2;
 
-const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | advisories | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check | --traces] | ci check|test";
+const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | advisories | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER] [--plan] | proofs --only mutants [--package PACKAGE] [--base COMMIT] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check | --traces] | ci check|test";
 
 fn report(task: &str, result: anyhow::Result<()>) -> ExitCode {
     match result {
@@ -49,16 +49,18 @@ fn dispatch(root: &Path, words: &[&str]) -> ExitCode {
         },
         ["proofs", options @ ..] => xtask::proofs::Options::from_words(options)
             .map_or_else(usage, |options| {
-                report("proofs", xtask::proofs::run(root, options))
+                report("proofs", xtask::proofs::run(root, &options))
             }),
         ["fuzz", target, runs] => report("fuzz", xtask::proofs::fuzz(root, target, runs)),
-        ["proof-worker", step] => match xtask::proofs::worker(root, step) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("proof-worker: {error:#}");
-                ExitCode::from(xtask::worker::failure_code(step, &error))
+        ["proof-worker", step, packages @ ..] => {
+            match xtask::proofs::worker(root, step, packages) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("proof-worker: {error:#}");
+                    ExitCode::from(xtask::worker::failure_code(step, &error))
+                }
             }
-        },
+        }
         ["fuzz-worker", target, runs] => report(
             "fuzz-worker",
             xtask::proofs::fuzz_worker(root, target, runs),

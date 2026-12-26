@@ -44,21 +44,24 @@ const MIRI_PROFILE: &str = "miri";
 const MUTANTS_OUTPUT: &str = "target/proofs/mutants";
 /// The crates the mutation campaign runs over, each judged by its own tests alone.
 const MUTANT_PACKAGES: [&str; 3] = ["sivi-core", "sivi-markdown", "sivi-theme"];
+const COMMIT_DIGITS: usize = 40;
 const FIXTURE_OUTPUT: &str = "target/proofs/fixtures";
 
 pub use crate::worker::Verifier as Step;
 
 /// Which verifiers run.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Options {
     /// An automatic run, which leaves mutation testing to an explicit full campaign.
     pub ci: bool,
     pub only: Option<Step>,
     pub plan: bool,
+    pub package: Option<&'static str>,
+    pub base: Option<String>,
 }
 
 impl Options {
-    /// Reads `--ci`, `--only STEP`, and `--plan`.
+    /// Only a focused mutation run can narrow its selection by package or commit.
     #[must_use]
     pub fn from_words(words: &[&str]) -> Option<Self> {
         let mut options = Self::default();
@@ -69,15 +72,27 @@ impl Options {
                 "--only" if options.only.is_none() => {
                     options.only = Some(Step::named(words.next()?)?);
                 }
+                "--package" if options.package.is_none() => {
+                    let name = words.next()?;
+                    options.package = Some(MUTANT_PACKAGES.into_iter().find(|item| item == name)?);
+                }
+                "--base" if options.base.is_none() => {
+                    let base = words.next()?;
+                    if base.len() != COMMIT_DIGITS || !base.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return None;
+                    }
+                    options.base = Some(base.to_ascii_lowercase());
+                }
                 "--plan" => options.plan = true,
                 _ => return None,
             }
         }
-        Some(options)
+        let filtered = options.package.is_some() || options.base.is_some();
+        (!filtered || options.only == Some(Step::Mutants)).then_some(options)
     }
 
     #[must_use]
-    pub fn selected(self) -> Vec<Step> {
+    pub fn selected(&self) -> Vec<Step> {
         self.only.map_or_else(
             || {
                 Step::ALL
@@ -89,9 +104,23 @@ impl Options {
         )
     }
 
-    fn selection(self, root: &Path) -> Result<Plan> {
+    fn selection(&self, root: &Path) -> Result<Plan> {
         let selected = self.selected();
+        let mut packages = if selected.contains(&Step::Mutants) {
+            self.package
+                .map_or_else(|| MUTANT_PACKAGES.to_vec(), |package| vec![package])
+        } else {
+            Vec::new()
+        };
+        let patch = self
+            .base
+            .as_deref()
+            .map(|base| crate::mutation::patch(root, base, &mut packages))
+            .transpose()?;
         Ok(Plan {
+            base: self.base.clone(),
+            patch,
+            packages,
             inputs: containers::source_digest(root)?,
             steps: selected.iter().map(|step| step.name()).collect(),
             preparation_seconds: containers::PREPARATION_LIMIT.as_secs(),
@@ -107,8 +136,27 @@ impl Options {
 struct Plan {
     inputs: String,
     steps: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    packages: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base: Option<String>,
+    #[serde(skip)]
+    patch: Option<String>,
     preparation_seconds: u64,
     verifier_seconds: std::collections::BTreeMap<&'static str, u64>,
+}
+
+impl Plan {
+    fn worker_words(&self, step: Step) -> Vec<&'static str> {
+        let mut words = vec!["proof-worker", step.name()];
+        if step == Step::Mutants {
+            if self.patch.is_some() {
+                words.push("--in-diff");
+            }
+            words.extend(&self.packages);
+        }
+        words
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -764,24 +812,30 @@ impl Outcomes {
     }
 }
 
-fn campaign(
-    root: &Path,
-    manifest: Option<&Path>,
-    package: Option<&str>,
-    output: &Path,
-) -> Result<Outcomes> {
+fn select(command: &mut Command, root: &Path, package: Option<(&str, bool)>) {
+    if let Some((name, changed)) = package {
+        command.args(["--package", name, "--test-package", name]);
+        if changed {
+            command.arg("--in-diff").arg(format!(
+                "{}/{}",
+                crate::quint::OUTPUT,
+                crate::mutation::PATCH
+            ));
+        }
+    } else {
+        command
+            .arg("--manifest-path")
+            .arg(root.join(MUTANTS_FIXTURE).join("Cargo.toml"));
+    }
+}
+
+fn campaign(root: &Path, package: Option<(&str, bool)>, output: &Path) -> Result<Outcomes> {
     fs::remove_dir_all(output)?;
     fs::create_dir_all(output)?;
     let mut command = Tool::Cargo.command(root);
     command.env("RUST_TEST_THREADS", MUTANT_TEST_THREADS);
     command.args(["mutants", "--no-shuffle", "--jobs", MUTANT_JOBS]);
-    if let Some(manifest) = manifest {
-        command.arg("--manifest-path").arg(manifest);
-    }
-    if let Some(package) = package {
-        // The crate's own tests decide every outcome, so a mutant survives whatever another crate happens to exercise.
-        command.args(["--package", package, "--test-package", package]);
-    }
+    select(&mut command, root, package);
     command.arg("--output").arg(output);
     let exit = tool::exit_code(&mut command, "cargo mutants")?;
     let reports = output.join("mutants.out");
@@ -847,18 +901,17 @@ fn package_findings(package: &str, outcomes: &Outcomes) -> Vec<String> {
     findings
 }
 
-fn verify_mutants(root: &Path) -> Result<()> {
+fn verify_mutants(root: &Path, packages: &[&str], changed: bool) -> Result<()> {
     tool::require_version(
         Tool::Cargo.command(root).arg("mutants"),
         "cargo-mutants",
         MUTANTS_VERSION,
     )?;
     let mut findings = Vec::new();
-    for package in MUTANT_PACKAGES {
+    for &package in packages {
         let outcomes = campaign(
             root,
-            None,
-            Some(package),
+            Some((package, changed)),
             &root.join(MUTANTS_OUTPUT).join(package),
         )?;
         let package_results = package_findings(package, &outcomes);
@@ -867,12 +920,7 @@ fn verify_mutants(root: &Path) -> Result<()> {
         }
         findings.extend(package_results);
     }
-    let fixture = campaign(
-        root,
-        Some(&root.join(MUTANTS_FIXTURE).join("Cargo.toml")),
-        None,
-        &root.join(FIXTURE_OUTPUT).join("mutants"),
-    )?;
+    let fixture = campaign(root, None, &root.join(FIXTURE_OUTPUT).join("mutants"))?;
     ensure!(
         fixture.missed >= 1,
         crate::worker::refusal("the negative fixture left no missed mutant".into())
@@ -887,7 +935,7 @@ fn verify_mutants(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn verify_native(root: &Path, step: Step) -> Result<()> {
+fn verify_native(root: &Path, step: Step, packages: &[&str], changed: bool) -> Result<()> {
     containers::require_worker()?;
     match step {
         Step::Kani => verify_kani(root)?,
@@ -895,7 +943,7 @@ fn verify_native(root: &Path, step: Step) -> Result<()> {
         Step::Quint => bail!("Quint runs through the campaign controller"),
         Step::Miri => verify_miri(root)?,
         Step::Fuzz => verify_fuzz(root)?,
-        Step::Mutants => verify_mutants(root)?,
+        Step::Mutants => verify_mutants(root, packages, changed)?,
     }
     Ok(())
 }
@@ -923,7 +971,7 @@ fn check_all(steps: &[Step], mut verify: impl FnMut(Step) -> Result<()>) -> Resu
 /// # Errors
 ///
 /// Returns an error naming each failed verifier.
-pub fn run(root: &Path, options: Options) -> Result<()> {
+pub fn run(root: &Path, options: &Options) -> Result<()> {
     let plan = options.selection(root)?;
     eprintln!("{}", serde_json::to_string_pretty(&plan)?);
     if options.plan {
@@ -936,7 +984,7 @@ pub fn run(root: &Path, options: Options) -> Result<()> {
         let verified = match step {
             Step::Quint => crate::quint::verify(root, &campaign),
             Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => {
-                containers::rust_worker(root, &campaign, &["proof-worker", step.name()])
+                containers::rust_worker(&campaign, &plan.worker_words(step), plan.patch.as_deref())
             }
         };
         ensure!(
@@ -953,9 +1001,26 @@ pub fn run(root: &Path, options: Options) -> Result<()> {
 /// # Errors
 ///
 /// Reports a refused proof or an unbounded execution environment.
-pub fn worker(root: &Path, step: &str) -> Result<()> {
+pub fn worker(root: &Path, step: &str, packages: &[&str]) -> Result<()> {
     let step = Step::named(step).context("unknown proof worker")?;
-    verify_native(root, step)
+    let (packages, changed) = if let ["--in-diff", rest @ ..] = packages {
+        ensure!(step == Step::Mutants, "only mutation checks accept a patch");
+        (rest, true)
+    } else {
+        (packages, false)
+    };
+    ensure!(
+        packages.is_empty() == (step != Step::Mutants),
+        "only the mutation worker requires packages"
+    );
+    let mut names = std::collections::BTreeSet::new();
+    for package in packages {
+        ensure!(
+            MUTANT_PACKAGES.contains(package) && names.insert(package),
+            "unknown or repeated mutation package: {package}"
+        );
+    }
+    verify_native(root, step, packages, changed)
 }
 
 /// Fuzzes one product target beyond its corpus for `runs` runs with a fixed seed.
@@ -966,7 +1031,7 @@ pub fn worker(root: &Path, step: &str) -> Result<()> {
 pub fn fuzz(root: &Path, target: &str, runs: &str) -> Result<()> {
     let campaign = Campaign::open(root)?;
     campaign.prepare(Step::Fuzz);
-    let result = containers::rust_worker(root, &campaign, &["fuzz-worker", target, runs]);
+    let result = containers::rust_worker(&campaign, &["fuzz-worker", target, runs], None);
     containers::finish(result, campaign.close())
 }
 
@@ -1187,6 +1252,37 @@ mod tests {
     }
 
     #[test]
+    fn only_a_mutation_job_can_apply_either_filter() {
+        let workflow = include_str!("../../.github/workflows/release-check.yml");
+        let (jobs, gate) = workflow.split_once("\n  release-success:").unwrap();
+        let (linux, native) = jobs.split_once("\n  test:").unwrap();
+        let (fast, workers) = linux.split_once("\n  proofs:").unwrap();
+        let (proofs, boundary) = workers.split_once("\n  self-check:").unwrap();
+        let unfiltered = "inputs.package == '' && inputs.base == ''";
+        let candidate = format!("if: inputs.verifier == '' && {unfiltered}");
+        assert!(fast.contains(&candidate));
+        assert!(fast.contains("inputs.package }}-${{ inputs.base }}"));
+        assert!(native.contains(&candidate));
+        assert!(boundary.contains(&format!(") && {unfiltered}")));
+        for required in [
+            &format!("inputs.verifier == 'mutants' || ({unfiltered})"),
+            "fetch-depth: ${{ inputs.base != '' && '0' || '1' }}",
+            r#"filters+=(--package "$PACKAGE")"#,
+            r#"filters+=(--base "$BASE")"#,
+            r#"cargo xtask proofs --only "$VERIFIER" "${filters[@]}""#,
+        ] {
+            assert!(proofs.contains(required), "{required}");
+        }
+        for input in ["package", "base"] {
+            assert!(fast.contains(&format!("\n      {input}:\n")));
+            let env = format!("{}: ${{{{ inputs.{input} }}}}", input.to_ascii_uppercase());
+            assert!(proofs.contains(&env));
+            assert!(gate.contains(&env));
+        }
+        assert!(gate.contains(r#"test -z "$VERIFIER" && test -z "$PACKAGE" && test -z "$BASE""#));
+    }
+
+    #[test]
     fn a_focused_dispatch_selects_one_verifier_and_never_qualifies_a_release() {
         let workflow = include_str!("../../.github/workflows/release-check.yml");
         let (jobs, gate) = workflow.split_once("\n  release-success:").unwrap();
@@ -1281,6 +1377,153 @@ mod tests {
         assert_eq!(focused["verifier_seconds"].as_object().unwrap().len(), 1);
         assert_eq!(focused["verifier_seconds"]["mutants"], limits["mutants"]);
         assert!(limits["mutants"].as_u64().unwrap() > OBSERVED_MUTATION_SECONDS);
+    }
+
+    #[test]
+    fn the_mutation_fixture_always_runs_without_filters() {
+        let root = crate::root().unwrap();
+        let args = |selection| {
+            let mut command = crate::tool::Tool::Cargo.command(&root);
+            super::select(&mut command, &root, selection);
+            command
+                .get_args()
+                .map(|word| word.to_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let name = "sivi-theme";
+        assert_eq!(
+            args(Some((name, true))),
+            [
+                "--package",
+                name,
+                "--test-package",
+                name,
+                "--in-diff",
+                "/out/mutation.diff"
+            ]
+        );
+        assert_eq!(
+            args(Some((name, false))),
+            ["--package", name, "--test-package", name]
+        );
+        let fixture = root.join("xtask/proofs/mutants-fixture/Cargo.toml");
+        assert_eq!(args(None), ["--manifest-path", fixture.to_str().unwrap()]);
+    }
+
+    #[test]
+    fn the_plan_checks_the_base_before_starting_a_worker() {
+        use crate::{fs, tool};
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let file = root.join("crates/sivi-core/src/lib.rs");
+        fs::write(&file, b"fn before() {}\n").unwrap();
+        let git = |args: &[&str]| {
+            let mut command = tool::repository(root);
+            for role in ["AUTHOR", "COMMITTER"] {
+                command.env(format!("GIT_{role}_NAME"), "fixture");
+                command.env(format!("GIT_{role}_EMAIL"), "fixture@localhost");
+            }
+            tool::capture(command.args(args), "git")
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        git(&["init", "--quiet"]);
+        git(&["add", "."]);
+        let tree = git(&["write-tree"]);
+        let base = git(&["commit-tree", &tree, "-m", "test"]);
+        let args = ["--only", "mutants", "--base", &base];
+        let mut options = Options::from_words(&args).unwrap();
+        let error = options.selection(root).err().map(|e| e.to_string());
+        assert_eq!(error.as_deref(), Some("no selected Rust changes"));
+        fs::write(&file, b"fn changed() {}\n").unwrap();
+        let plan = options.selection(root).unwrap();
+        let json = serde_json::to_value(&plan).unwrap();
+        assert_eq!(json["base"], base);
+        assert_eq!(json["packages"], serde_json::json!(["sivi-core"]));
+        assert_eq!(
+            plan.worker_words(Step::Mutants),
+            ["proof-worker", "mutants", "--in-diff", "sivi-core"]
+        );
+        options.package = Some("sivi-theme");
+        options.selection(root).unwrap_err();
+        options.package = None;
+        options.base = Some(tree);
+        options.selection(root).unwrap_err();
+        options.base = Some("0".repeat(base.len()));
+        options.selection(root).unwrap_err();
+        options.base = Some(base);
+        fs::write(&file.with_file_name("extra.rs"), b"").unwrap();
+        options.selection(root).unwrap_err();
+    }
+
+    #[test]
+    fn the_package_selection_reaches_only_the_mutation_worker() {
+        let root = crate::root().unwrap();
+        let words = ["--only", "mutants", "--package", "sivi-theme", "--plan"];
+        let plan = Options::from_words(&words)
+            .unwrap()
+            .selection(&root)
+            .unwrap();
+        let json = serde_json::to_value(&plan).unwrap();
+        assert_eq!(json["packages"], serde_json::json!(["sivi-theme"]));
+        assert_eq!(
+            plan.worker_words(Step::Mutants),
+            ["proof-worker", "mutants", "sivi-theme"]
+        );
+        let full = Options::default().selection(&root).unwrap();
+        assert_eq!(
+            full.worker_words(Step::Mutants),
+            [
+                "proof-worker",
+                "mutants",
+                "sivi-core",
+                "sivi-markdown",
+                "sivi-theme"
+            ]
+        );
+        for step in Step::ALL {
+            if step != Step::Mutants {
+                assert_eq!(full.worker_words(step), ["proof-worker", step.name()]);
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_focused_mutation_run_accepts_filters() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        for package in ["sivi-core", "sivi-markdown", "sivi-theme"] {
+            for args in [
+                vec!["--package", package],
+                vec!["--base", commit],
+                vec!["--package", package, "--base", commit],
+            ] {
+                assert_eq!(Options::from_words(&args), None);
+                let mut invalid = vec!["--only", "quint"];
+                invalid.extend(&args);
+                assert_eq!(Options::from_words(&invalid), None);
+                let mut valid = vec!["--only", "mutants"];
+                valid.extend(&args);
+                assert!(
+                    Options::from_words(&valid)
+                        .is_some_and(|options| options.selected() == [Step::Mutants])
+                );
+                valid.extend(args);
+                assert_eq!(Options::from_words(&valid), None);
+            }
+        }
+        for (flag, value) in [
+            ("--package", "sivi"),
+            ("--package", ""),
+            ("--base", "HEAD"),
+            ("--base", "--all"),
+            ("--base", "001abcf"),
+            ("--base", "g123456789abcdef0123456789abcdef01234567"),
+        ] {
+            let args = ["--only", "mutants", flag, value];
+            assert_eq!(Options::from_words(&args), None);
+        }
     }
 
     #[test]
