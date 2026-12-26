@@ -1,9 +1,10 @@
 //! The authoritative check: formatting, lints, the structural gates, the records, the tests, and the dependency checks.
 
 use crate::report::{Report, Skipped};
-use crate::tool::{Tool, capture, succeed};
+use crate::tool::{Tool, capture, checkout, succeed};
 use crate::{adr, code_themes, color_tables, diagnostics, fonts, fs, proofs, smt, structure};
-use anyhow::Result;
+use anyhow::{Result, ensure};
+use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -19,6 +20,11 @@ pub enum Scope {
 const WORKFLOWS: &str = ".github/workflows";
 const RUST_EDITION: &str = "2024";
 const PROOF_FIXTURES: &str = "xtask/proofs";
+
+const ADVISORY_DATABASE: &str = "https://github.com/rustsec/advisory-db";
+/// The commit of the database that the fast gate reads, which Renovate moves.
+const ADVISORY_COMMIT: &str = "bc59f0e1a3b483937cc168f612e1fee83e0216ec";
+const ADVISORY_CHECKOUT: &str = "target/advisory-db";
 
 fn staged_paths(root: &Path) -> Result<Vec<String>> {
     let listing = capture(
@@ -149,7 +155,7 @@ fn manifests(root: &Path) -> Result<Vec<std::path::PathBuf>> {
     Ok(found)
 }
 
-/// Licenses, bans, and sources of every lockfile; advisories are `cargo audit`'s, which fetches its own database.
+/// Licenses, bans, and sources of every lockfile; `cargo audit` reads the advisories.
 fn deny(root: &Path) -> Result<()> {
     for manifest in manifests(root)? {
         succeed(
@@ -170,18 +176,45 @@ fn deny(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn audit(root: &Path) -> Result<()> {
+fn audit(root: &Path, database: &[&OsStr]) -> Result<()> {
     for manifest in manifests(root)? {
         let lock = manifest.with_file_name("Cargo.lock");
+        ensure!(fs::is_file(&lock)?, "{} is missing", lock.display());
         succeed(
             Tool::Cargo
                 .command(root)
-                .args(["audit", "--deny", "warnings", "--file"])
+                .args(["audit", "--deny", "warnings"])
+                .args(database)
+                .arg("--file")
                 .arg(&lock),
             "cargo audit",
         )?;
     }
     Ok(())
+}
+
+/// Audits every lockfile at the pinned commit, so one commit of sivi keeps one verdict.
+fn pinned_advisories(root: &Path) -> Result<()> {
+    let database = root.join(ADVISORY_CHECKOUT);
+    checkout(ADVISORY_DATABASE, ADVISORY_COMMIT, &database)?;
+    audit(
+        root,
+        &[
+            "--no-fetch".as_ref(),
+            "--no-yanked".as_ref(),
+            "--db".as_ref(),
+            database.as_ref(),
+        ],
+    )
+}
+
+/// Audits every lockfile with the newest advisories and the registry's yanked versions.
+///
+/// # Errors
+///
+/// Returns an error when an advisory or a yanked version matches a locked crate.
+pub fn newest_advisories(root: &Path) -> Result<()> {
+    audit(root, &[])
 }
 
 fn workflows(root: &Path) -> Result<()> {
@@ -265,7 +298,7 @@ const SOURCES: [Step; 13] = [
     ("doc", doc),
     ("tests", tests),
     ("deny", deny),
-    ("audit", audit),
+    ("audit", pinned_advisories),
 ];
 
 fn comparisons() -> impl Iterator<Item = Step> {
