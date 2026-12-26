@@ -39,6 +39,9 @@ const MUTANT_JOBS: &str = "2";
 const MUTANT_TEST_THREADS: &str = "1";
 const MAX_REPORT_BYTES: u64 = 16 * 1024 * 1024;
 const MIRI_TARGET: &str = "target/miri";
+const CORPUS_REPLAY: &[&str] = &["-runs=0"];
+/// The worker installs Rust for glibc, and the cargo-fuzz executable defaults to musl.
+const REPLAY_TARGET: &str = "x86_64-unknown-linux-gnu";
 /// The nextest profile Miri runs under, which bounds the time of each test.
 const MIRI_PROFILE: &str = "miri";
 const MUTANTS_OUTPUT: &str = "target/proofs/mutants";
@@ -617,8 +620,12 @@ fn verify_miri(root: &Path) -> Result<()> {
 
 fn fuzz_run(root: &Path, directory: &str, target: &str, arguments: &[&str]) -> Command {
     let mut command = Tool::CargoNightly.command(root);
+    command.args(["fuzz", "run", "--fuzz-dir", directory]);
+    if arguments == CORPUS_REPLAY {
+        command.args(["--target", REPLAY_TARGET]);
+    }
     command
-        .args(["fuzz", "run", "--fuzz-dir", directory, target])
+        .arg(target)
         .arg(Path::new(directory).join("corpus").join(target))
         .arg("--")
         .args(arguments);
@@ -690,12 +697,12 @@ fn verify_fuzz(root: &Path) -> Result<()> {
     )?;
     for target in fuzz_targets(root, FUZZ)? {
         tool::succeed(
-            &mut fuzz_run(root, FUZZ, &target, &["-runs=0"]),
+            &mut fuzz_run(root, FUZZ, &target, CORPUS_REPLAY),
             "cargo fuzz run",
         )?;
     }
     let refused = tool::output(
-        &mut fuzz_run(root, FUZZ_FIXTURE, FUZZ_FIXTURE_TARGET, &["-runs=0"]),
+        &mut fuzz_run(root, FUZZ_FIXTURE, FUZZ_FIXTURE_TARGET, CORPUS_REPLAY),
         "cargo fuzz run on the fixture",
     )?;
     let diagnostic = format!(
@@ -1113,6 +1120,35 @@ mod tests {
             ]}"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn corpus_replays_compile_for_the_worker_and_stop_after_the_committed_inputs() {
+        let root = crate::root().unwrap();
+        let nightly = format!("+{}", crate::tool::NIGHTLY);
+        for (directory, target) in [
+            (super::FUZZ, "deck_scanner"),
+            (super::FUZZ_FIXTURE, super::FUZZ_FIXTURE_TARGET),
+        ] {
+            let command = super::fuzz_run(&root, directory, target, &["-runs=0"]);
+            let corpus = std::path::Path::new(directory).join("corpus").join(target);
+            assert_eq!(
+                command.get_args().collect::<Vec<_>>(),
+                [
+                    nightly.as_str(),
+                    "fuzz",
+                    "run",
+                    "--fuzz-dir",
+                    directory,
+                    "--target",
+                    "x86_64-unknown-linux-gnu",
+                    target,
+                    corpus.to_str().unwrap(),
+                    "--",
+                    "-runs=0",
+                ]
+            );
+        }
     }
 
     #[test]
