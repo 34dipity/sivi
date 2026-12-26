@@ -73,7 +73,7 @@ pub const fn fit(measured: Length, limit: Length, epsilon: Length) -> Fit {
 ///
 /// A distance the integers cannot hold counts as the largest one; the admitted domain never reaches it.
 #[must_use]
-pub const fn overrun(item: Rect, room: Rect) -> Size {
+pub fn overrun(item: Rect, room: Rect) -> Size {
     Size {
         width: past(
             (item.origin.x, item.size.width),
@@ -87,11 +87,16 @@ pub const fn overrun(item: Rect, room: Rect) -> Size {
 }
 
 /// How far a stretch passes both ends of `room` together, each given as its start and its extent.
-const fn past((start, extent): (Length, Length), room: (Length, Length)) -> Length {
-    let before = room.0.saturating_sub(start).max(Length::ZERO);
-    let end = start.saturating_add(extent);
-    let after = end.saturating_sub(room.0.saturating_add(room.1));
-    before.saturating_add(after.max(Length::ZERO))
+fn past(item: (Length, Length), room: (Length, Length)) -> Length {
+    let ends = |(start, extent): (Length, Length)| {
+        let start = i128::from(start.0);
+        (start, start.wrapping_add(i128::from(extent.0)))
+    };
+    let (start, end) = ends(item);
+    let (low, high) = ends(room);
+    let before = low.wrapping_sub(start).max(0);
+    let after = end.wrapping_sub(high).max(0);
+    Length(i64::try_from(before.wrapping_add(after)).unwrap_or(i64::MAX))
 }
 
 /// How `pages` relates to `slides`.
@@ -292,6 +297,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn clamp_the_distance_only_after_comparing_wide_endpoints() {
+        let square = |start: i64| {
+            let pos = Length::from_millipoints(start);
+            let side = Length::from_millipoints(100);
+            Rect::new(
+                Point { x: pos, y: pos },
+                Size {
+                    width: side,
+                    height: side,
+                },
+            )
+        };
+        let edge = square(i64::MAX - 100);
+        let beyond = square(i64::MAX - 50);
+        assert_eq!(overrun(beyond, edge).width.millipoints(), 50);
+        assert_eq!(overrun(beyond, edge).height.millipoints(), 50);
+        assert_eq!(overrun(edge, beyond).width.millipoints(), 50);
+        let far = square(i64::MIN);
+        assert_eq!(overrun(beyond, far).width.millipoints(), i64::MAX);
     }
 
     #[test]
