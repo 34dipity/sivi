@@ -1,6 +1,6 @@
-//! The order of the steps that publish a PDF atomically, and what a failure at each step leaves behind.
+//! Order the file operations for atomic publication and choose the cleanup after a failure.
 //!
-//! The owner of the effect, `sivi::publish`, follows these decisions step by step; `specs/publish.tla` checks the protocol over every interleaving with a crash, and the fault injection tests of the owner drive each failure.
+//! The tests in `sivi::publish` exercise each transition through an in-memory file system.
 
 /// How far the publication has come: the last step that completed.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]

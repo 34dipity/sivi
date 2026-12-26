@@ -1,6 +1,6 @@
-//! The one owner of writes to the output: the PDF is staged beside its path, synced, and renamed into place, so the path never names a partial file.
+//! Stage the PDF beside its target, sync the bytes, and rename it into place.
 //!
-//! The order of the steps and what a failure undoes come from `publish_rules`; `specs/publish.tla` checks the protocol with a crash at every step, and the tests here drive every failure through a fake file system.
+//! The tests interrupt each operation after it takes effect and inject failures before it starts.
 
 use sivi_core::publish_rules::{Action, Cleanup, Stage, after, cleanup, next};
 use std::fmt;
