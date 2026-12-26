@@ -10,13 +10,16 @@ Unrun heavy checks remain unverified until a candidate run supplies their eviden
 The [structure check](../../xtask/src/structure.rs) compares the manifest with the Kani harnesses and Verus specifications in each rule module.
 The staged check and the Kani worker use the same comparison.
 Each rule module needs one Kani declaration.
+The [native tests](../adr/one-kani-control-for-the-rule-suite.md) check fixed inputs.
+Each rule module must define an enabled `rejects_*` unit test.
+The check excludes ignored tests and tests inside `#[cfg(kani)]` modules.
 Each harness needs a contract, an input domain, and a bound.
 Every Verus specification needs a contract.
 Reviewers check whether each description matches the proof.
 
 | Verifier | Pinned version | Obligations | Negative control |
 | --- | --- | --- | --- |
-| Kani | 0.68.0 | The harnesses of every `*_rules.rs` module, with the covers each declares | Every `rejects_*` probe, and `xtask/proofs/kani-negative`, whose harness asserts a false claim |
+| Kani | 0.68.0 | Each rule module's symbolic harnesses and declared covers | The [negative fixture](../../xtask/proofs/kani-negative/src/lib.rs) must fail on `NEGATIVE_FIXTURE_CONTROL` |
 | Verus | 0.2026.10.04.426d8b0 on Rust 1.98.1 | The functions `verification/obligations.toml` lists under `verus`, verified for inputs of any size with `--no-cheating` | `xtask/proofs/verus-negative`, whose specification states the opposite of its function |
 | Quint | 0.35.0 with Apalache 0.62.4 | Binder and interface invariants, state counts, witnesses, and traces | `binder_probe` and `ui_probe` |
 | Miri | `nightly-2026-08-21` | Parser dependencies in `sivi-markdown` and `sivi-theme` | `xtask/proofs/miri-fixture` reads past a slice |
@@ -65,7 +68,7 @@ The interface must keep quitting one key away, run one build at a time, and keep
 
 ## What each rule module proves
 
-| Module | Kani (bounded, with a rejecting probe) | Verus (unbounded) |
+| Module | Bounded Kani proofs | Unbounded Verus proofs |
 | --- | --- | --- |
 | `fit_rules` | `fit` overflows exactly when the excess passes the tolerance, over every length within `BOUND`; a smaller measurement fits wherever a larger one fits; `overrun` adds up exactly the distances beyond the ends of a room, over every box within `BOUND`; `pages` names the exact difference | `fit` reports `Fits` exactly when the excess is within the tolerance |
 | `split_rules` | the longest fitting prefix for up to six parts | the longest fitting prefix for any number of parts |
