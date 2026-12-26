@@ -927,6 +927,8 @@ mod tests {
                 },
             ),
             text: None,
+            fill: None,
+            stroke: None,
         }
     }
 
