@@ -2,7 +2,7 @@
 
 use crate::report::Report;
 use crate::tool::{Tool, capture, succeed};
-use crate::{adr, code_themes, fonts, fs, proofs, smt, structure};
+use crate::{adr, code_themes, color_tables, diagnostics, fonts, fs, proofs, smt, structure};
 use anyhow::{Context, Result};
 use std::io::ErrorKind;
 use std::path::Path;
@@ -103,6 +103,22 @@ fn clippy(root: &Path) -> Result<()> {
     )
 }
 
+fn doc(root: &Path) -> Result<()> {
+    succeed(
+        Tool::Cargo
+            .command(root)
+            .env("RUSTDOCFLAGS", "-D warnings")
+            .args([
+                "doc",
+                "--locked",
+                "--workspace",
+                "--no-deps",
+                "--document-private-items",
+            ]),
+        "cargo doc",
+    )
+}
+
 fn tests(root: &Path) -> Result<()> {
     succeed(
         Tool::Cargo.command(root).args([
@@ -200,22 +216,69 @@ fn repository(root: &Path, word: &str) -> Result<()> {
     }
 }
 
-fn everything(root: &Path) -> Result<()> {
+/// A named check, run from the root of the checkout.
+type Step = (&'static str, fn(&Path) -> Result<()>);
+
+/// Files that `cargo xtask gen` writes without a container, and the comparison that refuses their drift.
+struct Generated {
+    name: &'static str,
+    write: fn(&Path) -> Result<()>,
+    check: fn(&Path) -> Result<()>,
+}
+
+static GENERATED: [Generated; 4] = [
+    Generated {
+        name: "smt",
+        write: smt::generate,
+        check: smt::check,
+    },
+    Generated {
+        name: "color-tables",
+        write: color_tables::generate,
+        check: color_tables::check,
+    },
+    Generated {
+        name: "diagnostics",
+        write: diagnostics::generate,
+        check: diagnostics::check,
+    },
+    Generated {
+        name: "repository",
+        write: |root| repository(root, "generate"),
+        check: |root| repository(root, "check"),
+    },
+];
+
+const SOURCES: [Step; 13] = [
+    ("rustfmt", |root| rustfmt(root, None)),
+    ("taplo", |root| taplo(root, None)),
+    ("typos", |root| typos(root, None)),
+    ("structure", structure::check),
+    ("fonts", fonts::verify),
+    ("code-themes", code_themes::verify),
+    ("adr", adr::check),
+    ("workflows", workflows),
+    ("clippy", clippy),
+    ("doc", doc),
+    ("tests", tests),
+    ("deny", deny),
+    ("audit", audit),
+];
+
+fn comparisons() -> impl Iterator<Item = Step> {
+    GENERATED.iter().map(|file| (file.name, file.check))
+}
+
+fn fast_gate() -> impl Iterator<Item = Step> {
+    comparisons().chain(SOURCES)
+}
+
+fn run_steps(root: &Path, what: &str, steps: impl Iterator<Item = Step>) -> Result<()> {
     let mut report = Report::default();
-    report.stage("rustfmt", || rustfmt(root, None));
-    report.stage("taplo", || taplo(root, None));
-    report.stage("typos", || typos(root, None));
-    report.stage("clippy", || clippy(root));
-    report.stage("structure", || structure::check(root));
-    report.stage("fonts", || fonts::verify(root));
-    report.stage("code-themes", || code_themes::verify(root));
-    report.stage("adr", || adr::check(root));
-    report.stage("repository", || repository(root, "check"));
-    report.stage("workflows", || workflows(root));
-    report.stage("tests", || tests(root));
-    report.stage("deny", || deny(root));
-    report.stage("audit", || audit(root));
-    report.finish("check")
+    for (name, step) in steps {
+        report.stage(name, || step(root));
+    }
+    report.finish(what)
 }
 
 fn staged(root: &Path) -> Result<()> {
@@ -246,7 +309,7 @@ fn staged(root: &Path) -> Result<()> {
 /// Returns an error naming each failed check.
 pub fn run(root: &Path, scope: Scope) -> Result<()> {
     match scope {
-        Scope::Everything => everything(root),
+        Scope::Everything => run_steps(root, "check", fast_gate()),
         Scope::Staged => staged(root),
     }
 }
@@ -260,37 +323,110 @@ pub fn push_check(root: &Path) -> Result<()> {
     run(root, Scope::Everything)
 }
 
-/// Writes the generated files from their sources.
+/// Writes the generated files from their sources, except the Quint traces, which need a container.
 ///
 /// # Errors
 ///
-/// Returns an error when a generator fails.
+/// Returns an error naming each generator that failed.
 pub fn generate(root: &Path) -> Result<()> {
-    smt::generate(root)?;
-    crate::color_tables::generate(root)?;
-    crate::quint::generate(root)?;
-    crate::diagnostics::generate(root)?;
-    repository(root, "generate")
+    let writers = GENERATED.iter().map(|file| (file.name, file.write));
+    run_steps(root, "gen", writers)
 }
 
-/// Refuses drift between the generated files and their sources, and a malformed record.
+/// Refuses drift between the generated files and their sources.
 ///
 /// # Errors
 ///
-/// Returns an error naming the drift or the record.
+/// Returns an error naming the drift.
 pub fn generated(root: &Path) -> Result<()> {
-    let mut report = Report::default();
-    report.stage("adr", || adr::check(root));
-    report.stage("smt", || smt::check(root));
-    report.stage("color-tables", || crate::color_tables::check(root));
-    report.stage("diagnostics", || crate::diagnostics::check(root));
-    report.stage("repository", || repository(root, "check"));
-    report.finish("gen --check")
+    run_steps(root, "gen --check", comparisons())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::with_suffix;
+    use super::{fast_gate, generate, with_suffix};
+    use crate::{color_tables, diagnostics, fs, smt};
+
+    #[test]
+    fn the_fast_gate_refuses_each_stale_generated_file() {
+        let checkout = crate::root().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        for path in [
+            smt::SOURCE,
+            smt::LEMMAS,
+            smt::NEGATIVE,
+            diagnostics::SOURCE,
+            diagnostics::CATALOG,
+            color_tables::TABLES,
+        ] {
+            let text = fs::read(&checkout.join(path)).unwrap();
+            fs::write(&copy.path().join(path), &text).unwrap();
+        }
+        for (name, path) in [
+            ("smt", smt::NEGATIVE),
+            ("diagnostics", diagnostics::CATALOG),
+            ("color-tables", color_tables::TABLES),
+        ] {
+            let steps: Vec<_> = fast_gate().filter(|(step, _)| *step == name).collect();
+            assert_eq!(steps.len(), 1, "the fast gate runs {name} once");
+            let (_, check) = steps[0];
+            check(copy.path()).unwrap();
+            let file = copy.path().join(path);
+            let text = fs::read_to_string(&file).unwrap();
+            fs::write(&file, format!("{text}\n").as_bytes()).unwrap();
+            let refusal = check(copy.path()).unwrap_err().to_string();
+            assert!(refusal.contains(path), "{refusal}");
+        }
+    }
+
+    #[test]
+    fn gen_writes_every_file_that_needs_no_container() {
+        let checkout = crate::root().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        for path in [smt::SOURCE, diagnostics::SOURCE] {
+            let text = fs::read(&checkout.join(path)).unwrap();
+            fs::write(&copy.path().join(path), &text).unwrap();
+        }
+        if let Err(error) = generate(copy.path()) {
+            assert_eq!(error.to_string(), "gen failed: repository");
+        }
+        for path in [
+            smt::LEMMAS,
+            smt::NEGATIVE,
+            diagnostics::CATALOG,
+            color_tables::TABLES,
+        ] {
+            let written = fs::read_to_string(&copy.path().join(path)).unwrap();
+            let committed = fs::read_to_string(&checkout.join(path)).unwrap();
+            assert_eq!(written, committed, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_fast_gate_refuses_a_broken_documentation_link() {
+        let steps: Vec<_> = fast_gate().filter(|(step, _)| *step == "doc").collect();
+        assert_eq!(steps.len(), 1, "the fast gate runs doc once");
+        let (_, doc) = steps[0];
+        let fixture = tempfile::tempdir().unwrap();
+        let package = "name = \"fixture\"\nversion = \"0.0.0\"\n";
+        for (path, text) in [
+            (
+                "Cargo.toml",
+                format!("[package]\n{package}edition = \"2024\"\n"),
+            ),
+            (
+                "Cargo.lock",
+                format!("version = 4\n\n[[package]]\n{package}"),
+            ),
+        ] {
+            fs::write(&fixture.path().join(path), text.as_bytes()).unwrap();
+        }
+        let source = fixture.path().join("src/lib.rs");
+        fs::write(&source, b"//! Holds [`Present`].\npub struct Present;\n").unwrap();
+        doc(fixture.path()).unwrap();
+        fs::write(&source, b"//! Holds [`Absent`].\n").unwrap();
+        doc(fixture.path()).unwrap_err();
+    }
 
     #[test]
     fn staged_files_are_selected_by_suffix() {

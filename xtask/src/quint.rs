@@ -376,11 +376,11 @@ impl Session<'_> {
                 .with_context(|| format!("Quint wrote no trace {name}"))?;
             ensure!(
                 fs::is_file(&committed)?,
-                "the trace {TRACES}/{name} is not committed; run `cargo xtask gen` and review it"
+                "the trace {TRACES}/{name} is not committed; run `cargo xtask gen --traces` and review it"
             );
             ensure!(
                 states(&fs::read_to_string(&committed)?)? == states(&fresh)?,
-                "{TRACES}/{name} differs from the trace Quint writes at seed {}; run `cargo xtask gen` and review the change",
+                "{TRACES}/{name} differs from the trace Quint writes at seed {}; run `cargo xtask gen --traces` and review the change",
                 quint.seed
             );
         }
@@ -389,8 +389,8 @@ impl Session<'_> {
 }
 
 /// The models the manifest declares, each with the path Quint reads it from inside the container.
-fn models(manifest: &obligations::Manifest) -> Vec<(String, &QuintModel)> {
-    manifest
+fn models(manifest: &obligations::Manifest) -> Result<Vec<(String, &QuintModel)>> {
+    let found: Vec<_> = manifest
         .obligation
         .iter()
         .filter_map(|obligation| match obligation {
@@ -401,7 +401,12 @@ fn models(manifest: &obligations::Manifest) -> Vec<(String, &QuintModel)> {
             | Obligation::Prolog { .. }
             | Obligation::Tla(_) => None,
         })
-        .collect()
+        .collect();
+    ensure!(
+        !found.is_empty(),
+        "the manifest declares no Quint obligation"
+    );
+    Ok(found)
 }
 
 /// A session over a fresh output directory with the TLC configuration written.
@@ -427,11 +432,7 @@ pub fn verify(root: &Path, campaign: &Campaign<'_>) -> Result<()> {
         output: &output,
         image: &image,
     };
-    let found = models(&manifest);
-    ensure!(
-        !found.is_empty(),
-        "the manifest declares no Quint obligation"
-    );
+    let found = models(&manifest)?;
     for (model, quint) in &found {
         session.check(campaign, model, quint)?;
         session.witness(campaign, model, quint)?;
@@ -448,26 +449,31 @@ pub fn verify(root: &Path, campaign: &Campaign<'_>) -> Result<()> {
 ///
 /// # Errors
 ///
-/// Returns an error when Docker cannot build or run the image, or Quint writes no trace.
+/// Returns an error when the manifest declares no model, Docker cannot build or run the image, or Quint writes no trace.
 pub fn generate(root: &Path) -> Result<()> {
-    let campaign = Campaign::open(root)?;
-    let result = generate_in(root, &campaign);
+    let root = std::fs::canonicalize(root).context("resolve the checkout")?;
+    let manifest = obligations::load(&root)?;
+    let models = models(&manifest)?;
+    let campaign = Campaign::open(&root)?;
+    let result = generate_in(&root, &models, &campaign);
     crate::containers::finish(result, campaign.close())
 }
 
-fn generate_in(root: &Path, campaign: &Campaign<'_>) -> Result<()> {
-    let root = std::fs::canonicalize(root).context("resolve the checkout")?;
-    let manifest = obligations::load(&root)?;
-    let output = crate::containers::job(&root, "quint-")?;
-    let image = start(&root, &output, campaign)?;
+fn generate_in(
+    root: &Path,
+    models: &[(String, &QuintModel)],
+    campaign: &Campaign<'_>,
+) -> Result<()> {
+    let output = crate::containers::job(root, "quint-")?;
+    let image = start(root, &output, campaign)?;
     let session = Session {
-        root: &root,
+        root,
         output: &output,
         image: &image,
     };
     fs::create_dir_all(&root.join(TRACES))?;
-    for (model, quint) in models(&manifest) {
-        session.write_traces(campaign, &model, quint)?;
+    for (model, quint) in models {
+        session.write_traces(campaign, model, quint)?;
         for name in Session::trace_names(quint) {
             let fresh = fs::read(&output.join("traces").join(&name))
                 .with_context(|| format!("Quint wrote no trace {name}"))?;

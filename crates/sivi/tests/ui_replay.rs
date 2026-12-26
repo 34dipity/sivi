@@ -7,7 +7,7 @@ use sivi_core::ui_rules::{
 };
 use std::path::Path;
 
-/// The directory of the committed traces, which `cargo xtask gen` writes and `cargo xtask proofs` compares.
+/// The directory of the committed traces, which `cargo xtask gen --traces` writes and `cargo xtask proofs` compares.
 const TRACES: &str = "../../specs/traces";
 
 /// How many traces of the model the manifest commits.

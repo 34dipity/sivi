@@ -11,7 +11,7 @@ use sivi_core::slot_rules::{BlockFacts, MAX_SLOTS, SlotGrammar};
 use sivi_core::theme::{Binding, BlockKindSet, Capacity};
 use std::path::Path;
 
-/// The directory of the committed traces, which `cargo xtask gen` writes and `cargo xtask proofs` compares.
+/// The directory of the committed traces, which `cargo xtask gen --traces` writes and `cargo xtask proofs` compares.
 const TRACES: &str = "../../specs/traces";
 
 /// How many traces of the model the manifest commits.
@@ -233,7 +233,7 @@ fn every_committed_trace_replays_through_the_binder() -> Result<()> {
         let path = directory.join(format!("binder.{index}.itf.json"));
         let text = sivi::io::read_to_string(&path).with_context(|| {
             format!(
-                "read {}; run `cargo xtask gen` to write the traces",
+                "read {}; run `cargo xtask gen --traces` to write the traces",
                 path.display()
             )
         })?;
@@ -250,7 +250,7 @@ fn the_probe_trace_ends_in_a_state_the_binder_never_reaches() -> Result<()> {
         .join("binder_probe.itf.json");
     let text = sivi::io::read_to_string(&path).with_context(|| {
         format!(
-            "read {}; run `cargo xtask gen` to write the traces",
+            "read {}; run `cargo xtask gen --traces` to write the traces",
             path.display()
         )
     })?;
