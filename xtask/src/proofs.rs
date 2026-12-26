@@ -1687,6 +1687,7 @@ mod tests {
                 proofs: vec!["fits".to_owned()],
                 probes: vec!["rejects_x".to_owned()],
                 specifications: vec!["fit".to_owned()],
+                ..Harnesses::default()
             },
         )]
     }
@@ -1698,6 +1699,9 @@ mod tests {
         let manifest = crate::obligations::load(&root).unwrap();
         let sources = |source: &str| crate::fs::read_to_string(&root.join(source));
         assert_ne!(discovered, Vec::new());
+        for (path, found) in &discovered {
+            assert_eq!(found.has_example, found.probes.is_empty(), "{path}");
+        }
         assert_eq!(
             inventory_findings(&discovered, &manifest, &sources),
             Vec::<String>::new()

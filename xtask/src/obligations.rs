@@ -24,6 +24,7 @@ pub enum Obligation {
     Kani {
         source: String,
         harnesses: Vec<Harness>,
+        #[serde(default)]
         probes: Vec<Probe>,
     },
     /// Every function listed must verify under the pinned Verus with its specification, for inputs of any size.
