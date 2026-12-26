@@ -179,18 +179,6 @@ mod proofs {
             Admission::Reject(Code::OutsideSubset)
         ));
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_an_html_comment_as_content() {
-        kani::assert(
-            matches!(
-                admit(NodeKind::HtmlBlock { comment: true }),
-                Admission::Admit
-            ),
-            "NEGATIVE_SUBSET_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -269,5 +257,13 @@ mod tests {
         );
         assert_eq!(admit(NodeKind::Strikethrough), Admission::Admit);
         assert_eq!(admit(NodeKind::Highlight), Admission::Admit);
+    }
+
+    #[test]
+    fn rejects_an_html_comment_as_content() {
+        assert_eq!(
+            admit(NodeKind::HtmlBlock { comment: true }),
+            Admission::Reject(Code::HtmlComment)
+        );
     }
 }
