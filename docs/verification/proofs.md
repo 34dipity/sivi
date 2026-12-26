@@ -102,6 +102,12 @@ The [geometry rules](../../crates/sivi-core/src/geometry_rules.rs) still check f
 The [theme rules](../../crates/sivi-core/src/theme_rules.rs) require consecutive section numbers and chains of followers that end in the same master.
 Unit tests exercise both rules, and the Kani manifest retains both harnesses.
 
+The [native theme tests](../../crates/sivi/tests/theme_decisions.rs) check all 65,601,536 combinations of two channel values and an opacity in thousandths.
+They compare the result with the exact value and require ties to round up.
+For lists of up to three slots, they check all 156 combinations of no target, indices 0 through 2, and `usize::MAX`.
+The tests record each visited slot to identify a cycle and compare the first fault with the result of `follows_fault`.
+The Kani harnesses still check the channel bounds and whether a chain ends.
+
 ## What the fuzz targets replay
 
 The [Cargo manifest](../../fuzz/Cargo.toml) must list each target source by name and path.
