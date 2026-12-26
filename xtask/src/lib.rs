@@ -17,7 +17,6 @@ pub mod fs;
 pub mod obligations;
 pub mod proofs;
 pub mod quint;
-pub mod reference;
 pub mod report;
 pub mod structure;
 pub mod tool;

@@ -31,7 +31,6 @@ const BUILDKIT_CONFIG: &str = "[worker.oci]\nrootless = true\nsnapshotter = \"ov
 const BUILDKIT_CONFIG_PATH: &str = "/etc/buildkit/sivi.toml";
 const PROOF_WORKER: &str = "/usr/local/bin/sivi-proof-worker";
 const RUST_IMAGE_DIRECTORY: &str = "xtask/proofs/rust";
-const PROLOG_RECIPE: &str = "xtask/proofs/prolog/Dockerfile";
 const JOB_DIRECTORY: &str = "target/proofs/jobs";
 const DOCKER_MARKER: &str = "/.dockerenv";
 const DOCKER_NOT_STARTED: &str = "0001-01-01T00:00:00Z";
@@ -863,18 +862,6 @@ pub fn rust_image(root: &Path) -> Result<String> {
     Ok(format!("sivi-proofs:{}", source_digest(root)?))
 }
 
-/// The reference image changes with its immutable base pin.
-///
-/// # Errors
-///
-/// Reports an unreadable image recipe.
-pub fn prolog_image(root: &Path) -> Result<String> {
-    Ok(format!(
-        "sivi-prolog:{}",
-        crate::fonts::digest(&fs::read(&root.join(PROLOG_RECIPE))?)
-    ))
-}
-
 /// Refuses the internal worker outside the bounded Linux container.
 ///
 /// # Errors
@@ -1266,6 +1253,19 @@ mod tests {
         assert!(recipe.contains(crate::tool::NIGHTLY));
         assert!(recipe.contains(crate::verus::TOOLCHAIN));
         assert!(recipe.contains(crate::verus::VERSION));
+    }
+
+    #[test]
+    fn the_binder_replay_uses_a_single_model_worker() {
+        let root = crate::root().unwrap();
+        for path in [
+            "specs/binder.qnt",
+            "xtask/src/quint.rs",
+            "crates/sivi/tests/binder_replay.rs",
+        ] {
+            assert!(crate::fs::is_file(&root.join(path)).unwrap());
+        }
+        assert!(!crate::fs::is_file(&root.join("xtask/src/reference.rs")).unwrap());
     }
 
     #[test]

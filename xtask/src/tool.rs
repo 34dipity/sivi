@@ -94,8 +94,6 @@ pub enum Tool {
     /// Docker, which hosts the verifiers that ship as Java programs.
     Docker,
     Timeout,
-    /// SWI-Prolog, which runs the executable references.
-    Swipl,
 }
 
 impl Tool {
@@ -114,7 +112,6 @@ impl Tool {
             Self::Rustup => "rustup",
             Self::Docker => "docker",
             Self::Timeout => TIMEOUT_PROGRAM,
-            Self::Swipl => "swipl",
         }
     }
 
