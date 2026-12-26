@@ -24,16 +24,6 @@ pub struct Expected {
     pub regions: Vec<ExpectedRegion>,
     /// Every box the emitter placed, each at the position that its label spells.
     pub boxes: Vec<ExpectedBox>,
-    /// The backdrops the emitter placed behind the content, which no measurement covers.
-    pub backdrops: Vec<ExpectedBackdrop>,
-}
-
-/// One backdrop the emitter placed without a marker: an image behind the content, whose items the report leaves alone.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct ExpectedBackdrop {
-    pub slide: SlideIndex,
-    /// The box of the backdrop on its page, which clips everything the backdrop draws.
-    pub bounds: Rect,
 }
 
 /// What a placed box holds.
@@ -54,6 +44,17 @@ pub struct ExpectedBox {
     pub holds: Held,
     /// The area of the page that the theme gives the box.
     pub bounds: Rect,
+}
+
+impl Expected {
+    /// The box on `slide` that holds `held`, with its position.
+    #[must_use]
+    pub fn find(&self, slide: SlideIndex, held: Held) -> Option<(BoxIndex, &ExpectedBox)> {
+        let mut boxes = self.boxes.iter().enumerate();
+        let (index, placed) =
+            boxes.find(|(_, placed)| placed.slide == slide && placed.holds == held)?;
+        Some((BoxIndex(index), placed))
+    }
 }
 
 /// One bound region the emitter placed, with the box it may fill.
@@ -223,9 +224,28 @@ impl Measurement {
 
 #[cfg(test)]
 mod tests {
-    use super::{NotMonotonic, Prefixes};
-    use crate::length::Length;
+    use super::{Expected, ExpectedBox, Held, NotMonotonic, Prefixes};
+    use crate::length::{Length, Rect};
+    use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
     use alloc::vec;
+
+    #[test]
+    fn a_box_is_found_by_its_slide_and_by_what_it_holds() {
+        let placed = |slide, holds| ExpectedBox {
+            slide: SlideIndex(slide),
+            holds,
+            bounds: Rect::default(),
+        };
+        let (region, decor) = (Held::Region(RegionIndex(0)), Held::Decor(0));
+        let first = [Held::Backdrop(RegionIndex(0)), decor, region];
+        let mut expected = Expected::default();
+        expected.boxes.extend(first.map(|holds| placed(0, holds)));
+        expected.boxes.push(placed(1, region));
+        let last = placed(1, region);
+        let found = expected.find(SlideIndex(1), region);
+        assert_eq!(found, Some((BoxIndex(3), &last)));
+        assert_eq!(expected.find(SlideIndex(1), decor), None);
+    }
 
     #[test]
     fn prefixes_never_decrease() {

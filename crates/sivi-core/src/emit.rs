@@ -12,7 +12,7 @@ use crate::ir::{
 };
 use crate::length::{Length, Rect, Size};
 use crate::mark_rules;
-use crate::measure::{Expected, ExpectedBackdrop, ExpectedBox, ExpectedRegion, Held};
+use crate::measure::{Expected, ExpectedBox, ExpectedRegion, Held};
 use crate::protocol::{
     BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY,
     SlideIndex, SlideLabel, WIDTHS_KEY,
@@ -511,7 +511,7 @@ impl Emitter<'_> {
         }
     }
 
-    /// A backdrop: the slot's one image placed behind the content without a marker, since nothing measures against it.
+    /// A backdrop: the slot's one image, placed behind the content.
     fn backdrop(&mut self, placement: Placement<'_>) {
         let Placement {
             slide,
@@ -548,10 +548,6 @@ impl Emitter<'_> {
             bounds,
         };
         self.place(placed, &picture);
-        self.expected.backdrops.push(ExpectedBackdrop {
-            slide: slide_index,
-            bounds,
-        });
     }
 
     fn region(&mut self, placement: Placement<'_>) {
@@ -1156,7 +1152,8 @@ mod tests {
         Inline, LinkDest, List, ListItem, ListKind, Paragraph, PlainText, Slide, Table, TableRow,
     };
     use crate::length::{Length, Point, Rect, Size};
-    use crate::protocol::{RegionIndex, SlideIndex};
+    use crate::measure::Held;
+    use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
     use crate::span::Span;
     use crate::syntax_theme::Scheme;
     use crate::text::{Identifier, Lang};
@@ -1333,8 +1330,7 @@ mod tests {
     }
 
     #[test]
-    fn a_backdrop_goes_down_first_without_a_marker_and_a_framed_image_carries_its_shadow_and_scrim()
-    {
+    fn a_backdrop_goes_down_first_and_a_framed_image_carries_its_shadow_and_scrim() {
         use crate::theme::{Fit, ImageStyle, Layer, Scrim, ScrimEdge, Shadow};
         let mut theme = theme();
         let mut hero = crate::theme::fixture::master("hero", &[]);
@@ -1405,9 +1401,9 @@ mod tests {
             .unwrap();
         let title = source.find("<sivi-m-0-0>").unwrap();
         assert!(backdrop < rect && rect < title, "{source}");
-        assert_eq!(emitted.expected.backdrops.len(), 1);
-        assert_eq!(emitted.expected.backdrops[0].slide, SlideIndex(0));
-        assert_eq!(emitted.expected.backdrops[0].bounds, region(0));
+        let held = Held::Backdrop(RegionIndex(1));
+        let (index, placed) = emitted.expected.find(SlideIndex(0), held).unwrap();
+        assert_eq!((index, placed.bounds), (BoxIndex(0), region(0)));
         assert_eq!(emitted.expected.regions.len(), 1);
         assert!(!source.contains("<sivi-m-0-1>"), "{source}");
         assert_eq!(emitted.expected.boxes.len(), 3);

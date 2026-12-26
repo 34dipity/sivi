@@ -218,24 +218,21 @@ impl<'a> Reporter<'a> {
             .regions
             .get(usize::try_from(measure.region.0).unwrap_or(usize::MAX))?;
         let slot = master.slots.get(region.slot)?;
-        let boxes = &self.measured.expected.boxes;
-        let held = Held::Region(measure.region);
-        let position = boxes
-            .iter()
-            .position(|placed| placed.slide == measure.slide && placed.holds == held)?;
+        let Measured {
+            expected,
+            measurement,
+        } = self.measured;
+        let (index, placed) = expected.find(measure.slide, Held::Region(measure.region))?;
+        let items = self.items.get(&Some(index));
         Some(Site {
             slide,
             master,
             slot,
             region,
-            bounds: boxes.get(position)?.bounds,
+            bounds: placed.bounds,
             measure,
-            frame: self.measured.measurement.boxes.get(position)?.frame,
-            items: self
-                .items
-                .get(&Some(BoxIndex(position)))
-                .cloned()
-                .unwrap_or_default(),
+            frame: measurement.boxes.get(index.0)?.frame,
+            items: items.cloned().unwrap_or_default(),
         })
     }
 
