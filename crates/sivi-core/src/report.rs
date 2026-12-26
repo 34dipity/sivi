@@ -70,13 +70,23 @@ impl Site<'_> {
         fit(apart.max(past.height).max(sides), Length::ZERO, EPSILON) != Fit::Fits
     }
 
+    /// How much of the slot remains for code after the two horizontal insets.
+    const fn code_room(&self, padding: Length) -> Length {
+        self.bounds
+            .size
+            .width
+            .saturating_sub(padding)
+            .saturating_sub(padding)
+            .max(Length::ZERO)
+    }
+
     /// How far each block passes the two sides of its box together.
     ///
     /// A shape passes a side only beyond `bleed`.
-    fn excesses(&self, bleed: Length) -> BTreeMap<usize, Length> {
+    fn excesses(&self, bleed: Length, padding: Length) -> BTreeMap<usize, Length> {
         let natural = self.measure.natural_widths.iter().map(|(part, width)| {
             let part = usize::try_from(*part).unwrap_or(usize::MAX);
-            (part, width.saturating_sub(self.bounds.size.width))
+            (part, width.saturating_sub(self.code_room(padding)))
         });
         let drawn = self
             .boxes
@@ -401,7 +411,7 @@ impl<'a> Reporter<'a> {
         let mut diagnostic = Diagnostic::new(
             Code::HorizontalOverflow,
             format!(
-                "a code line in slot `{}` is {by} wider than its region",
+                "a code line in slot `{}` is {by} wider than the space between the insets",
                 site.slot.name
             ),
         )
@@ -421,7 +431,7 @@ impl<'a> Reporter<'a> {
             let characters = text.chars().count();
             let fit = i64::try_from(characters)
                 .unwrap_or(i64::MAX)
-                .saturating_mul(site.bounds.size.width.0)
+                .saturating_mul(site.code_room(self.theme.code.padding).0)
                 .checked_div(natural.0)
                 .unwrap_or(0);
             diagnostic = diagnostic.note(format!(
@@ -483,7 +493,7 @@ impl<'a> Reporter<'a> {
             self.disagreement(&site);
             return;
         }
-        let excesses = site.excesses(bleed(self.theme));
+        let excesses = site.excesses(bleed(self.theme), self.theme.code.padding);
         match fit(measure.required, site.bounds.size.height, EPSILON) {
             Fit::Overflows { by } => self.vertical_overflow(&site, by),
             Fit::Fits => {
@@ -1161,6 +1171,26 @@ mod tests {
                 .unwrap()
                 .as_str(),
             "page"
+        );
+    }
+
+    #[test]
+    fn the_code_must_fit_between_the_two_insets() {
+        let mut theme = theme();
+        theme.code.padding = mp(12_000);
+        let deck = deck(vec![code(1, "text")]);
+        let check = |width| {
+            let measured = measurement(vec![region(50_000, &[50_000], &[(0, width)])], Vec::new());
+            report_on(&theme, &deck, &measured)
+        };
+        assert_eq!(check(376_010), []);
+        let overflow = check(376_011);
+        assert_eq!(overflow.len(), 1);
+        assert_eq!(overflow[0].code, Code::HorizontalOverflow);
+        assert!(
+            overflow[0]
+                .message
+                .contains("0.011pt wider than the space between the insets")
         );
     }
 
