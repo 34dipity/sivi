@@ -1,0 +1,88 @@
+schema = 1
+
+[theme]
+name = "aligned"
+
+[page]
+width = "960pt"
+height = "540pt"
+background = "paper"
+
+[colors]
+paper = "#ffffff"
+ink = "#000000"
+
+[typography]
+min_size = "18pt"
+paragraph_gap = "0.6em"
+fallback = ["BIZ UDPGothic"]
+
+[text.body]
+font = "BIZ UDPGothic"
+size = "24pt"
+weight = 400
+color = "ink"
+line_height = 1.45
+
+[inline]
+emphasis = { weight = 700 }
+strong = { weight = 700 }
+code = { font = "JetBrains Mono" }
+link = { underline = true }
+mark = { underline = true }
+
+[lists]
+bullets = ["•"]
+ordered = "1."
+indent = "1.25em"
+gap = "0.4em"
+
+[code]
+font = "JetBrains Mono"
+size = "18pt"
+line_height = 1.4
+background = "paper"
+padding = "12pt"
+highlight = false
+tab_width = 4
+
+[tables]
+text = "body"
+header_weight = 700
+rule = "ink"
+padding = "6pt"
+
+[quotes]
+bar = "ink"
+bar_width = "2pt"
+indent = "24pt"
+
+[masters.columns.slots.title]
+binds = "title"
+required = true
+region = { x = "60pt", y = "40pt", width = "840pt", height = "80pt" }
+text = "body"
+
+[masters.columns.slots.left]
+binds = "section"
+section = 1
+accepts = ["paragraph"]
+region = { x = "60pt", y = "140pt", width = "260pt", height = "360pt" }
+text = "body"
+align = "left"
+
+[masters.columns.slots.center]
+binds = "section"
+section = 2
+accepts = ["paragraph"]
+region = { x = "350pt", y = "140pt", width = "260pt", height = "360pt" }
+text = "body"
+align = "center"
+
+[masters.columns.slots.right]
+binds = "section"
+section = 3
+accepts = ["paragraph"]
+region = { x = "640pt", y = "140pt", width = "260pt", height = "360pt" }
+text = "body"
+align = "right"
