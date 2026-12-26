@@ -10,7 +10,6 @@ Unrun heavy checks remain unverified until a candidate run supplies their eviden
 | --- | --- | --- | --- |
 | Kani | 0.68.0 | The harnesses of every `*_rules.rs` module, with the covers each declares | Every `rejects_*` probe, and `xtask/proofs/kani-negative`, whose harness asserts a false claim |
 | Verus | 0.2026.10.04.426d8b0 on Rust 1.98.1 | The functions `verification/obligations.toml` lists under `verus`, verified for inputs of any size with `--no-cheating` | `xtask/proofs/verus-negative`, whose specification states the opposite of its function |
-| Alloy | 6.2.0 in a pinned image, offline | `specs/theme.als`: under the theme validators a point lies in at most one front slot interior, with a backdrop under a front slot in the instance, every section number names one slot, and every `follows` chain ends; each with an instance | Each assertion without its validator, which Alloy must refute |
 | Quint | 0.33.0 with Apalache 0.62.1 in a pinned image, offline | `specs/binder.qnt`: the binding automaton holds `safe` in every reachable state under TLC with the recorded state count, witnesses every outcome, and reproduces the committed traces, which `crates/sivi/tests/binder_replay.rs` replays through `binder::step`; `specs/ui.qnt`: the interface machine holds `safe`, that quitting is one key away, one build runs at a time, and every selection stays within its count, with its traces replayed by `crates/sivi/tests/ui_replay.rs` through `ui_rules::step` | `binder_probe`, the automaton without capacities, and `ui_probe`, the machine without its build guard, which TLC must refute |
 | Prolog | SWI-Prolog 10.1.16 | `specs/binding.pl`, an executable reference of the binding grammar written apart from the binder: every fixture slide and two hundred generated slides bind the same way under both | A tampered binding of one slide, which the comparison must refuse |
 | Miri | nightly-2026-08-21 | The tests of every crate that never calls Typst, through nextest under the `miri` profile, which ends a test that outlives two minutes and names it; the tests over the full plain theme, the bundled fonts, the carried font catalog, and the exhaustive color and palette sweeps are skipped, since Miri interprets each in minutes, and smaller tests over the same code stand in for them | `xtask/proofs/miri-fixture`, which reads past a slice |
@@ -49,6 +48,11 @@ Tests for ordinary failures also check cleanup.
 The [conversion tests](../../crates/sivi-typst/src/convert.rs) check both endpoints, their nearest floating-point neighbors, and both infinities.
 They check ties of half a millipoint and the fit decision on either side of the tolerance.
 The tests sample the conversion before the integer rules apply.
+
+The [frame tests](../../crates/sivi-typst/tests/boundary.rs) assign each item to its innermost label and reject duplicate markers.
+The [geometry rules](../../crates/sivi-core/src/geometry_rules.rs) still check for overlapping front regions.
+The [theme rules](../../crates/sivi-core/src/theme_rules.rs) require consecutive section numbers and chains of followers that end in the same master.
+Unit tests exercise both rules, and the Kani manifest retains both harnesses.
 
 ## What the fuzz targets replay
 

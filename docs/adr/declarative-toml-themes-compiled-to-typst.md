@@ -31,6 +31,7 @@ A feature outside the schema requires a schema change.
 
 ## Confirmation
 
-`theme_rules` and `geometry_rules` check bindings and regions.
-`specs/theme.als` models slot interiors, section numbers, and `follows` chains.
+`theme_rules` checks section numbers and chains of followers.
+`geometry_rules` checks regions.
+[Boundary tests](../../crates/sivi-typst/tests/boundary.rs) check nested labels and reject duplicate markers.
 Reconsider if a layout needs behavior the schema can't express.
