@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 const USAGE_EXIT_CODE: u8 = 2;
 
-const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER | --affected BASE] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check] | ci check|test|proofs|gate NAME";
+const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER | --affected BASE] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check | --traces] | ci check|test|proofs|gate NAME";
 
 fn report(task: &str, result: anyhow::Result<()>) -> ExitCode {
     match result {
@@ -58,6 +58,7 @@ fn dispatch(root: &Path, words: &[&str]) -> ExitCode {
         ),
         ["gen"] => report("gen", xtask::check::generate(root)),
         ["gen", "--check"] => report("gen", xtask::check::generated(root)),
+        ["gen", "--traces"] => report("gen", xtask::quint::generate(root)),
         ["ci", rest @ ..] if !rest.is_empty() => report("ci", xtask::ci::run(root, rest)),
         _ => usage(),
     }
@@ -111,6 +112,11 @@ mod tests {
         assert_eq!(
             dispatch(root.path(), &["commit-msg", "missing-file"]),
             ExitCode::FAILURE
+        );
+        assert_eq!(
+            dispatch(root.path(), &["gen", "--traces"]),
+            ExitCode::FAILURE,
+            "a checkout without a model has no trace to write"
         );
     }
 }
