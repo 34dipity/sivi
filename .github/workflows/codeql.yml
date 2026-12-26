@@ -20,10 +20,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
-      actions: read
       contents: read
-      packages: read
-      security-events: write
+      security-events: write # SAFETY: code scanning accepts alerts through no narrower scope.
     strategy:
       fail-fast: false
       matrix:
@@ -49,15 +47,10 @@ jobs:
     if: always()
     needs: [analyze]
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550 # v5.2.2
-        with:
-          install_args: rust
-      - name: Verify scan
+      - name: Require every job to succeed
         env:
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: cargo xtask ci gate codeql
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq --exit-status 'map_values(.result) | ., all(. == "success")' <<< "$NEEDS"

@@ -1,24 +1,39 @@
 //! A sequence of named steps that runs every step and then reports each failure together.
 
 use anyhow::{Result, ensure};
+use std::fmt;
+
+/// The reason a step did not run on this host, which a report lists apart from the failures.
+#[derive(Debug)]
+pub struct Skipped(pub String);
+
+impl fmt::Display for Skipped {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "skipped, {}", self.0)
+    }
+}
+
+impl std::error::Error for Skipped {}
 
 /// The outcome of the steps run so far.
 #[derive(Debug, Default)]
 pub struct Report {
     failures: Vec<String>,
+    skipped: Vec<String>,
 }
 
 impl Report {
-    /// Runs one step, recording a failure without stopping the later steps.
+    /// Runs one step, recording a failure or a skip without stopping the later steps.
     pub fn stage(&mut self, name: &str, run: impl FnOnce() -> Result<()>) {
         eprintln!("==> {name}");
-        match run() {
-            Ok(()) => {}
-            Err(error) => {
-                eprintln!("{name}: {error:#}");
-                self.failures.push(name.to_owned());
-            }
-        }
+        let Err(error) = run() else { return };
+        eprintln!("{name}: {error:#}");
+        let steps = if error.is::<Skipped>() {
+            &mut self.skipped
+        } else {
+            &mut self.failures
+        };
+        steps.push(name.to_owned());
     }
 
     /// The names of the steps that failed.
@@ -27,7 +42,16 @@ impl Report {
         &self.failures
     }
 
-    /// Succeeds when every step succeeded, and otherwise names each failed step.
+    /// The closing line of a sequence without a failure, which names each skipped step.
+    #[must_use]
+    pub fn summary(&self, what: &str) -> String {
+        if self.skipped.is_empty() {
+            return format!("{what}: clean");
+        }
+        format!("{what}: clean; skipped: {}", self.skipped.join(", "))
+    }
+
+    /// Succeeds when no step failed, and otherwise names each failed step.
     ///
     /// # Errors
     ///
@@ -38,7 +62,7 @@ impl Report {
             "{what} failed: {}",
             self.failures.join(", ")
         );
-        eprintln!("{what}: clean");
+        eprintln!("{}", self.summary(what));
         Ok(())
     }
 }

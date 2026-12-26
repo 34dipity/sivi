@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 jobs:
-  review:
-    name: Review dependencies
+  dependency-review:
+    name: Dependency review
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -28,21 +28,3 @@ jobs:
           fail-on-scopes: runtime, development, unknown
           show-openssf-scorecard: true
           comment-summary-in-pr: on-failure
-
-  dependency-review:
-    name: Dependency review
-    if: always()
-    needs: [review]
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550 # v5.2.2
-        with:
-          install_args: rust
-      - name: Require the dependency review
-        env:
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: cargo xtask ci gate dependency-review

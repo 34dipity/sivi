@@ -48,7 +48,7 @@ A build never touches the network; a family the library lacks is a diagnostic th
 | `just release-check` | `check` and then the complete `proofs` inventory, including mutation testing |
 
 Pull-request CI repeats only the fast gate on `ubuntu-26.04`.
-The `ci-success` and `required` summary names stay stable and depend only on that gate.
+The `required` job judges the results in the workflow itself, without a checkout or a build.
 The manually dispatched release workflow runs `just release-check` on the selected candidate, adds native macOS and Windows tests, and requires every job through `release-success` before release acceptance.
 It publishes nothing.
 [Contributing](../CONTRIBUTING.md) describes the triggers and bounded local commands, and [the decision record](adr/run-heavy-verification-at-the-release-gate.md) records the boundary.
