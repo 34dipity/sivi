@@ -92,14 +92,9 @@ fn options(broken: Arc<BrokenLinks>) -> Options<'static> {
 fn kind_of(value: &NodeValue) -> NodeKind {
     match value {
         NodeValue::Document => NodeKind::Document,
-        NodeValue::FrontMatter(_) => NodeKind::FrontMatter,
         NodeValue::BlockQuote => NodeKind::BlockQuote,
         NodeValue::List(_) => NodeKind::List,
         NodeValue::Item(_) => NodeKind::Item,
-        NodeValue::DescriptionList => NodeKind::DescriptionList,
-        NodeValue::DescriptionItem(_) => NodeKind::DescriptionItem,
-        NodeValue::DescriptionTerm => NodeKind::DescriptionTerm,
-        NodeValue::DescriptionDetails => NodeKind::DescriptionDetails,
         NodeValue::CodeBlock(block) => NodeKind::CodeBlock {
             fenced: block.fenced,
         },
@@ -129,26 +124,31 @@ fn kind_of(value: &NodeValue) -> NodeKind {
         NodeValue::Strong(_) => NodeKind::Strong,
         NodeValue::Strikethrough(_) => NodeKind::Strikethrough,
         NodeValue::Highlight => NodeKind::Highlight,
-        NodeValue::Insert => NodeKind::Insert,
-        NodeValue::Superscript => NodeKind::Superscript,
         NodeValue::Link(_) => NodeKind::Link,
         NodeValue::Image(_) => NodeKind::Image,
         NodeValue::FootnoteReference(_) => NodeKind::FootnoteReference,
         NodeValue::Math(_) => NodeKind::Math,
-        NodeValue::MultilineBlockQuote(_) => NodeKind::MultilineBlockQuote,
-        NodeValue::Escaped => NodeKind::Escaped,
-        NodeValue::WikiLink(_) => NodeKind::WikiLink,
-        NodeValue::Underline => NodeKind::Underline,
-        NodeValue::Subscript => NodeKind::Subscript,
-        NodeValue::SpoileredText => NodeKind::SpoileredText,
-        NodeValue::EscapedTag(_) => NodeKind::EscapedTag,
-        NodeValue::Alert(_) => NodeKind::Alert,
-        NodeValue::Subtext => NodeKind::Subtext,
-        NodeValue::BlockDirective(_) => NodeKind::BlockDirective,
-        NodeValue::LinkReferenceDefinition(_)
+        NodeValue::FrontMatter(_)
+        | NodeValue::DescriptionList
+        | NodeValue::DescriptionItem(_)
+        | NodeValue::DescriptionTerm
+        | NodeValue::DescriptionDetails
+        | NodeValue::LinkReferenceDefinition(_)
+        | NodeValue::Insert
+        | NodeValue::Superscript
         | NodeValue::MathBlock(_)
+        | NodeValue::MultilineBlockQuote(_)
+        | NodeValue::Escaped
+        | NodeValue::WikiLink(_)
+        | NodeValue::Underline
+        | NodeValue::Subscript
+        | NodeValue::SpoileredText
+        | NodeValue::EscapedTag(_)
+        | NodeValue::Alert(_)
         | NodeValue::Callout(_)
         | NodeValue::CalloutTitle
+        | NodeValue::Subtext
+        | NodeValue::BlockDirective(_)
         | NodeValue::BlockId(_)
         | NodeValue::CommentInline(_)
         | NodeValue::MultilineComment(_)
@@ -738,12 +738,26 @@ pub fn convert(raw: &RawSlide, number: usize, meta: SlideMeta) -> Converted {
 
 #[cfg(test)]
 mod tests {
-    use super::{Converted, convert};
+    use super::{Converted, convert, kind_of};
     use crate::scanner::RawSlide;
+    use comrak::nodes::NodeValue;
     use sivi_core::diagnostic::Code;
     use sivi_core::front_matter::SlideMeta;
     use sivi_core::ir::{BlockBody, BlockKind, HeadingLevel, Inline, LinkDest, ListKind};
     use sivi_core::span::{LineColumn, Span};
+    use sivi_core::subset_rules::NodeKind;
+
+    #[test]
+    fn every_kind_of_a_disabled_extension_reads_as_the_one_the_core_refuses() {
+        for value in [
+            NodeValue::DescriptionList,
+            NodeValue::Insert,
+            NodeValue::Subtext,
+            NodeValue::Underline,
+        ] {
+            assert_eq!(kind_of(&value), NodeKind::DisabledExtension);
+        }
+    }
 
     fn slide(text: &str) -> Converted {
         let raw = RawSlide {

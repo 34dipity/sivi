@@ -7,14 +7,9 @@ use crate::diagnostic::Code;
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum NodeKind {
     Document,
-    FrontMatter,
     BlockQuote,
     List,
     Item,
-    DescriptionList,
-    DescriptionItem,
-    DescriptionTerm,
-    DescriptionDetails,
     CodeBlock { fenced: bool },
     HtmlBlock { comment: bool },
     Paragraph,
@@ -35,22 +30,10 @@ pub enum NodeKind {
     Strong,
     Strikethrough,
     Highlight,
-    Insert,
-    Superscript,
     Link,
     Image,
     FootnoteReference,
     Math,
-    MultilineBlockQuote,
-    Escaped,
-    WikiLink,
-    Underline,
-    Subscript,
-    SpoileredText,
-    EscapedTag,
-    Alert,
-    Subtext,
-    BlockDirective,
     DisabledExtension,
 }
 
@@ -112,24 +95,7 @@ pub const fn admit(kind: NodeKind) -> Admission {
         NodeKind::TaskItem => Admission::Reject(Code::TaskList),
         NodeKind::LineBreak => Admission::Reject(Code::HardBreak),
         NodeKind::Math => Admission::Reject(Code::Math),
-        NodeKind::FrontMatter
-        | NodeKind::DescriptionList
-        | NodeKind::DescriptionItem
-        | NodeKind::DescriptionTerm
-        | NodeKind::DescriptionDetails
-        | NodeKind::Insert
-        | NodeKind::Superscript
-        | NodeKind::MultilineBlockQuote
-        | NodeKind::Escaped
-        | NodeKind::WikiLink
-        | NodeKind::Underline
-        | NodeKind::Subscript
-        | NodeKind::SpoileredText
-        | NodeKind::EscapedTag
-        | NodeKind::Alert
-        | NodeKind::Subtext
-        | NodeKind::BlockDirective
-        | NodeKind::DisabledExtension => Admission::Reject(Code::OutsideSubset),
+        NodeKind::DisabledExtension => Admission::Reject(Code::OutsideSubset),
     }
 }
 
@@ -169,32 +135,15 @@ mod proofs {
             | NodeKind::Highlight
             | NodeKind::Link
             | NodeKind::Image => true,
-            NodeKind::FrontMatter
-            | NodeKind::DescriptionList
-            | NodeKind::DescriptionItem
-            | NodeKind::DescriptionTerm
-            | NodeKind::DescriptionDetails
-            | NodeKind::HtmlBlock { .. }
+            NodeKind::HtmlBlock { .. }
             | NodeKind::ThematicBreak
             | NodeKind::FootnoteDefinition
             | NodeKind::TaskItem
             | NodeKind::LineBreak
             | NodeKind::HtmlInline { .. }
             | NodeKind::Raw
-            | NodeKind::Insert
-            | NodeKind::Superscript
             | NodeKind::FootnoteReference
             | NodeKind::Math
-            | NodeKind::MultilineBlockQuote
-            | NodeKind::Escaped
-            | NodeKind::WikiLink
-            | NodeKind::Underline
-            | NodeKind::Subscript
-            | NodeKind::SpoileredText
-            | NodeKind::EscapedTag
-            | NodeKind::Alert
-            | NodeKind::Subtext
-            | NodeKind::BlockDirective
             | NodeKind::DisabledExtension => false,
         }
     }
@@ -249,7 +198,7 @@ mod tests {
     use super::{Admission, NodeKind, admit, proofs};
     use crate::diagnostic::Code;
 
-    const SAMPLES: [NodeKind; 24] = [
+    const SAMPLES: [NodeKind; 23] = [
         NodeKind::Document,
         NodeKind::Paragraph,
         NodeKind::Heading {
@@ -284,8 +233,7 @@ mod tests {
         NodeKind::Image,
         NodeKind::Strikethrough,
         NodeKind::Table,
-        NodeKind::WikiLink,
-        NodeKind::Alert,
+        NodeKind::DisabledExtension,
     ];
 
     #[test]
@@ -316,14 +264,10 @@ mod tests {
             Admission::Reject(Code::IndentedCode)
         );
         assert_eq!(
-            admit(NodeKind::WikiLink),
+            admit(NodeKind::DisabledExtension),
             Admission::Reject(Code::OutsideSubset)
         );
         assert_eq!(admit(NodeKind::Strikethrough), Admission::Admit);
         assert_eq!(admit(NodeKind::Highlight), Admission::Admit);
-        assert_eq!(
-            admit(NodeKind::Underline),
-            Admission::Reject(Code::OutsideSubset)
-        );
     }
 }
