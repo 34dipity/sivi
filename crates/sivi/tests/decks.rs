@@ -133,7 +133,7 @@ fn a_wide_code_line_does_not_push_the_last_line_out_of_the_slot() {
 }
 
 #[test]
-fn a_code_line_too_wide_is_refused_with_the_line_and_the_columns_that_fit() {
+fn a_code_error_gives_the_measured_line_width_and_the_space_inside_the_padding() {
     let outcome = check("fail-code-width");
     let wide = outcome
         .diagnostics
@@ -145,12 +145,9 @@ fn a_code_line_too_wide_is_refused_with_the_line_and_the_columns_that_fit() {
         "{}",
         wide.message
     );
-    assert!(
-        wide.notes
-            .iter()
-            .any(|note| note.starts_with("the longest line is line 2 of the block, ")),
-        "{:#?}",
-        wide.notes
+    assert_eq!(
+        wide.notes[0],
+        "line 2 of the block needs 1468.800pt and has 816.000pt available"
     );
 }
 

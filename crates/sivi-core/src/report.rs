@@ -416,27 +416,17 @@ impl<'a> Reporter<'a> {
             ),
         )
         .at(block.span, String::from("this code block holds the line"));
-        if let BlockBody::Code(code) = &block.body
-            && let Some((line, text)) = code
-                .text
-                .lines()
-                .enumerate()
-                .max_by_key(|(_, text)| text.chars().count())
-            && let Some((_, natural)) = site
-                .measure
-                .natural_widths
-                .iter()
-                .filter(|(index, _)| usize::try_from(*index) == Ok(part))
-                .max_by_key(|(_, width)| *width)
+        if let Some((line, (_, width))) = site
+            .measure
+            .natural_widths
+            .iter()
+            .filter(|(index, _)| usize::try_from(*index) == Ok(part))
+            .enumerate()
+            .max_by_key(|(_, (_, width))| *width)
         {
-            let characters = text.chars().count();
-            let fit = i64::try_from(characters)
-                .unwrap_or(i64::MAX)
-                .saturating_mul(site.code_room(self.theme.code.padding).0)
-                .checked_div(natural.0)
-                .unwrap_or(0);
+            let room = site.code_room(self.theme.code.padding);
             diagnostic = diagnostic.note(format!(
-                "the longest line is line {} of the block, {characters} characters wide; about {fit} characters fit",
+                "line {} of the block needs {width} and has {room} available",
                 line.saturating_add(1)
             ));
         }
@@ -1196,8 +1186,8 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_code_line_names_the_line_and_the_columns_that_fit() {
-        let deck = deck(vec![code(1, "short\nthe longest line here")]);
+    fn a_code_error_names_the_widest_line_even_when_it_has_fewer_characters() {
+        let deck = deck(vec![code(1, "more characters\n幅広")]);
         let wide = measurement(
             vec![region(50_000, &[50_000], &[(0, 190_000), (0, 800_000)])],
             vec![leaf((10_000, 30_000), (780_000, 0))],
@@ -1212,7 +1202,7 @@ mod tests {
         );
         assert_eq!(
             found[0].notes[0],
-            "the longest line is line 2 of the block, 21 characters wide; about 10 characters fit"
+            "line 2 of the block needs 800.000pt and has 400.000pt available"
         );
     }
 
