@@ -39,6 +39,10 @@ pub struct ExpectedBackdrop {
 pub enum Held {
     /// The content bound to a region of the slide.
     Region(RegionIndex),
+    /// The picture bound to a region behind the content.
+    Backdrop(RegionIndex),
+    /// The decor at this position of the master.
+    Decor(usize),
 }
 
 /// One box the emitter placed under a label of its own.

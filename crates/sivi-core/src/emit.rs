@@ -357,8 +357,13 @@ impl Emitter<'_> {
         // The backdrops go down first, then the decor, then the content, so each lies over what came before.
         for layer in [Layer::Back, Layer::Front] {
             if layer == Layer::Front {
-                for decor in &master.decor {
-                    self.decor(decor, slide.number);
+                for (order, decor) in master.decor.iter().enumerate() {
+                    let placed = ExpectedBox {
+                        slide: bound.index,
+                        holds: Held::Decor(order),
+                        bounds: decor.region(),
+                    };
+                    self.decor(placed, decor, slide.number);
                 }
             }
             for (number, region) in bound.regions.iter().enumerate() {
@@ -400,27 +405,33 @@ impl Emitter<'_> {
         }
     }
 
-    /// A line of the decor over the middle of its box, at the edge that `align` names whatever its text style says.
-    fn line(&mut self, size: Size, style: &StyleName, align: Align, content: &str) -> String {
+    /// A line of the decor, at the edge that `align` names whatever its text style says.
+    fn line(&mut self, style: &StyleName, align: Align, content: &str) -> String {
         let Some(style) = self.theme.text_style(style) else {
             self.internal(format!(
                 "a decor names the style `{style}`, which the theme lacks"
             ));
-            return String::new();
+            return String::from("none");
         };
-        let settings = self.settings(style, Some(align));
-        format!(
-            "block(width: {}, height: {}, align({} + horizon, {{ {settings} par({content}) }}))",
-            size.width,
-            size.height,
-            align_name(align)
-        )
+        self.styled(style, Some(align), &format!("par({content})"))
     }
 
-    fn decor(&mut self, decor: &Decor, number: usize) {
-        let region = decor.region();
-        let (width, height) = (region.size.width, region.size.height);
-        let inner = match decor {
+    /// Puts `drawn` down over the middle of the area of `placed`, under the label of its box.
+    fn place(&mut self, placed: ExpectedBox, drawn: &str) {
+        let Rect { origin, size } = placed.bounds;
+        let label = self.promise(placed);
+        self.push(&format!(
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let drawn = {drawn}\n  context {{\n    let shift = calc.max(0pt, ({height} - measure(width: {width}, drawn).height) * {MIDDLE_SHIFT})\n    place(top + left, dy: shift, [#block(width: {width}, drawn) <{label}>])\n  }}\n}}))\n",
+            origin.x,
+            origin.y,
+            width = size.width,
+            height = size.height
+        ));
+    }
+
+    fn decor(&mut self, placed: ExpectedBox, decor: &Decor, number: usize) {
+        let Size { width, height } = placed.bounds.size;
+        let drawn = match decor {
             Decor::Rect { color, .. } => {
                 let fill = self.rgb(color);
                 format!("rect(width: {width}, height: {height}, fill: {fill}, stroke: none)")
@@ -442,20 +453,17 @@ impl Emitter<'_> {
                 align,
                 format: pattern,
                 ..
-            } => self.line(region.size, text, *align, &page_number(pattern, number)),
+            } => self.line(text, *align, &page_number(pattern, number)),
             Decor::Field {
                 text, align, field, ..
             } => {
                 let Some(value) = self.field(*field) else {
                     return;
                 };
-                self.line(region.size, text, *align, &format!("text({})", lit(&value)))
+                self.line(text, *align, &format!("text({})", lit(&value)))
             }
         };
-        self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, {inner})\n",
-            region.origin.x, region.origin.y
-        ));
+        self.place(placed, &drawn);
     }
 
     /// The gap between the blocks of a region, resolved against the slot's text size.
@@ -483,7 +491,7 @@ impl Emitter<'_> {
             slide,
             slot,
             region,
-            at: (slide_index, _),
+            at: (slide_index, region_index),
         } = placement;
         let image = region.blocks.first().and_then(|position| {
             slide
@@ -508,10 +516,12 @@ impl Emitter<'_> {
         };
         let bounds = slot.region;
         let picture = self.image(image, &slot.image, bounds, true);
-        self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, {picture})\n",
-            bounds.origin.x, bounds.origin.y
-        ));
+        let placed = ExpectedBox {
+            slide: slide_index,
+            holds: Held::Backdrop(region_index),
+            bounds,
+        };
+        self.place(placed, &picture);
         self.expected.backdrops.push(ExpectedBackdrop {
             slide: slide_index,
             bounds,
@@ -1375,6 +1385,8 @@ mod tests {
         assert_eq!(emitted.expected.backdrops[0].bounds, region(0));
         assert_eq!(emitted.expected.regions.len(), 1);
         assert!(!source.contains("<sivi-m-0-1>"), "{source}");
+        assert_eq!(emitted.expected.boxes.len(), 3);
+        assert_eq!(source.matches(", drawn) <sivi-b-").count(), 2, "{source}");
         // The box gives up the shadow's offset, and the three bands each take a third of the opacity.
         assert!(
             source.contains("block(width: 394.000pt, height: 94.000pt, clip: true, radius: 12.000pt, { image(\"deck/pics/a.svg\", alt: \"\", width: 100%, height: 100%, fit: \"cover\"); place(top + left, rect(width: 100%, height: 100%, fill: gradient.linear(dir: ttb, rgb(\"#01020300\"), rgb(\"#01020399\")), stroke: none)) })"),
@@ -1426,6 +1438,22 @@ mod tests {
         assert_eq!(source.matches(uncut).count(), 3, "{source}");
         let labelled = "place(top + left, dy: shift, [#block(width: 400.000pt, body) <sivi-b-";
         assert_eq!(source.matches(labelled).count(), 3, "{source}");
+    }
+
+    #[test]
+    fn a_decor_goes_down_under_a_label_over_the_middle_of_its_box() {
+        let (theme, deck) = (theme(), sample());
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        let uncut =
+            "block(width: 400.000pt, height: 1000000000.000pt, {\n  let drawn = { set text(";
+        assert_eq!(source.matches(uncut).count(), 2, "{source}");
+        let middle = "calc.max(0pt, (100.000pt - measure(width: 400.000pt, drawn).height) * 0.5)";
+        assert_eq!(source.matches(middle).count(), 2, "{source}");
+        let labelled = "place(top + left, dy: shift, [#block(width: 400.000pt, drawn) <sivi-b-";
+        assert_eq!(source.matches(labelled).count(), 2, "{source}");
+        assert_eq!(emitted.expected.boxes.len(), 5);
     }
 
     #[test]
