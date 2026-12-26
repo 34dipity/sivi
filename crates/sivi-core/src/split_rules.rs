@@ -1,4 +1,4 @@
-//! Where content that overflows its region could be split so that the first part fits.
+//! Which part of a region's content a height falls in, and where content that overflows could be split so that the first part fits.
 //!
 //! The admitted inputs are cumulative heights that never decrease, as [`crate::measure::Prefixes`] guarantees.
 
@@ -67,12 +67,42 @@ pub const fn split_point(prefixes: &[Length], available: Length, epsilon: Length
     }
 }
 
+/// The first part whose cumulative height reaches past `offset` from the top of the content.
+#[must_use]
+pub fn part_at(prefixes: &[Length], offset: Length) -> Option<usize> {
+    prefixes.iter().position(|prefix| offset < *prefix)
+}
+
 /// The properties Kani proves for every admitted input and the tests check over the inputs they list.
 #[cfg(any(test, kani))]
 mod proofs {
-    use super::{SplitVerdict, split_point};
+    use super::{SplitVerdict, part_at, split_point};
     use crate::fit_rules::{Fit, fit};
     use crate::length::Length;
+
+    pub(super) fn spec_part_at(prefixes: &[Length], offset: Length) {
+        match part_at(prefixes, offset) {
+            Some(index) => {
+                assert!(prefixes.get(index).is_some_and(|prefix| offset < *prefix));
+                assert!(prefixes.iter().take(index).all(|prefix| offset >= *prefix));
+            }
+            None => assert!(prefixes.iter().all(|prefix| offset >= *prefix)),
+        }
+    }
+
+    #[cfg(kani)]
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn a_height_falls_in_the_first_part_whose_prefix_passes_it() {
+        let any = || Length::from_millipoints(kani::any());
+        let prefixes = [any(), any(), any()];
+        let count: usize = kani::any();
+        kani::assume(count <= prefixes.len());
+        let offset = any();
+        spec_part_at(&prefixes[..count], offset);
+        kani::cover!(part_at(&prefixes[..count], offset) == Some(2));
+        kani::cover!(part_at(&prefixes[..count], offset).is_none());
+    }
 
     pub(super) fn spec_split(prefixes: &[Length], available: Length, epsilon: Length) {
         let fits = |index: usize| {
@@ -149,7 +179,7 @@ mod proofs {
 
 #[cfg(test)]
 mod tests {
-    use super::{SplitVerdict, proofs, split_point};
+    use super::{SplitVerdict, part_at, proofs, split_point};
     use crate::length::{EPSILON, Length};
     use alloc::vec::Vec;
 
@@ -158,6 +188,21 @@ mod tests {
             .iter()
             .map(|value| Length::from_millipoints(*value))
             .collect()
+    }
+
+    #[test]
+    fn a_height_falls_in_the_first_part_that_reaches_past_it() {
+        let prefixes = millipoints(&[10, 20, 20, 30]);
+        for offset in millipoints(&[-1, 0, 9, 10, 19, 20, 29, 30, 31]) {
+            for count in 0..=prefixes.len() {
+                proofs::spec_part_at(&prefixes[..count], offset);
+            }
+        }
+        let found = |offset| part_at(&prefixes, Length::from_millipoints(offset));
+        assert_eq!(found(9), Some(0));
+        assert_eq!(found(10), Some(1));
+        assert_eq!(found(20), Some(3));
+        assert_eq!(found(30), None);
     }
 
     #[test]

@@ -2,7 +2,6 @@
 //!
 //! Every number in a diagnostic comes from the adapter's measurement; the report never guesses a layout.
 
-use crate::attribute_rules::part_at;
 use crate::bind::{BoundDeck, BoundRegion};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::emit::bleed;
@@ -12,7 +11,7 @@ use crate::length::{EPSILON, Length, Point, Rect, Size};
 use crate::measure::{Expected, ExpectedBox, Held, Leaf, Measurement, PageNumber, RegionMeasure};
 use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
-use crate::split_rules::{SplitVerdict, split_point};
+use crate::split_rules::{SplitVerdict, part_at, split_point};
 use crate::theme::{Binding, Decor, Master, Slot, Theme};
 use alloc::collections::BTreeMap;
 use alloc::format;
