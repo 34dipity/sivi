@@ -106,13 +106,20 @@ impl Options {
 
     fn selection(&self, root: &Path) -> Result<Plan> {
         let selected = self.selected();
-        let packages = if selected.contains(&Step::Mutants) {
+        let mut packages = if selected.contains(&Step::Mutants) {
             self.package
                 .map_or_else(|| MUTANT_PACKAGES.to_vec(), |package| vec![package])
         } else {
             Vec::new()
         };
+        let patch = self
+            .base
+            .as_deref()
+            .map(|base| crate::mutation::patch(root, base, &mut packages))
+            .transpose()?;
         Ok(Plan {
+            base: self.base.clone(),
+            patch,
             packages,
             inputs: containers::source_digest(root)?,
             steps: selected.iter().map(|step| step.name()).collect(),
@@ -131,6 +138,10 @@ struct Plan {
     steps: Vec<&'static str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     packages: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base: Option<String>,
+    #[serde(skip)]
+    patch: Option<String>,
     preparation_seconds: u64,
     verifier_seconds: std::collections::BTreeMap<&'static str, u64>,
 }
@@ -139,6 +150,9 @@ impl Plan {
     fn worker_words(&self, step: Step) -> Vec<&'static str> {
         let mut words = vec!["proof-worker", step.name()];
         if step == Step::Mutants {
+            if self.patch.is_some() {
+                words.push("--in-diff");
+            }
             words.extend(&self.packages);
         }
         words
@@ -1326,6 +1340,54 @@ mod tests {
         assert_eq!(focused["verifier_seconds"].as_object().unwrap().len(), 1);
         assert_eq!(focused["verifier_seconds"]["mutants"], limits["mutants"]);
         assert!(limits["mutants"].as_u64().unwrap() > OBSERVED_MUTATION_SECONDS);
+    }
+
+    #[test]
+    fn the_plan_checks_the_base_before_starting_a_worker() {
+        use crate::{fs, tool};
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let file = root.join("crates/sivi-core/src/lib.rs");
+        fs::write(&file, b"fn before() {}\n").unwrap();
+        let git = |args: &[&str]| {
+            let mut command = tool::repository(root);
+            for role in ["AUTHOR", "COMMITTER"] {
+                command.env(format!("GIT_{role}_NAME"), "fixture");
+                command.env(format!("GIT_{role}_EMAIL"), "fixture@localhost");
+            }
+            tool::capture(command.args(args), "git")
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        git(&["init", "--quiet"]);
+        git(&["add", "."]);
+        let tree = git(&["write-tree"]);
+        let base = git(&["commit-tree", &tree, "-m", "test"]);
+        let args = ["--only", "mutants", "--base", &base];
+        let mut options = Options::from_words(&args).unwrap();
+        let error = options.selection(root).err().map(|e| e.to_string());
+        assert_eq!(error.as_deref(), Some("no selected Rust changes"));
+        fs::write(&file, b"fn changed() {}\n").unwrap();
+        let plan = options.selection(root).unwrap();
+        let json = serde_json::to_value(&plan).unwrap();
+        assert_eq!(json["base"], base);
+        assert_eq!(json["packages"], serde_json::json!(["sivi-core"]));
+        assert_eq!(
+            plan.worker_words(Step::Mutants),
+            ["proof-worker", "mutants", "--in-diff", "sivi-core"]
+        );
+        options.package = Some("sivi-theme");
+        options.selection(root).unwrap_err();
+        options.package = None;
+        options.base = Some(tree);
+        options.selection(root).unwrap_err();
+        options.base = Some("0".repeat(base.len()));
+        options.selection(root).unwrap_err();
+        options.base = Some(base);
+        fs::write(&file.with_file_name("extra.rs"), b"").unwrap();
+        options.selection(root).unwrap_err();
     }
 
     #[test]

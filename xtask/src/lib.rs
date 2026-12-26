@@ -14,6 +14,7 @@ pub mod diagnostics;
 pub mod font_catalog;
 pub mod fonts;
 pub mod fs;
+pub mod mutation;
 pub mod obligations;
 pub mod proofs;
 pub mod quint;
