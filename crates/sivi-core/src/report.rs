@@ -5,10 +5,10 @@
 use crate::attribute_rules::{covered, part_at, region_of};
 use crate::bind::{BoundDeck, BoundRegion};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
-use crate::fit_rules::{Fit, PageVerdict, fit, pages};
+use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect};
-use crate::measure::{Expected, ItemKind, Leaf, Measurement, RegionMeasure};
+use crate::measure::{Expected, Held, ItemKind, Leaf, Measurement, RegionMeasure};
 use crate::protocol::SlideIndex;
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
@@ -40,6 +40,8 @@ struct Site<'a> {
     region: &'a BoundRegion,
     bounds: Rect,
     measure: &'a RegionMeasure,
+    /// The frame that the content got on the page.
+    frame: Rect,
 }
 
 impl Site<'_> {
@@ -49,6 +51,17 @@ impl Site<'_> {
             id: self.slide.id.clone(),
             master: Some(self.master.name.clone()),
         }
+    }
+
+    /// Whether the frame contradicts the measure: another height, or an edge past a region that has room for the content.
+    fn astray(&self) -> bool {
+        let required = self.measure.required;
+        let height = self.frame.size.height;
+        let apart = height.max(required).saturating_sub(height.min(required));
+        let mut room = self.bounds;
+        room.size.height = room.size.height.max(required);
+        let past = overrun(self.frame, room).height;
+        fit(apart.max(past), Length::ZERO, EPSILON) != Fit::Fits
     }
 
     fn block(&self, part: usize) -> Option<&Block> {
@@ -184,20 +197,19 @@ impl<'a> Reporter<'a> {
             .regions
             .get(usize::try_from(measure.region.0).unwrap_or(usize::MAX))?;
         let slot = master.slots.get(region.slot)?;
-        let bounds = self
-            .measured
-            .expected
-            .regions
+        let boxes = &self.measured.expected.boxes;
+        let held = Held::Region(measure.region);
+        let position = boxes
             .iter()
-            .find(|expected| expected.slide == measure.slide && expected.region == measure.region)?
-            .bounds;
+            .position(|placed| placed.slide == measure.slide && placed.holds == held)?;
         Some(Site {
             slide,
             master,
             slot,
             region,
-            bounds,
+            bounds: boxes.get(position)?.bounds,
             measure,
+            frame: self.measured.measurement.boxes.get(position)?.frame,
         })
     }
 
@@ -434,6 +446,10 @@ impl<'a> Reporter<'a> {
             ));
             return;
         };
+        if site.astray() {
+            self.disagreement(&site);
+            return;
+        }
         match fit(measure.required, site.bounds.size.height, EPSILON) {
             Fit::Overflows { by } => self.vertical_overflow(&site, by),
             Fit::Fits => {
@@ -555,16 +571,8 @@ impl<'a> Reporter<'a> {
             .y
             .checked_add(site.shift())
             .unwrap_or(site.bounds.origin.y);
-        let bottom = leaf.bounds.bottom();
         let right = leaf.bounds.right();
-        let region_bottom = site.bounds.bottom();
         let region_right = site.bounds.right();
-        if let (Some(bottom), Some(region_bottom)) = (bottom, region_bottom)
-            && let Fit::Overflows { by } = fit(bottom, region_bottom, EPSILON)
-        {
-            self.disagreement(site, by);
-            return;
-        }
         if let (Some(right), Some(region_right)) = (right, region_right)
             && let Fit::Overflows { by } = fit(right, region_right, EPSILON)
         {
@@ -599,23 +607,24 @@ impl<'a> Reporter<'a> {
         );
     }
 
-    fn disagreement(&mut self, site: &Site<'_>, by: Length) {
-        if self.overflowing.contains(&site.measure.slide) {
-            return;
-        }
+    fn disagreement(&mut self, site: &Site<'_>) {
         self.overflowing.push(site.measure.slide);
         self.diagnostics.push(
             Diagnostic::new(
                 Code::OracleDisagreement,
                 format!(
-                    "the measure says slot `{}` fits, but a laid-out item ends {by} below the region",
+                    "the frame of slot `{}` lies elsewhere than its measure says",
                     site.slot.name
                 ),
             )
             .at(site.first_span(), String::from("the content measured here"))
             .note(format!(
-                "content needs {} by the measure; the region is {} tall",
-                site.measure.required, site.bounds.size.height
+                "content needs {} by the measure; its frame is {} tall at {}, and the region {} at {}",
+                site.measure.required,
+                site.frame.size.height,
+                site.frame.origin.y,
+                site.bounds.size.height,
+                site.bounds.origin.y
             ))
             .help(String::from(
                 "this is a defect of sivi or of the pinned Typst; report it with the deck",
@@ -958,10 +967,11 @@ mod tests {
             let page = PageNumber(placed.slide.0.saturating_add(1));
             PlacedBox { page, frame }
         };
-        Measurement {
-            boxes: expected.boxes.iter().map(frame).collect(),
-            ..measurement.clone()
+        let mut placed = measurement.clone();
+        if placed.boxes.is_empty() {
+            placed.boxes = expected.boxes.iter().map(frame).collect();
         }
+        placed
     }
 
     fn report_on(theme: &Theme, deck: &Deck, measurement: &Measurement) -> Vec<Diagnostic> {
@@ -1078,14 +1088,33 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_apart_from_the_measure_is_a_defect() {
+        let deck = deck(vec![paragraph(1, "a")]);
+        let codes = |required: i64, top: i64, height: i64| {
+            let content = region(required, &[required], &[]);
+            let mut measured = measurement(vec![content], Vec::new());
+            let frame = leaf((0, top), (REGION_WIDTH, height)).bounds;
+            let page = PageNumber(1);
+            measured.boxes = vec![PlacedBox { page, frame }];
+            let found = report(&deck, &measured);
+            found.iter().map(|found| found.code).collect::<Vec<_>>()
+        };
+        for height in [40_011, 39_989] {
+            assert_eq!(codes(40_000, 0, height), vec![Code::OracleDisagreement]);
+        }
+        assert_eq!(codes(40_000, 60_000, 40_010), Vec::new());
+        assert_eq!(
+            codes(40_000, 60_011, 40_000),
+            vec![Code::OracleDisagreement]
+        );
+        assert_eq!(codes(40_000, -11, 40_000), vec![Code::OracleDisagreement]);
+        assert_eq!(codes(120_000, 0, 120_000), vec![Code::VerticalOverflow]);
+        assert_eq!(codes(120_000, 11, 120_000), vec![Code::OracleDisagreement]);
+    }
+
+    #[test]
     fn the_frame_walk_catches_what_the_measure_missed() {
         let deck = deck(vec![paragraph(1, "a")]);
-        let low = measurement(
-            vec![region(40_000, &[40_000], &[])],
-            vec![leaf((0, 30_000), (100_000, 80_000))],
-        );
-        let found = report(&deck, &low);
-        assert_eq!(found[0].code, Code::OracleDisagreement);
         let wide = measurement(
             vec![region(40_000, &[40_000], &[])],
             vec![leaf((0, 30_000), (500_000, 10_000))],
@@ -1168,15 +1197,9 @@ mod tests {
         // The text over it is still held to its region.
         let text = Leaf {
             owner: Some(BoxIndex(1)),
-            ..leaf((0, 30_000), (100_000, 80_000))
+            ..leaf((0, 30_000), (500_000, 10_000))
         };
-        assert_eq!(report(vec![text])[0].code, Code::OracleDisagreement);
-        // An image reaching past the backdrop is nobody's, so it is held like any other item.
-        let past = Leaf {
-            kind: ItemKind::Image,
-            ..leaf((0, 0), (PAGE_WIDTH, PAGE_HEIGHT + 1_000))
-        };
-        assert_eq!(report(vec![past])[0].code, Code::OracleDisagreement);
+        assert_eq!(report(vec![text])[0].code, Code::HorizontalOverflow);
     }
 
     #[test]
