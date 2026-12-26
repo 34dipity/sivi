@@ -27,3 +27,10 @@ fn deck_inputs_reach_the_scanner_and_the_markdown_parser() {
         assert!(replay(name).unwrap() > 0);
     }
 }
+
+#[test]
+fn the_core_reads_front_matter_and_image_headers() {
+    for name in ["front_matter", "image_header"] {
+        assert!(replay(name).unwrap() > 0);
+    }
+}
