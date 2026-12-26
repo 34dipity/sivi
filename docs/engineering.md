@@ -15,7 +15,7 @@ When a new class of bug appears, the fix adds a rule here, not only a patch.
 | The binary reaches the network in `net.rs` alone, for `sivi fonts install`, and compares every fetched file with the digest in the catalog | A build whose output depends on what a server answered today | The lint policy, which disallows every other `ureq` entry point, and `cargo xtask fonts verify` |
 | The manifest gives each proof a scope | Stale declarations | `cargo xtask structure` and `cargo xtask proofs` |
 | Every verifier refuses a false claim before its result counts | A tool error or an empty run read as a pass | `cargo xtask proofs` with the fixtures under `xtask/proofs/` |
-| The committed corpus of every fuzz target replays without a failure | A crash that a later change brings back | `cargo xtask proofs` |
+| Replay each parser corpus | Parser regression | `just check` and `just proofs` |
 | Each effect has one owner, and only its private `raw` module calls the reserved API | Effects scattered where no policy applies | Clippy `disallowed-methods`, `disallowed-macros`, and `disallowed-types` |
 | Every caller matches an error and never turns it into absence | A failure mistaken for "nothing there" | `disallowed-methods` on `Result::ok`, `unwrap_or`, `Path::exists`, and similar |
 | Every match is exhaustive | A new variant that takes a default path unnoticed | `clippy::wildcard_enum_match_arm` |

@@ -10,7 +10,8 @@ The [architecture](docs/architecture.md) and [engineering rules](docs/engineerin
 Run `mise x -- just push-check` before pushing.
 The pre-push chain is Lefthook, `just push-check`, then `cargo xtask push-check`.
 It runs formatting, lints and Clippy, structure checks, decision records, generated repository files, workflow validation, tests on the current host, and dependency checks.
-It runs no proofs, Miri, fuzzing, mutation campaigns, stress repeats, or tests on other hosts.
+The [parser tests](crates/sivi/tests/parser_corpus.rs) replay the committed inputs without starting a fuzzing engine.
+The fast checks skip proofs, Miri, fuzzing, mutation campaigns, stress repeats, and tests on other hosts.
 
 Pull-request CI runs the same fast gate on `ubuntu-26.04` through `cargo xtask ci check`.
 That command already runs the workspace tests, so CI needs no second Linux test job.
