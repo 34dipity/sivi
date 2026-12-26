@@ -45,7 +45,7 @@ fn measure(name: &str, theme: Option<&str>) -> Result<Measurement> {
 }
 
 /// `#rrggbb`, with two more digits for the opacity of a color that is not opaque.
-fn tint(tint: &Tint) -> String {
+fn tint(tint: Tint) -> String {
     if tint.alpha == OPAQUE {
         tint.color.to_string()
     } else {
@@ -57,9 +57,9 @@ fn tint(tint: &Tint) -> String {
 fn painted(role: &str, paint: Option<&Paint>) -> String {
     match paint {
         None => String::new(),
-        Some(Paint::Solid(color)) => format!(" {role} {}", tint(color)),
+        Some(Paint::Solid(color)) => format!(" {role} {}", tint(*color)),
         Some(Paint::Gradient(stops)) => {
-            let stops: Vec<String> = stops.iter().map(tint).collect();
+            let stops: Vec<String> = stops.iter().copied().map(tint).collect();
             format!(" {role} {}", stops.join(">"))
         }
     }
