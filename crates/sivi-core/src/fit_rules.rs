@@ -243,18 +243,6 @@ mod proofs {
         kani::cover!(matches!(pages(slides, count), PageVerdict::Extra(_)));
         kani::cover!(matches!(pages(slides, count), PageVerdict::Missing(_)));
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_overflow_within_the_tolerance_as_fitting() {
-        let limit = Length::from_millipoints(100_000);
-        let epsilon = Length::from_millipoints(10);
-        let measured = Length::from_millipoints(100_020);
-        kani::assert(
-            fit(measured, limit, epsilon) == Fit::Fits,
-            "NEGATIVE_FIT_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -408,6 +396,18 @@ mod tests {
         assert_eq!(
             fit(largest, Length::ZERO, EPSILON),
             Fit::Overflows { by: largest }
+        );
+    }
+
+    #[test]
+    fn rejects_overflow_within_the_tolerance_as_fitting() {
+        let limit = Length::from_millipoints(100_000);
+        let measured = Length::from_millipoints(100_020);
+        assert_eq!(
+            fit(measured, limit, EPSILON),
+            Fit::Overflows {
+                by: Length::from_millipoints(20)
+            }
         );
     }
 }
