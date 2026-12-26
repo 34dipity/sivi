@@ -25,6 +25,12 @@
   ],
   packageRules: [
     {
+      matchFileNames: ['xtask/proofs/rust/Dockerfile'],
+      matchDatasources: ['deb'],
+      registryUrls: ['https://deb.debian.org/debian?suite=trixie&components=main&binaryArch=amd64'],
+      automerge: false,
+    },
+    {
       description: 'A commit has no release date, so any minimum age would hold the advisories back forever.',
       matchDepNames: ['rustsec/advisory-db'],
       minimumReleaseAge: null,
