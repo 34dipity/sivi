@@ -2,4 +2,5 @@
 /fuzz/target/
 /fuzz/artifacts/
 /xtask/proofs/*/target/
+/fixtures/**/*.pdf
 /mutants.out*/
