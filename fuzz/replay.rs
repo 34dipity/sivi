@@ -8,6 +8,10 @@ pub mod front_matter;
 pub mod image_header;
 #[path = "fuzz_targets/markdown_ir.rs"]
 pub mod markdown_ir;
+#[path = "fuzz_targets/schemes_toml.rs"]
+pub mod schemes_toml;
+#[path = "fuzz_targets/theme_toml.rs"]
+pub mod theme_toml;
 
 pub(crate) fn checker(name: &str) -> Option<fn(&[u8])> {
     match name {
@@ -15,6 +19,8 @@ pub(crate) fn checker(name: &str) -> Option<fn(&[u8])> {
         "front_matter" => Some(front_matter::check),
         "image_header" => Some(image_header::check),
         "markdown_ir" => Some(markdown_ir::check),
+        "schemes_toml" => Some(schemes_toml::check),
+        "theme_toml" => Some(theme_toml::check),
         _ => None,
     }
 }

@@ -29,6 +29,13 @@ fn deck_inputs_reach_the_scanner_and_the_markdown_parser() {
 }
 
 #[test]
+fn the_theme_loader_reads_themes_and_code_schemes() {
+    for name in ["schemes_toml", "theme_toml"] {
+        assert!(replay(name).unwrap() > 0);
+    }
+}
+
+#[test]
 fn the_core_reads_front_matter_and_image_headers() {
     for name in ["front_matter", "image_header"] {
         assert!(replay(name).unwrap() > 0);

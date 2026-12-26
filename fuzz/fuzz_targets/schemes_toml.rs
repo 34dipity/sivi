@@ -1,10 +1,13 @@
 //! The schemes reader never panics, finds every entry it accepts by its slug, refuses with a reason, and reads the same text the same way twice.
-#![no_main]
+#![cfg_attr(not(test), no_main)]
 
 /// The length of a color as `#rrggbb`.
 const COLOR_LENGTH: usize = 7;
 
-libfuzzer_sys::fuzz_target!(|data: &[u8]| {
+#[cfg(not(test))]
+libfuzzer_sys::fuzz_target!(|data: &[u8]| check(data));
+
+pub(crate) fn check(data: &[u8]) {
     let Ok(text) = std::str::from_utf8(data) else {
         return;
     };
@@ -35,4 +38,4 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         sivi_theme::schemes::parse(text).is_ok(),
         "the read is deterministic"
     );
-});
+}
