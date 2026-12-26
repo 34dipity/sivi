@@ -431,6 +431,25 @@ fn a_labelled_block_keeps_its_whole_height_only_where_the_area_around_it_has_roo
 }
 
 #[test]
+fn a_clip_limits_glyph_ink_but_preserves_the_advance_and_the_labelled_frame() {
+    let body = "#block(width: 80pt)[WWWW] <sivi-b-0>";
+    let read = |clip| {
+        let source = format!("{PAGE}#block(width: 12pt, height: 40pt, clip: {clip})[{body}]");
+        measure(&build(&source).unwrap().document, &boxes(1)).unwrap()
+    };
+    let whole = read(false);
+    let clipped = read(true);
+    assert_eq!(clipped.boxes, whole.boxes);
+    assert_eq!(clipped.boxes[0].frame.size.width, pt(80));
+    let text = &clipped.leaves[0];
+    assert_eq!(text.kind, ItemKind::Text);
+    assert_eq!(text.owner, Some(BoxIndex(0)));
+    assert_eq!(text.extent, whole.leaves[0].extent);
+    assert!(text.extent.size.width > pt(12));
+    assert_eq!(text.bounds.right(), Some(pt(12)));
+}
+
+#[test]
 fn the_pdf_bytes_depend_on_the_inputs_alone() {
     let source = format!("{PAGE}{}", scaffold(0, 0, (10, 10, 200), &["#lorem(10)"]));
     let settings = PdfSettings {

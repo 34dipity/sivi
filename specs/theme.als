@@ -37,7 +37,6 @@ one sig Front, Back extends Layer {}
 // The page runs from zero to the page edge on each axis.
 fun pageEdge: Int { 7 }
 
-// A point at integer coordinates, which the attribution rules assign to a region.
 sig Point {
   x: one Int,
   y: one Int
