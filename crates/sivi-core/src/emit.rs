@@ -1076,32 +1076,44 @@ impl Emitter<'_> {
 
     /// The content of inlines as one Typst expression.
     fn inlines(&mut self, inlines: &[Inline]) -> String {
+        self.inline_run(inlines, true)
+    }
+
+    /// Only the last run of the paragraph can discard a trailing blank.
+    fn inline_run(&mut self, inlines: &[Inline], ends_line: bool) -> String {
         let theme = self.theme;
         let mut pieces = Vec::new();
         for (index, inline) in inlines.iter().enumerate() {
+            let last = ends_line && index.saturating_add(1) == inlines.len();
+            let text = |value: &str| {
+                let visible = if last {
+                    value.trim_end_matches([' ', '\t', '\u{a0}'])
+                } else {
+                    value
+                };
+                format!("text({})", lit(visible))
+            };
             let piece = match inline {
-                Inline::Text(text) => format!("text({})", lit(text)),
+                Inline::Text(value) => text(value),
                 Inline::Emph(inner) => {
-                    let inner = self.inlines(inner);
+                    let inner = self.inline_run(inner, last);
                     self.marked(&theme.inline.emphasis, inner)
                 }
                 Inline::Strong(inner) => {
-                    let inner = self.inlines(inner);
+                    let inner = self.inline_run(inner, last);
                     self.marked(&theme.inline.strong, inner)
                 }
-                Inline::Code(text) => {
-                    self.marked(&theme.inline.code, format!("text({})", lit(text)))
-                }
-                Inline::Strike(inner) => format!("strike({})", self.inlines(inner)),
+                Inline::Code(value) => self.marked(&theme.inline.code, text(value)),
+                Inline::Strike(inner) => format!("strike({})", self.inline_run(inner, last)),
                 Inline::Mark(inner) => {
-                    let inner = self.inlines(inner);
+                    let inner = self.inline_run(inner, last);
                     self.marked(&theme.inline.mark, inner)
                 }
                 Inline::Link {
                     dest,
                     inlines: inner,
                 } => {
-                    let inner = self.inlines(inner);
+                    let inner = self.inline_run(inner, last);
                     let marked = self.marked(&theme.inline.link, inner);
                     self.link(dest, marked)
                 }
@@ -1616,6 +1628,33 @@ mod tests {
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"one two\")"));
         assert!(!source.contains("show raw.line:"));
+    }
+
+    #[test]
+    fn a_paragraph_drops_blanks_at_the_end_and_keeps_them_between_runs() {
+        let theme = theme();
+        let paragraph = |last| {
+            block(BlockBody::Paragraph(Paragraph {
+                inlines: vec![
+                    Inline::Strong(vec![Inline::Code(String::from("first "))]),
+                    Inline::Text(String::from("middle ")),
+                    Inline::Emph(vec![last]),
+                ],
+            }))
+        };
+        let first = paragraph(Inline::Code(String::from("code ")));
+        let second = paragraph(Inline::Text(String::from("word\u{a0} ")));
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![first, second])],
+        };
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        assert!(source.contains("text(\"first \")"));
+        assert!(source.contains("text(\"middle \")"));
+        assert!(source.contains("text(\"code\")"));
+        assert!(source.contains("text(\"word\")"));
     }
 
     #[test]
