@@ -16,6 +16,11 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 | A character no bundled font covers is shaped with glyph 0, which the frame walk reports as a missing glyph | `a_character_no_bundled_font_has_is_reported_as_a_missing_glyph` |
 | A font family outside the bundle compiles with an `unknown font family` warning, which the adapter surfaces instead of hiding | `a_family_outside_the_bundle_is_a_warning_the_adapter_surfaces` |
 | A marker the emitter promised but the document lacks, or holds twice, is an error and never a verdict | `a_missing_marker_is_an_error_and_never_a_verdict` |
+| The label of a block stays on the group of its frame, and nested blocks give nested groups, so an item belongs to the innermost labelled box around it | `an_item_belongs_to_the_innermost_labelled_box_around_it` |
+| A labelled box that the document lacks, or holds twice, is an error and never a verdict | `a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict` |
+| Typst cuts the frame of a block to a finite area around it, so a box keeps its whole height only in an area with room for it | `a_labelled_block_keeps_its_whole_height_only_where_the_area_around_it_has_room` |
+| A word wider than its block passes the right side when it aligns left, the left side when it aligns right, and both sides when it aligns center | `a_word_wider_than_its_block_passes_the_sides_that_its_alignment_leaves_free` |
+| The advances of a wrapped line leave out the space at its end, a shape reads back without its stroke, and a mark passes its line by its `extent` | `a_line_counts_from_its_pen_to_its_last_advance_and_a_shape_without_its_stroke` |
 | Two exports of the same document with the same identity and timestamp are byte-identical, and the timestamp is the only date in the PDF | `the_pdf_bytes_depend_on_the_inputs_alone` |
 | A `raw` element sets its own font, which no bundled file provides, so only a `show raw: set text(font: ...)` rule gives it a bundled font; with `fallback: false` a plain `set text(font: ...)` leaves it without glyphs | `raw_takes_its_font_only_from_a_show_set_rule` |
 | A `heading` element adds its own block spacing and text size, which `show heading: set ...` rules remove, so a title measures as its lines alone | `a_heading_under_show_set_rules_measures_as_its_lines` |
@@ -34,7 +39,7 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 ## What the adapter trusts and what it checks
 
 - The adapter trusts Typst's line breaking, shaping, and the `measure` function.
-- The adapter checks every marker it reads: a missing or duplicated marker, a value of the wrong type, a length with an `em` part, a cumulative height that decreases, and a length beyond the core's range each become a `ReadBackError`.
+- The adapter checks every marker it reads: a missing or duplicated marker or box, a value of the wrong type, a length with an `em` part, a cumulative height that decreases, and a length beyond the core's range each become a `ReadBackError`.
 - The adapter never reads a clock: `World::today` returns `None`, so a theme that asks for the date fails to compile.
 - The adapter never reads the host's fonts: the font book holds the bundled fonts and the theme's files alone.
 
