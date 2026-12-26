@@ -219,15 +219,37 @@ fn repository(root: &Path, word: &str) -> Result<()> {
 /// A named check, run from the root of the checkout.
 type Step = (&'static str, fn(&Path) -> Result<()>);
 
-/// The comparison of each generated file with its source, none of which needs a container.
-static GENERATED: [Step; 4] = [
-    ("smt", smt::check),
-    ("color-tables", color_tables::check),
-    ("diagnostics", diagnostics::check),
-    ("repository", |root| repository(root, "check")),
+/// Files that `cargo xtask gen` writes without a container, and the comparison that refuses their drift.
+struct Generated {
+    name: &'static str,
+    write: fn(&Path) -> Result<()>,
+    check: fn(&Path) -> Result<()>,
+}
+
+static GENERATED: [Generated; 4] = [
+    Generated {
+        name: "smt",
+        write: smt::generate,
+        check: smt::check,
+    },
+    Generated {
+        name: "color-tables",
+        write: color_tables::generate,
+        check: color_tables::check,
+    },
+    Generated {
+        name: "diagnostics",
+        write: diagnostics::generate,
+        check: diagnostics::check,
+    },
+    Generated {
+        name: "repository",
+        write: |root| repository(root, "generate"),
+        check: |root| repository(root, "check"),
+    },
 ];
 
-static SOURCES: [Step; 13] = [
+const SOURCES: [Step; 13] = [
     ("rustfmt", |root| rustfmt(root, None)),
     ("taplo", |root| taplo(root, None)),
     ("typos", |root| typos(root, None)),
@@ -243,14 +265,18 @@ static SOURCES: [Step; 13] = [
     ("audit", audit),
 ];
 
-fn fast_gate() -> impl Iterator<Item = &'static Step> {
-    GENERATED.iter().chain(&SOURCES)
+fn comparisons() -> impl Iterator<Item = Step> {
+    GENERATED.iter().map(|file| (file.name, file.check))
 }
 
-fn run_steps(root: &Path, what: &str, steps: impl Iterator<Item = &'static Step>) -> Result<()> {
+fn fast_gate() -> impl Iterator<Item = Step> {
+    comparisons().chain(SOURCES)
+}
+
+fn run_steps(root: &Path, what: &str, steps: impl Iterator<Item = Step>) -> Result<()> {
     let mut report = Report::default();
-    for (name, check) in steps {
-        report.stage(name, || check(root));
+    for (name, step) in steps {
+        report.stage(name, || step(root));
     }
     report.finish(what)
 }
@@ -297,17 +323,14 @@ pub fn push_check(root: &Path) -> Result<()> {
     run(root, Scope::Everything)
 }
 
-/// Writes the generated files from their sources.
+/// Writes the generated files from their sources, except the Quint traces, which need a container.
 ///
 /// # Errors
 ///
-/// Returns an error when a generator fails.
+/// Returns an error naming each generator that failed.
 pub fn generate(root: &Path) -> Result<()> {
-    smt::generate(root)?;
-    color_tables::generate(root)?;
-    crate::quint::generate(root)?;
-    diagnostics::generate(root)?;
-    repository(root, "generate")
+    let writers = GENERATED.iter().map(|file| (file.name, file.write));
+    run_steps(root, "gen", writers)
 }
 
 /// Refuses drift between the generated files and their sources.
@@ -316,12 +339,12 @@ pub fn generate(root: &Path) -> Result<()> {
 ///
 /// Returns an error naming the drift.
 pub fn generated(root: &Path) -> Result<()> {
-    run_steps(root, "gen --check", GENERATED.iter())
+    run_steps(root, "gen --check", comparisons())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{fast_gate, with_suffix};
+    use super::{fast_gate, generate, with_suffix};
     use crate::{color_tables, diagnostics, fs, smt};
 
     #[test]
@@ -353,6 +376,29 @@ mod tests {
             fs::write(&file, format!("{text}\n").as_bytes()).unwrap();
             let refusal = check(copy.path()).unwrap_err().to_string();
             assert!(refusal.contains(path), "{refusal}");
+        }
+    }
+
+    #[test]
+    fn gen_writes_every_file_that_needs_no_container() {
+        let checkout = crate::root().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        for path in [smt::SOURCE, diagnostics::SOURCE] {
+            let text = fs::read(&checkout.join(path)).unwrap();
+            fs::write(&copy.path().join(path), &text).unwrap();
+        }
+        if let Err(error) = generate(copy.path()) {
+            assert_eq!(error.to_string(), "gen failed: repository");
+        }
+        for path in [
+            smt::LEMMAS,
+            smt::NEGATIVE,
+            diagnostics::CATALOG,
+            color_tables::TABLES,
+        ] {
+            let written = fs::read_to_string(&copy.path().join(path)).unwrap();
+            let committed = fs::read_to_string(&checkout.join(path)).unwrap();
+            assert_eq!(written, committed, "{path}");
         }
     }
 
