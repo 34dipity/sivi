@@ -2,6 +2,7 @@
 
 Install the versions in `mise.toml` and run commands through `mise x --`.
 Run `mise x -- lefthook install` once in a clone, so Git runs the checks of `lefthook.yml`.
+Cargo builds with two jobs here, which keeps a shared machine usable, and `CARGO_BUILD_JOBS=default` lifts that cap.
 The [architecture](docs/architecture.md) and [engineering rules](docs/engineering.md) describe the crate boundaries and required source shapes.
 
 ## Fast gate
