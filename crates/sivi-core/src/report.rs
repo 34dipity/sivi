@@ -13,7 +13,7 @@ use crate::measure::{Expected, Held, ItemKind, Leaf, Measurement, RegionMeasure}
 use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
-use crate::theme::{Binding, Master, Slot, Theme, VerticalAlign};
+use crate::theme::{Binding, Master, Slot, Theme};
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
@@ -118,23 +118,6 @@ impl Site<'_> {
             .then(|| self.block(self.region.blocks.len().saturating_sub(1)))
             .flatten()
             .map(|block| block.span)
-    }
-
-    /// The vertical shift the emitter gives the content, from the slot's vertical alignment.
-    fn shift(&self) -> Length {
-        let free = self
-            .bounds
-            .size
-            .height
-            .saturating_sub(self.measure.required)
-            .max(Length::ZERO);
-        match self.slot.valign {
-            VerticalAlign::Top => Length::ZERO,
-            VerticalAlign::Middle => {
-                Length::from_millipoints(free.0.checked_div(HALF).unwrap_or(0))
-            }
-            VerticalAlign::Bottom => free,
-        }
     }
 
     /// The line pitch of the slot's text style.
@@ -605,29 +588,8 @@ impl<'a> Reporter<'a> {
             )
         }) || leaf.bounds.origin.x < Length::ZERO
             || leaf.bounds.origin.y < Length::ZERO;
-        let Some(owner) = region_of(boxes_and_page, leaf.bounds.origin) else {
-            if beyond_page {
-                self.stray(leaf, sites, strayed);
-            }
-            return;
-        };
-        let Some(site) = sites.get(owner) else {
-            return;
-        };
-        let top = site
-            .bounds
-            .origin
-            .y
-            .checked_add(site.shift())
-            .unwrap_or(site.bounds.origin.y);
-        let right = leaf.bounds.right();
-        let region_right = site.bounds.right();
-        if let (Some(right), Some(region_right)) = (right, region_right)
-            && let Fit::Overflows { by } = fit(right, region_right, EPSILON)
-        {
-            let offset = leaf.bounds.origin.y.saturating_sub(top);
-            let part = part_at(site.measure.prefixes.as_slice(), offset).unwrap_or(0);
-            self.item_width(site, part, by);
+        if beyond_page && region_of(boxes_and_page, leaf.bounds.origin).is_none() {
+            self.stray(leaf, sites, strayed);
         }
     }
 
@@ -1119,8 +1081,12 @@ mod tests {
     #[test]
     fn a_wide_code_line_names_the_line_and_the_columns_that_fit() {
         let deck = deck(vec![code(1, "short\nthe longest line here")]);
-        let wide = measurement(vec![region(50_000, &[50_000], &[(0, 800_000)])], Vec::new());
+        let wide = measurement(
+            vec![region(50_000, &[50_000], &[(0, 800_000)])],
+            vec![leaf((10_000, 30_000), (780_000, 0))],
+        );
         let found = report(&deck, &wide);
+        assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].code, Code::HorizontalOverflow);
         assert!(
             found[0].message.contains("400.000pt wider"),
@@ -1421,5 +1387,6 @@ mod tests {
         for origin in [(0, 300_000), (500_000, 0)] {
             assert_eq!(codes(origin, (10_000, 10_000)), Vec::new());
         }
+        assert_eq!(codes((0, 30_000), (500_000, 10_000)), Vec::new());
     }
 }
