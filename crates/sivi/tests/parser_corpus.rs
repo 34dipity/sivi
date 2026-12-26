@@ -29,8 +29,8 @@ fn deck_inputs_reach_the_scanner_and_the_markdown_parser() {
 }
 
 #[test]
-fn the_theme_loader_reads_themes_and_code_schemes() {
-    for name in ["schemes_toml", "theme_toml"] {
+fn the_theme_loader_reads_themes_code_schemes_and_units() {
+    for name in ["schemes_toml", "theme_toml", "theme_units"] {
         assert!(replay(name).unwrap() > 0);
     }
 }
