@@ -99,7 +99,7 @@ pub enum Code {
     UnknownSlideId,
     /// E0401: content taller than its region.
     VerticalOverflow,
-    /// E0402: a line wider than its region.
+    /// E0402: a line or another item wider than its region.
     HorizontalOverflow,
     /// E0403: a slide that spilled onto a second page.
     MultiplePages,
@@ -155,9 +155,9 @@ pub enum Code {
     FontNotInstalled,
     /// E0901: the generated Typst source failed to compile.
     TypstCompile,
-    /// E0902: a measurement marker missing or malformed.
+    /// E0902: a marker or a box missing or malformed, or an item outside every box.
     MarkerMissing,
-    /// E0903: the measure and the frame walk disagree.
+    /// E0903: a frame that differs from its measure, or a shape or a picture that passes its box.
     OracleDisagreement,
     /// E0904: the PDF export failed.
     PdfExport,

@@ -15,7 +15,7 @@ const ENUM: &str = "Code";
 /// The opening of the catalog, before the table of codes.
 const PREAMBLE: &str = "# Diagnostics\n\n\
     Every message of sivi carries a code from this catalog, which `cargo xtask gen` writes from the enum in `crates/sivi-core/src/diagnostic.rs`.\n\
-    A code never changes meaning and is never reused.\n\
+    From version 0.1.0, a code keeps its meaning and is never reused.\n\
     An `E` code is an error, which stops the build; a `W` code is a warning, which `--deny-warnings` turns into a failure of the exit status.\n\
     The [command line](spec/cli.md) explains the exit statuses and the JSON document that carries these codes.\n\n\
     ## Codes\n\n\
@@ -210,6 +210,15 @@ mod tests {
                 .any(|entry| entry.code == Code::VerticalOverflow
                     && entry.meaning == "content taller than its region."),
             "{found:?}"
+        );
+    }
+
+    #[test]
+    fn the_catalog_says_from_which_version_a_code_keeps_its_meaning() {
+        let text = render(&[]);
+        assert_eq!(
+            text.lines().find(|line| line.contains("reused")),
+            Some("From version 0.1.0, a code keeps its meaning and is never reused.")
         );
     }
 
