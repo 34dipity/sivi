@@ -4,11 +4,11 @@
 
 use crate::bind::{BoundDeck, BoundRegion};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
-use crate::emit::bleed;
+use crate::emit::{bleed, rule_overhang};
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect, Size};
-use crate::measure::{Expected, Held, Leaf, Measurement, PageNumber, RegionMeasure};
+use crate::measure::{Expected, Held, ItemKind, Leaf, Measurement, PageNumber, RegionMeasure};
 use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
@@ -467,9 +467,11 @@ impl<'a> Reporter<'a> {
             self.disagreement(&site);
             return;
         }
+        let excesses = site.excesses(bleed(self.theme));
         match fit(measure.required, site.bounds.size.height, EPSILON) {
             Fit::Overflows { by } => self.vertical_overflow(&site, by),
             Fit::Fits => {
+                self.page_edges(&site, &excesses);
                 let images_only = (0..site.region.blocks.len()).all(|part| {
                     site.block(part)
                         .is_some_and(|block| matches!(block.body, BlockBody::Image(_)))
@@ -500,11 +502,56 @@ impl<'a> Reporter<'a> {
                 self.too_many_lines(&site);
             }
         }
-        for (part, by) in site.excesses(bleed(self.theme)) {
+        for (part, by) in excesses {
             match site.block(part).map(|block| block.body.kind()) {
                 Some(BlockKind::Code) => self.code_width(&site, part, by),
                 _ => self.item_width(&site, part, by),
             }
+        }
+    }
+
+    /// The stroke adds height to an underline, even when its path has none.
+    fn page_edges(&mut self, site: &Site<'_>, excesses: &BTreeMap<usize, Length>) {
+        let page = Rect::new(Point::default(), self.theme.page.size);
+        let mut marks = BTreeMap::new();
+        for (part, _, items) in &site.boxes {
+            if excesses.contains_key(part) {
+                continue;
+            }
+            for mark in items.iter().filter(|item| item.kind == ItemKind::Shape) {
+                let width = overrun(mark.extent, page).width;
+                let height = overrun(mark.bounds, page).height;
+                let by = width.max(height);
+                if by <= rule_overhang().saturating_add(EPSILON) {
+                    continue;
+                }
+                let code = if width > height {
+                    Code::HorizontalOverflow
+                } else {
+                    Code::VerticalOverflow
+                };
+                let largest = marks.entry(*part).or_insert((by, code));
+                if by > largest.0 {
+                    *largest = (by, code);
+                }
+            }
+        }
+        for (part, (by, code)) in marks {
+            let span = site
+                .block(part)
+                .map_or_else(|| site.first_span(), |block| block.span);
+            let message = format!(
+                "a mark in slot `{}` extends {by} past the edge of the page",
+                site.slot.name
+            );
+            self.diagnostics.push(
+                Diagnostic::new(code, message)
+                    .at(span, String::from("the page cuts off part of this mark"))
+                    .help(String::from(
+                        "remove the mark or use a theme with more space around the text",
+                    ))
+                    .on_slide(site.reference()),
+            );
         }
     }
 
@@ -1143,6 +1190,43 @@ mod tests {
         assert_eq!(found(vec![rule(-250, 400_250)]), Vec::new());
         let bled = found(vec![rule(-1_250, 401_250)]);
         assert_eq!(bled, vec![wider("2.000pt", 1)]);
+    }
+
+    #[test]
+    fn a_mark_can_leave_its_column_but_must_stay_on_the_page() {
+        let mut theme = theme();
+        theme.inline.mark.underline = Some(crate::theme::Underline {
+            extent: mp(5_000),
+            ..crate::theme::Underline::default()
+        });
+        let deck = deck(vec![paragraph(1, "first"), paragraph(3, "marked")]);
+        let mark = |left, top, bottom| Leaf {
+            owner: Some(BoxIndex(1)),
+            kind: ItemKind::Shape,
+            bounds: leaf((left, top), (30_000, bottom - top)).bounds,
+            ..leaf((left, top), (30_000, 0))
+        };
+        let found = |items: Vec<Leaf>| {
+            let content = region(50_000, &[20_000, 50_000], &[]);
+            report_on(&theme, &deck, &measurement(vec![content], items))
+        };
+        let low = mark(0, PAGE_HEIGHT - 1_000, PAGE_HEIGHT + 2_000);
+        let high = mark(0, -1_000, 1_000);
+        let side = mark(-4_000, 0, 2_000);
+        for (item, code, by) in [
+            (low.clone(), Code::VerticalOverflow, "2.000pt"),
+            (high, Code::VerticalOverflow, "1.000pt"),
+            (side, Code::HorizontalOverflow, "4.000pt"),
+        ] {
+            let result = found(vec![item]);
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].code, code);
+            assert!(result[0].message.contains(by));
+            assert_eq!(result[0].primary.as_ref().unwrap().span, Span::line(3, 1));
+        }
+        assert_eq!(found(vec![mark(-250, 0, PAGE_HEIGHT + 250)]), Vec::new());
+        assert_eq!(found(vec![mark(372_000, 0, 2_000)]), Vec::new());
+        assert_eq!(found(vec![low.clone(), low]).len(), 1);
     }
 
     #[test]

@@ -194,7 +194,12 @@ const fn shift_factor(valign: VerticalAlign) -> &'static str {
     }
 }
 
-/// How far a shape of the content can pass each side of its box: the reach of a mark past its text, or half a table rule.
+/// A table rule lies on the edge of a cell.
+pub(crate) fn rule_overhang() -> Length {
+    half(TABLE_RULE)
+}
+
+/// A shape can extend beyond its box by the reach of a mark or half a table rule.
 #[must_use]
 pub fn bleed(theme: &Theme) -> Length {
     let InlineStyles {
@@ -204,7 +209,7 @@ pub fn bleed(theme: &Theme) -> Length {
         link,
         mark,
     } = &theme.inline;
-    let mut reach = half(TABLE_RULE);
+    let mut reach = rule_overhang();
     for style in [emphasis, strong, code, link, mark] {
         if let Some(marker) = &style.marker {
             reach = reach.max(marker.extent);
