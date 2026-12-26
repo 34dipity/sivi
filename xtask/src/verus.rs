@@ -9,16 +9,16 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-/// The pinned release, whose assets `fetch` downloads and whose digest it checks.
+/// The release the image installs and the reports must identify.
 pub const VERSION: &str = "0.2026.10.04.426d8b0";
 pub const COMMIT: &str = "426d8b01e7ffb910a36c15e1f870ff985bb61eef";
-pub const RELEASE_TAG: &str = "release/0.2026.10.04.426d8b0";
 
 /// The Rust toolchain the release drives, which `rustup` must hold.
 pub const TOOLCHAIN: &str = "1.98.1";
 
 /// Where the proof image installs the release.
-pub const INSTALL: &str = "/opt/sivi/verus";
+const INSTALL: &str = "/opt/sivi/verus";
+const DRIVER: &str = "verus-x86-linux/verus";
 
 /// The crate root Verus verifies.
 pub const SOURCE: &str = "crates/sivi-core/src/lib.rs";
@@ -27,32 +27,6 @@ pub const EDITION: &str = "2024";
 
 /// A crate whose one specification is false, which Verus must refuse.
 pub const NEGATIVE: &str = "xtask/proofs/verus-negative/src/lib.rs";
-
-/// One release asset of the pinned version.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Asset {
-    pub platform: &'static str,
-    pub file: &'static str,
-    pub sha256: &'static str,
-    /// The directory the archive unpacks to.
-    pub directory: &'static str,
-}
-
-/// The assets of the pinned release, by `target_os` and `target_arch`.
-pub const ASSETS: [Asset; 2] = [
-    Asset {
-        platform: "macos-aarch64",
-        file: "verus-0.2026.10.04.426d8b0-arm64-macos.zip",
-        sha256: "83cafc50284caea07fa8762df04b00cc0af441f25cdf1631d6c30987c65af446",
-        directory: "verus-arm64-macos",
-    },
-    Asset {
-        platform: "linux-x86_64",
-        file: "verus-0.2026.10.04.426d8b0-x86-linux.zip",
-        sha256: "624018662868563a7bec0dd07be5e4dd0c3d61124b4b55105765884bf2d4d1a0",
-        directory: "verus-x86-linux",
-    },
-];
 
 #[derive(Debug, Deserialize)]
 struct Report {
@@ -80,79 +54,21 @@ struct Identity {
     commit: String,
 }
 
-/// The asset for this host.
-///
-/// # Errors
-///
-/// Returns an error when the release has no build for this host.
-pub fn asset() -> Result<Asset> {
-    let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
-    ASSETS
-        .into_iter()
-        .find(|asset| asset.platform == platform)
-        .with_context(|| format!("the pinned Verus release has no build for {platform}"))
-}
-
-fn driver(root: &Path) -> Result<PathBuf> {
-    let asset = asset()?;
-    Ok(root.join(INSTALL).join(asset.directory).join("verus"))
-}
-
-/// Downloads, checks, and unpacks the pinned release unless its driver is already present.
-///
-/// # Errors
-///
-/// Returns an error when the download fails, the digest differs, or the archive cannot be unpacked.
-pub fn fetch(root: &Path) -> Result<()> {
-    let asset = asset()?;
-    let install = root.join(INSTALL);
-    if fs::is_file(&driver(root)?)? {
-        return Ok(());
-    }
-    fs::create_dir_all(&install)?;
-    let mut download = Tool::Gh.command(root);
-    download
-        .args([
-            "release",
-            "download",
-            RELEASE_TAG,
-            "-R",
-            "verus-lang/verus",
-            "-p",
-            asset.file,
-            "--clobber",
-            "-D",
-        ])
-        .arg(&install);
-    crate::tool::succeed(&mut download, "gh release download")?;
-    let archive = install.join(asset.file);
-    let actual = crate::fonts::digest(&fs::read(&archive)?);
+fn driver(install: &Path) -> Result<PathBuf> {
+    let path = install.join(DRIVER);
     ensure!(
-        actual == asset.sha256,
-        "{} has the digest {actual}, not the pinned {}",
-        archive.display(),
-        asset.sha256
+        fs::is_file(&path)?,
+        "the offline image needs the Verus driver at {}",
+        path.display()
     );
-    let mut unpack = Tool::Ouch.command(root);
-    unpack
-        .args(["--quiet", "--yes", "decompress"])
-        .arg(&archive)
-        .arg("--dir")
-        .arg(&install);
-    crate::tool::succeed(&mut unpack, "ouch decompress")?;
-    ensure!(
-        fs::is_file(&driver(root)?)?,
-        "the unpacked release holds no driver at {}",
-        driver(root)?.display()
-    );
-    Ok(())
+    Ok(path)
 }
 
 fn run(root: &Path, source: &str, crate_name: &str) -> Result<Report> {
     let mut command = Tool::Rustup.command(root);
     command
         .args(["run", TOOLCHAIN])
-        .arg(driver(root)?)
+        .arg(driver(Path::new(INSTALL))?)
         .args([
             "--crate-type=lib",
             &format!("--crate-name={crate_name}"),
@@ -200,7 +116,6 @@ pub fn verify(root: &Path) -> Result<()> {
         "the toolchain {TOOLCHAIN} Verus drives is unavailable; found: {}",
         version.trim()
     );
-    fetch(root)?;
     let report = run(root, SOURCE, CRATE_NAME)?;
     require_identity(&report)?;
     ensure!(
@@ -227,7 +142,21 @@ pub fn verify(root: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ASSETS, Report};
+    use super::{INSTALL, Report, VERSION};
+
+    #[test]
+    fn the_image_must_contain_the_verus_driver() {
+        let root = tempfile::tempdir().unwrap();
+        let driver = root.path().join("verus-x86-linux/verus");
+        let missing = super::driver(root.path());
+        let path = driver.display().to_string();
+        assert!(matches!(missing, Err(error) if error.to_string().contains(&path)));
+        let other = tempfile::tempdir().unwrap();
+        crate::fs::create_dir_all(&other.path().join("verus-x86-linux/verus")).unwrap();
+        super::driver(other.path()).unwrap_err();
+        crate::fs::write(&driver, b"driver").unwrap();
+        assert_eq!(super::driver(root.path()).unwrap(), driver);
+    }
 
     #[test]
     fn the_report_reads_its_outcome_and_identity() {
@@ -247,10 +176,19 @@ mod tests {
     }
 
     #[test]
-    fn every_asset_pins_a_digest() {
-        for asset in ASSETS {
-            assert_eq!(asset.sha256.len(), 64);
-            assert!(asset.file.contains(super::VERSION));
-        }
+    fn the_image_recipe_alone_pins_the_verus_archive() {
+        let recipe = include_str!("../proofs/rust/Dockerfile");
+        let digest = recipe
+            .lines()
+            .find_map(|line| line.strip_prefix("ARG VERUS_SHA256="))
+            .unwrap();
+        assert_eq!(digest.len(), 64);
+        assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        let archive = format!("/release/{VERSION}/verus-{VERSION}-x86-linux.zip /tmp/verus.zip");
+        assert!(recipe.lines().any(|line| {
+            line.starts_with("ADD --checksum=sha256:${VERUS_SHA256} ") && line.ends_with(&archive)
+        }));
+        assert!(recipe.contains(&format!("unzip -q /tmp/verus.zip -d {INSTALL}")));
+        assert!(!include_str!("verus.rs").contains(digest));
     }
 }

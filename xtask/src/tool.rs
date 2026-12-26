@@ -88,8 +88,6 @@ pub enum Tool {
     Zizmor,
     Git,
     Dotfiles,
-    Gh,
-    Ouch,
     Rustup,
     /// Docker, which hosts the verifiers that ship as Java programs.
     Docker,
@@ -108,8 +106,6 @@ impl Tool {
             Self::Zizmor => "zizmor",
             Self::Git => "git",
             Self::Dotfiles => "dotfiles",
-            Self::Gh => "gh",
-            Self::Ouch => "ouch",
             Self::Rustup => "rustup",
             Self::Docker => "docker",
             Self::Timeout => TIMEOUT_PROGRAM,
