@@ -12,8 +12,7 @@ It runs no proofs, Miri, fuzzing, mutation campaigns, stress repeats, or tests o
 
 Pull-request CI runs the same fast gate on `ubuntu-26.04` through `cargo xtask ci check`.
 That command already runs the workspace tests, so CI needs no second Linux test job.
-The `ci-success` and `required` summaries keep their names and depend only on the fast gate.
-CodeQL and dependency review retain their existing workflows.
+The ruleset of `main` requires three jobs: `required`, `CodeQL required`, and `Dependency review`.
 Dispatch the same workflow with `native_tests` enabled to investigate macOS and Windows without starting the proof inventory.
 
 Keep harnesses, models, fuzz targets, corpora, and obligation declarations with the changes they describe.
