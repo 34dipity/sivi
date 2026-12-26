@@ -6,29 +6,30 @@ date: 2026-10-22
 
 ## Context
 
-Every push and pull request ran all verifiers, the mutation campaigns, and three operating systems.
-Daily work waited for evidence that only a release needs.
-[Issue 11](https://github.com/34dipity/sivi/issues/11) records the cost.
+[Issue 11](https://github.com/34dipity/sivi/issues/11) records the cost of running every verifier on each push.
+An early failure in a full run can also hide the result of a later verifier.
 
 ## Decision
 
-`cargo xtask push-check` runs the fast gate on the current host: formatting, lints, structure, tests, and dependency checks.
-Pull-request CI repeats that gate on `ubuntu-26.04`, and one `required` job judges the results.
-[Release check](../../.github/workflows/release-check.yml) runs the fast gate, every verifier, mutation testing, and native tests on the exact candidate.
-A publication requires its success.
-The [container boundary](bounded-container-verification.md) governs how the verifiers run.
+Run the fast gate on push and in pull requests.
+For a release, run [Release check](../../.github/workflows/release-check.yml) on the candidate with no verifier selected.
+Require the fast gate, every verifier, mutation testing, and native tests to pass.
+Keep [container limits](bounded-container-verification.md) in both modes.
+
+A manual selection runs one verifier and skips native tests.
+Only the complete run can qualify a release.
 
 ## Alternatives
 
-Heavy checks selected by changed path would keep their delay in daily work.
-A release without heavy checks would lack their evidence.
+Path selection adds work to daily checks.
+Requiring the full run for an image change delays feedback.
 
 ## Consequences
 
-A proof failure, a surviving mutant, or a platform defect can reach `main`, where it blocks the next release.
-A heavy check that has not run supplies no evidence.
+A defect may reach `main` and block a release.
+A successful focused job still leaves the release gate closed.
 
 ## Confirmation
 
-`release-success` fails when any candidate job fails or skips.
-Reconsider the split when a heavy check fits within the fast gate's time.
+`release-success` fails for a focused run or any failed or skipped candidate job.
+Reconsider the split when a heavy check fits the fast gate.

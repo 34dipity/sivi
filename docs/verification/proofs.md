@@ -4,6 +4,7 @@
 The [verification decision](../adr/one-verifier-per-class-of-property.md) assigns each class of property to a verifier.
 The complete inventory runs at the [release gate](../../.github/workflows/release-check.yml), including mutation testing, and on demand through the [bounded local route](../../CONTRIBUTING.md#on-demand-heavy-checks).
 Push hooks and pull-request CI run only the fast gate.
+The [focused workflow](../../CONTRIBUTING.md#on-demand-heavy-checks) runs one verifier without qualifying a release.
 Unrun heavy checks remain unverified until a candidate run supplies their evidence.
 
 | Verifier | Pinned version | Obligations | Negative control |

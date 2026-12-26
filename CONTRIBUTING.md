@@ -24,6 +24,7 @@ A heavy check that has not run is unverified.
 ## Release gate
 
 Dispatch [Release check](.github/workflows/release-check.yml) for the exact candidate ref before publishing it.
+Leave `verifier` empty for the full check.
 The Linux acceptance job runs `just release-check`: the fast gate, the newest advisories, and the complete `just proofs` inventory, including mutation testing.
 The workflow also runs native tests on `macos-26` and `windows-2025`.
 `release-success` requires every candidate job to succeed.
@@ -34,6 +35,12 @@ The [proof inventory](docs/verification/proofs.md) lists Kani, Verus, model chec
 The project prepares and runs those tools in pinned, bounded containers, including the additional Rust toolchains and SWI-Prolog.
 
 ## On-demand heavy checks
+
+To inspect one verifier on GitHub, dispatch [Release check](.github/workflows/release-check.yml) with its name in `verifier`.
+For example, run `gh workflow run release-check.yml --ref BRANCH -f verifier=quint`.
+Read the result of the selected verifier job.
+The workflow skips native tests, and `release-success` fails because the run covers only one verifier.
+The focused job stops after 20 minutes.
 
 Use `just proofs`, `just proofs --only STEP`, `just mutants`, and `just fuzz TARGET RUNS` when their results guide development.
 These commands are outside the push and pull-request gates.

@@ -2,12 +2,18 @@ name: Release check
 
 on:
   workflow_dispatch:
+    inputs:
+      verifier:
+        description: Leave blank for a full candidate check or enter one verifier name.
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-check-${{ github.ref }}
+  group: release-check-${{ github.ref }}-${{ inputs.verifier }}
   cancel-in-progress: false
 
 env:
@@ -16,9 +22,9 @@ env:
 
 jobs:
   acceptance:
-    name: Complete candidate verification
+    name: ${{ inputs.verifier != '' && 'Selected verifier' || 'Complete candidate verification' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 360
+    timeout-minutes: ${{ inputs.verifier != '' && 20 || 360 }}
     env:
       CARGO_BUILD_JOBS: "2"
     steps:
@@ -36,11 +42,17 @@ jobs:
           shared-key: sivi-release-v1
           cache-bin: false
       - name: Run the fast gate and every verifier, including mutation testing
+        if: inputs.verifier == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: mise x -- just release-check
+      - name: Run one verifier
+        if: inputs.verifier != ''
+        env:
+          VERIFIER: ${{ inputs.verifier }}
+        run: mise x -- cargo xtask proofs --only "$VERIFIER"
       - name: Preserve verification evidence
-        if: always()
+        if: always() && inputs.verifier == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: proof-evidence
@@ -56,6 +68,7 @@ jobs:
 
   test:
     name: Native tests (${{ matrix.os }})
+    if: inputs.verifier == ''
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +96,10 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
+      - name: Reject focused runs as release candidates
+        env:
+          VERIFIER: ${{ inputs.verifier }}
+        run: test -z "$VERIFIER"
       - name: Require every job to succeed
         env:
           NEEDS: ${{ toJSON(needs) }}
