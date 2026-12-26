@@ -629,7 +629,6 @@ impl Emitter<'_> {
         self.expected.regions.push(ExpectedRegion {
             slide: slide_index,
             region: region_index,
-            bounds,
             split_points,
         });
     }
@@ -1338,10 +1337,9 @@ mod tests {
         assert_eq!(emitted.expected.regions[1].slide, SlideIndex(0));
         assert_eq!(emitted.expected.regions[1].region, RegionIndex(1));
         assert_eq!(emitted.expected.regions[1].split_points, 2);
-        assert_eq!(
-            emitted.expected.regions[1].bounds,
-            region(HEIGHT_MILLIPOINTS)
-        );
+        let held = Held::Region(RegionIndex(1));
+        let (_, placed) = emitted.expected.find(SlideIndex(0), held).unwrap();
+        assert_eq!(placed.bounds, region(HEIGHT_MILLIPOINTS));
         assert_eq!(emitted.assets.len(), 1);
         assert_eq!(
             emitted.assets[0].path,

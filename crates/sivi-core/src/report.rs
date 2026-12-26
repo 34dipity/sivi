@@ -65,8 +65,9 @@ impl Site<'_> {
         let apart = height.max(required).saturating_sub(height.min(required));
         let mut room = self.bounds;
         room.size.height = room.size.height.max(required);
-        let past = overrun(self.frame, room).height;
-        fit(apart.max(past), Length::ZERO, EPSILON) != Fit::Fits
+        let past = overrun(self.frame, room);
+        let sides = past.width.max(overrun(room, self.frame).width);
+        fit(apart.max(past.height).max(sides), Length::ZERO, EPSILON) != Fit::Fits
     }
 
     /// How far each block passes the two sides of its box together.
@@ -687,13 +688,20 @@ impl<'a> Reporter<'a> {
             Diagnostic::new(
                 Code::OracleDisagreement,
                 format!(
-                    "the frame of slot `{}` lies elsewhere than its measure says",
+                    "the frame of slot `{}` disagrees with its measured layout",
                     site.slot.name
                 ),
             )
             .at(site.first_span(), String::from("the content measured here"))
             .note(format!(
-                "content needs {} by the measure; its frame is {} tall at {}, and the region {} at {}",
+                "the frame is {} wide at x = {} and the region is {} wide at x = {}",
+                site.frame.size.width,
+                site.frame.origin.x,
+                site.bounds.size.width,
+                site.bounds.origin.x
+            ))
+            .note(format!(
+                "content needs {} in height, the frame is {} tall at y = {} and the region is {} tall at y = {}",
                 site.measure.required,
                 site.frame.size.height,
                 site.frame.origin.y,
@@ -1284,6 +1292,30 @@ mod tests {
         assert_eq!(number.len(), 1);
         assert_eq!(number[0].code, Code::DecorOverflow);
         assert!(number[0].message.contains("14.000pt"));
+    }
+
+    #[test]
+    fn a_frame_must_match_both_sides_of_the_declared_box() {
+        let deck = deck(vec![paragraph(1, "a")]);
+        let found = |x, width| {
+            let mut measured = measurement(vec![region(40_000, &[40_000], &[])], Vec::new());
+            let frame = leaf((x, 0), (width, 40_000)).bounds;
+            let page = PageNumber(1);
+            measured.boxes = vec![PlacedBox { page, frame }; 2];
+            report(&deck, &measured)
+        };
+        assert_eq!(found(10, REGION_WIDTH), Vec::new());
+        for (x, width) in [
+            (11, REGION_WIDTH),
+            (-11, REGION_WIDTH),
+            (0, 399_989),
+            (0, 400_011),
+        ] {
+            let result = found(x, width);
+            assert_eq!(result.len(), 1);
+            assert_eq!(result[0].code, Code::OracleDisagreement);
+            assert!(result[0].notes[0].contains("400.000pt wide"));
+        }
     }
 
     #[test]

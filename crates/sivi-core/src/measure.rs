@@ -59,13 +59,11 @@ impl Expected {
     }
 }
 
-/// One bound region the emitter placed, with the box it may fill.
+/// The measurements the emitter requests for a region.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct ExpectedRegion {
     pub slide: SlideIndex,
     pub region: RegionIndex,
-    /// The box of the region on its page.
-    pub bounds: Rect,
     /// How many split points the content has, which is how many prefixes the marker carries.
     pub split_points: u32,
 }
