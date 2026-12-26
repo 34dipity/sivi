@@ -676,6 +676,24 @@ fn a_period_at_the_end_of_a_right_aligned_line_stays_inside_the_block_without_ov
 }
 
 #[test]
+fn a_word_wider_than_its_block_passes_the_sides_that_its_alignment_leaves_free() {
+    let word = |align: &str| {
+        let text = "W".repeat(20);
+        let body = format!("block(width: 100pt, {{ set align({align}); [{text}] }})");
+        drawn(ItemKind::Text, &body).unwrap()[0]
+    };
+    let [left, center, right] = ["left", "center", "right"].map(word);
+    let excess = left.size.width.saturating_sub(pt(100));
+    assert!(excess > pt(50), "{left:?}");
+    let before = |line: Rect| pt(20).saturating_sub(line.origin.x);
+    assert!(before(left) <= Length::ZERO, "{left:?}");
+    assert!(before(center) > pt(20), "{center:?}");
+    assert!(center.right().unwrap() > pt(140), "{center:?}");
+    assert!(before(right) > pt(50), "{right:?}");
+    assert!(right.right().unwrap() <= pt(120), "{right:?}");
+}
+
+#[test]
 fn the_line_beside_a_block_is_centered_on_its_edge_until_an_outset_moves_it_inside() {
     let bar = |outset: &str| {
         let body = format!(
