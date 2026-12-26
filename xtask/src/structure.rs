@@ -49,12 +49,10 @@ const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build
 pub struct Harnesses {
     /// The proofs, which must pass.
     pub proofs: Vec<String>,
-    /// The rejecting probes, named `rejects_*`, which must fail on their assertion.
+    /// Fixed examples that still carry `#[kani::proof]`.
     pub probes: Vec<String>,
     /// Whether an enabled unit test checks a fixed input.
     pub has_example: bool,
-    /// Test names that can take over a fixed input from a Kani probe.
-    pub examples: Vec<String>,
     /// The free functions that carry a Verus specification, which the manifest declares under `verus`.
     pub specifications: Vec<String>,
 }
@@ -144,7 +142,6 @@ impl Visit<'_> for KaniHarnesses {
             && admits_tests(&item.attrs)
         {
             self.found.has_example = true;
-            self.found.examples.push(name.clone());
         }
         if item.attrs.iter().any(is_kani_proof) {
             let qualified = self.qualified(&name);
@@ -301,19 +298,14 @@ fn rule_findings(root: &Path, findings: &mut Vec<String>) -> Result<()> {
     let core_source = root.join(CORE).join("src");
     let discovered = crate::proofs::discover(root)?;
     let manifest = crate::obligations::load(root)?;
-    let sources = |source: &str| fs::read_to_string(&root.join(source));
-    findings.extend(crate::proofs::inventory_findings(
-        &discovered,
-        &manifest,
-        &sources,
-    ));
+    findings.extend(crate::proofs::declaration_findings(&discovered, &manifest));
     for (path, found) in &discovered {
         if found.proofs.is_empty() {
             findings.push(format!(
                 "{path}: a rule module proves its decision with a `#[kani::proof]` harness in the same file"
             ));
         }
-        if found.probes.is_empty() && !found.has_example {
+        if !found.has_example {
             findings.push(format!(
                 "{path}: a rule module shows a fixed input in an enabled `rejects_*` test"
             ));
