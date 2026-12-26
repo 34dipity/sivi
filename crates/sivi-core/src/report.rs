@@ -915,6 +915,7 @@ mod tests {
     fn leaf(origin: (i64, i64), size: (i64, i64)) -> Leaf {
         Leaf {
             page: PageNumber(1),
+            owner: None,
             kind: ItemKind::Text,
             bounds: Rect::new(
                 Point {

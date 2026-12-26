@@ -8,7 +8,7 @@ use sivi_core::measure::{
     Expected, ExpectedBox, ExpectedRegion, Held, ItemKind, PageCount, PageNumber, Paint as Shown,
     Tint,
 };
-use sivi_core::protocol::{RegionIndex, SlideIndex};
+use sivi_core::protocol::{BoxIndex, RegionIndex, SlideIndex};
 use sivi_core::syntax_theme::{FUNCTIONS, KEYWORDS, PALETTE_SIZE, Scheme, Variant};
 use sivi_core::theme::Color;
 use sivi_typst::world::Asset;
@@ -288,23 +288,45 @@ fn a_missing_marker_is_an_error_and_never_a_verdict() {
     );
 }
 
-/// What the adapter must read back from a page that holds the first box alone.
-fn one_box() -> Expected {
+/// What the adapter must read back from a page that holds the first `count` boxes and nothing else.
+fn boxes(count: usize) -> Expected {
+    let placed = ExpectedBox {
+        slide: SlideIndex(0),
+        holds: Held::Region(RegionIndex(0)),
+        bounds: region(0, 0, (10, 10, 200, 100), 1).bounds,
+    };
     Expected {
-        boxes: vec![ExpectedBox {
-            slide: SlideIndex(0),
-            holds: Held::Region(RegionIndex(0)),
-            bounds: region(0, 0, (10, 10, 200, 100), 1).bounds,
-        }],
+        boxes: vec![placed; count],
         ..Expected::default()
     }
+}
+
+#[test]
+fn an_item_belongs_to_the_innermost_labelled_box_around_it() {
+    let nested = "#block[inner] <sivi-b-1>";
+    let source = format!("{PAGE}#block[outer {nested}] <sivi-b-0>\n#block[neither]\n");
+    let found = measure(&build(&source).unwrap().document, &boxes(2)).unwrap();
+    let words: Vec<_> = found
+        .by_owner()
+        .into_iter()
+        .map(|(owner, items)| (owner, items[0].text.clone().unwrap(), items.len()))
+        .collect();
+    let row = |owner: Option<usize>, word: &str| (owner.map(BoxIndex), word.to_owned(), 1);
+    assert_eq!(
+        words,
+        vec![
+            row(None, "neither"),
+            row(Some(0), "outer"),
+            row(Some(1), "inner")
+        ]
+    );
 }
 
 #[test]
 fn a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict() {
     let bare = build(&format!("{PAGE}#block(width: 200pt)[x]")).unwrap();
     assert_eq!(
-        measure(&bare.document, &one_box()),
+        measure(&bare.document, &boxes(1)),
         Err(ReadBackError::MissingMarker {
             label: "sivi-b-0".to_owned()
         })
@@ -312,7 +334,7 @@ fn a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict(
     let labelled = "#block(width: 20pt)[x] <sivi-b-0>\n";
     let twice = build(&format!("{PAGE}{labelled}{labelled}")).unwrap();
     assert_eq!(
-        measure(&twice.document, &one_box()),
+        measure(&twice.document, &boxes(1)),
         Err(ReadBackError::DuplicateMarker {
             label: "sivi-b-0".to_owned()
         })
@@ -326,7 +348,7 @@ fn a_labelled_block_keeps_its_whole_height_only_where_the_area_around_it_has_roo
         let source = format!(
             "{PAGE}#place(top + left, dx: 10pt, dy: 20pt, block(width: 80pt, height: {around}, place(top + left, dy: 5pt, {body})))"
         );
-        let found = measure(&build(&source).unwrap().document, &one_box()).unwrap();
+        let found = measure(&build(&source).unwrap().document, &boxes(1)).unwrap();
         assert_eq!(found.boxes[0].page, PageNumber(1));
         found.boxes[0].frame
     };

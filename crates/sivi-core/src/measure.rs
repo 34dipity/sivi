@@ -1,8 +1,9 @@
 //! What the Typst adapter reports back about a compiled deck, as values the report rules decide on.
 
 use crate::length::{Length, Rect};
-use crate::protocol::{RegionIndex, SlideIndex};
+use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
 use crate::theme::Color;
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -156,6 +157,8 @@ pub enum Paint {
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Leaf {
     pub page: PageNumber,
+    /// The innermost box around the item, or nothing when no box holds it.
+    pub owner: Option<BoxIndex>,
     pub kind: ItemKind,
     pub bounds: Rect,
     /// The text a text item shows, for the checks that read what a line starts with.
@@ -185,6 +188,18 @@ pub struct Measurement {
     /// Every text, shape, and image item of every page.
     pub leaves: Vec<Leaf>,
     pub missing_glyphs: Vec<MissingGlyph>,
+}
+
+impl Measurement {
+    /// The items of each box, and under `None` the items that lie in no box.
+    #[must_use]
+    pub fn by_owner(&self) -> BTreeMap<Option<BoxIndex>, Vec<&Leaf>> {
+        let mut items: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for leaf in &self.leaves {
+            items.entry(leaf.owner).or_default().push(leaf);
+        }
+        items
+    }
 }
 
 #[cfg(test)]

@@ -20,11 +20,12 @@ use typst_layout::PagedDocument;
 
 const NOTDEF_GLYPH: u16 = 0;
 
-/// Where a walk stands: the transform to the page and the box, in page coordinates, that the enclosing groups show.
-#[derive(Clone, Copy)]
+/// Where a walk stands: the transform to the page, the box in page coordinates that the enclosing groups show, and the innermost labelled box.
+#[derive(Clone, Copy, Default)]
 struct Place {
     transform: Transform,
     clip: Option<TypstRect>,
+    owner: Option<BoxIndex>,
 }
 
 /// What a walk over the pages found.
@@ -36,25 +37,25 @@ pub struct Found {
 }
 
 impl Found {
-    /// Records the frame of `group`, which lands on the page through `transform`, when its label names a box.
+    /// The box that the label of `group` names, after recording its frame, which lands on the page through `transform`.
     fn enter(
         &mut self,
         group: &GroupItem,
         transform: Transform,
         page: PageNumber,
-    ) -> Result<(), ReadBackError> {
+    ) -> Result<Option<BoxIndex>, ReadBackError> {
         let named = |label: Label| BoxIndex::named(&label.resolve());
         let Some(index) = group.label.and_then(named) else {
-            return Ok(());
+            return Ok(None);
         };
         let whole = TypstRect::from_pos_size(TypstPoint::zero(), group.frame.size());
         let uncut = Place {
             transform,
-            clip: None,
+            ..Place::default()
         };
         let frame = bounds(whole, uncut, page)?;
         match self.boxes.insert(index, PlacedBox { page, frame }) {
-            None => Ok(()),
+            None => Ok(Some(index)),
             Some(_) => Err(ReadBackError::DuplicateMarker {
                 label: BoxLabel::new(index).to_string(),
             }),
@@ -77,10 +78,7 @@ pub fn read(document: &PagedDocument) -> Result<Found, ReadBackError> {
         })?;
         walk(
             &page.frame,
-            Place {
-                transform: Transform::identity(),
-                clip: None,
-            },
+            Place::default(),
             PageNumber(number),
             &mut found,
         )?;
@@ -185,21 +183,27 @@ fn walk(
             transform: place
                 .transform
                 .pre_concat(Transform::translate(position.x, position.y)),
-            clip: place.clip,
+            ..place
         };
         match item {
             FrameItem::Group(group) => {
                 let transform = placed.transform.pre_concat(group.transform);
-                found.enter(group, transform, page)?;
+                let owner = found.enter(group, transform, page)?.or(placed.owner);
                 let clip = group.clip.as_ref().map_or(placed.clip, |curve| {
                     Some(clipped(on_page(curve.bbox(None), transform), placed.clip))
                 });
-                walk(&group.frame, Place { transform, clip }, page, found)?;
+                let inside = Place {
+                    transform,
+                    clip,
+                    owner,
+                };
+                walk(&group.frame, inside, page, found)?;
             }
             FrameItem::Text(text) => {
                 missing_glyphs(text, page, &mut found.missing);
                 found.leaves.push(Leaf {
                     page,
+                    owner: placed.owner,
                     kind: ItemKind::Text,
                     bounds: bounds(text.bbox(), placed, page)?,
                     text: Some(text.text.to_string()),
@@ -210,6 +214,7 @@ fn walk(
             FrameItem::Shape(shape, _) => {
                 found.leaves.push(Leaf {
                     page,
+                    owner: placed.owner,
                     kind: ItemKind::Shape,
                     bounds: bounds(shape.bbox(true), placed, page)?,
                     text: None,
@@ -225,6 +230,7 @@ fn walk(
                 let local = TypstRect::new(TypstPoint::zero(), TypstPoint::new(size.x, size.y));
                 found.leaves.push(Leaf {
                     page,
+                    owner: placed.owner,
                     kind: ItemKind::Image,
                     bounds: bounds(local, placed, page)?,
                     text: None,
