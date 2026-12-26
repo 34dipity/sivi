@@ -141,10 +141,11 @@ pub fn distinct_states(report: &str) -> Result<Option<u64>> {
 /// Returns an error when the report names a count that is not a number.
 pub fn witnessed(report: &str, name: &str) -> Result<Option<u64>> {
     let Some(count) = report.lines().find_map(|line| {
-        let rest = line
-            .strip_prefix(name)?
-            .strip_prefix(" was witnessed in ")?;
-        Some(rest.split_once(' ')?.0)
+        let rest = line.strip_prefix(name)?;
+        let count = rest
+            .strip_prefix(" was observed in ")
+            .or_else(|| rest.strip_prefix(" was witnessed in "))?;
+        Some(count.split_once(" trace(s) out of ")?.0)
     }) else {
         return Ok(None);
     };
@@ -550,6 +551,21 @@ mod tests {
             states(std::str::from_utf8(text).unwrap()).unwrap()
         );
         assert_eq!(settled(&once).unwrap(), once);
+    }
+
+    #[test]
+    fn both_quint_reports_identify_the_exact_observation_and_count() {
+        for verb in ["observed", "witnessed"] {
+            let report = |count: &str| {
+                format!(
+                    "Observations:\nboundFollower was {verb} in {count} trace(s) out of 100 explored ({count}.00%)\n"
+                )
+            };
+            assert_eq!(witnessed(&report("42"), "boundFollower").unwrap(), Some(42));
+            assert_eq!(witnessed(&report("0"), "boundFollower").unwrap(), Some(0));
+            assert_eq!(witnessed(&report("42"), "bound").unwrap(), None);
+            witnessed(&report("x"), "boundFollower").unwrap_err();
+        }
     }
 
     #[test]
