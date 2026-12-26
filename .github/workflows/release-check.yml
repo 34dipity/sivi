@@ -62,7 +62,6 @@ jobs:
             target/proofs/container-build/*.log
             target/proofs/jobs/**/kani/*.json
             target/proofs/jobs/quint-*/**/*.json
-            target/proofs/jobs/prolog-*/*.json
           if-no-files-found: error
           retention-days: 5
 
