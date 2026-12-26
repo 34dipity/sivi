@@ -1,9 +1,9 @@
 //! The authoritative check: formatting, lints, the structural gates, the records, the tests, and the dependency checks.
 
-use crate::report::Report;
+use crate::report::{Report, Skipped};
 use crate::tool::{Tool, capture, succeed};
 use crate::{adr, code_themes, color_tables, diagnostics, fonts, fs, proofs, smt, structure};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -197,23 +197,26 @@ fn workflows(root: &Path) -> Result<()> {
     )
 }
 
-/// Runs `dotfiles repository <word>`, or notes its absence on a host without the owner's tools.
-fn repository(root: &Path, word: &str) -> Result<()> {
-    let mut command = Tool::Dotfiles.command(root);
-    command.args(["repository", word]);
-    match command.status() {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(anyhow::anyhow!(
-            "dotfiles repository {word} failed with {status}"
-        )),
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            eprintln!(
-                "repository: the `dotfiles` tool is absent on this host, so the generated files are checked only where it is installed"
-            );
-            Ok(())
+/// Turns the absence of a tool that the checkout does not pin into a skipped step.
+fn optional(outcome: Result<()>) -> Result<()> {
+    match outcome {
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|cause| cause.kind() == ErrorKind::NotFound) =>
+        {
+            Err(Skipped(format!("because this host lacks the tool: {error:#}")).into())
         }
-        Err(error) => Err(error).context("start dotfiles repository"),
+        outcome => outcome,
     }
+}
+
+/// Runs `dotfiles repository <word>`, which skips on a host without that tool.
+fn repository(root: &Path, word: &str) -> Result<()> {
+    optional(succeed(
+        Tool::Dotfiles.command(root).args(["repository", word]),
+        &format!("dotfiles repository {word}"),
+    ))
 }
 
 /// A named check, run from the root of the checkout.
@@ -344,8 +347,23 @@ pub fn generated(root: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fast_gate, generate, with_suffix};
+    use super::{fast_gate, generate, optional, with_suffix};
+    use crate::report::Report;
     use crate::{color_tables, diagnostics, fs, smt};
+    use anyhow::{Context, anyhow};
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn an_absent_optional_tool_skips_its_step_and_a_failing_one_refuses() {
+        let mut report = Report::default();
+        report.stage("absent", || {
+            optional(Err(Error::from(ErrorKind::NotFound)).context("start the tool"))
+        });
+        report.stage("present", || optional(Ok(())));
+        assert_eq!(report.summary("check"), "check: clean; skipped: absent");
+        report.stage("failing", || optional(Err(anyhow!("the tool failed"))));
+        assert_eq!(report.failures(), ["failing"]);
+    }
 
     #[test]
     fn the_fast_gate_refuses_each_stale_generated_file() {
