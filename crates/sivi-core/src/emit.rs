@@ -10,7 +10,7 @@ use crate::ir::{
     self, Alignment, AssetRef, Block, BlockBody, CodeBlock, Deck, Heading, HeadingLevel, Image,
     Inline, LinkDest, List, ListKind, Paragraph, Slide, Table,
 };
-use crate::length::{Length, Rect};
+use crate::length::{Length, Rect, Size};
 use crate::mark_rules;
 use crate::measure::{Expected, ExpectedBackdrop, ExpectedRegion};
 use crate::protocol::{
@@ -114,6 +114,7 @@ const TOP_SHIFT: &str = "0.0";
 const MIDDLE_SHIFT: &str = "0.5";
 const BOTTOM_SHIFT: &str = "1.0";
 const THOUSAND: i64 = 1000;
+const HALVES: i64 = 2;
 /// The heading levels of a slide title and of a section heading, which the PDF outline nests.
 const TITLE_LEVEL: u8 = 1;
 const SECTION_LEVEL: u8 = 2;
@@ -164,6 +165,16 @@ const fn align_name(align: Align) -> &'static str {
         Align::Center => "center",
         Align::Right => "right",
     }
+}
+
+/// The number of the page between the words of `pattern`.
+fn page_number(pattern: &str) -> String {
+    let counter = format!("(context counter(page).display({}))", lit(PAGE_NUMBERING));
+    pattern
+        .split(PAGE_NUMBER_PATTERN)
+        .map(|text| format!("text({})", lit(text)))
+        .collect::<Vec<_>>()
+        .join(&format!(" + {counter} + "))
 }
 
 const fn column_alignment(alignment: Alignment) -> &'static str {
@@ -288,7 +299,7 @@ impl Emitter<'_> {
         });
         if let Some(stack) = first {
             self.push(&format!(
-                "#set text(font: {}, fallback: false, top-edge: \"ascender\", bottom-edge: \"descender\"{lang})\n",
+                "#set text(font: {}, fallback: false, overhang: false, top-edge: \"ascender\", bottom-edge: \"descender\"{lang})\n",
                 self.families(&stack)
             ));
         }
@@ -386,21 +397,21 @@ impl Emitter<'_> {
         }
     }
 
-    fn page_number(&mut self, style: &StyleName, pattern: &str) -> String {
+    /// A line of the decor over the middle of its box, at the edge that `align` names whatever its text style says.
+    fn line(&mut self, size: Size, style: &StyleName, align: Align, content: &str) -> String {
         let Some(style) = self.theme.text_style(style) else {
             self.internal(format!(
-                "a page number names the style `{style}`, which the theme lacks"
+                "a decor names the style `{style}`, which the theme lacks"
             ));
             return String::new();
         };
-        let settings = self.settings(style, None);
-        let counter = format!("(context counter(page).display({}))", lit(PAGE_NUMBERING));
-        let content = pattern
-            .split(PAGE_NUMBER_PATTERN)
-            .map(|text| format!("text({})", lit(text)))
-            .collect::<Vec<_>>()
-            .join(&format!(" + {counter} + "));
-        format!("{{ {settings} par({content}) }}")
+        let settings = self.settings(style, Some(align));
+        format!(
+            "block(width: {}, height: {}, align({} + horizon, {{ {settings} par({content}) }}))",
+            size.width,
+            size.height,
+            align_name(align)
+        )
     }
 
     fn decor(&mut self, decor: &Decor) {
@@ -428,26 +439,14 @@ impl Emitter<'_> {
                 align,
                 format: pattern,
                 ..
-            } => {
-                let body = self.page_number(text, pattern);
-                format!(
-                    "block(width: {width}, height: {height}, align({} + horizon, {body}))",
-                    align_name(*align)
-                )
-            }
+            } => self.line(region.size, text, *align, &page_number(pattern)),
             Decor::Field {
                 text, align, field, ..
             } => {
-                let (Some(value), Some(style)) = (self.field(*field), self.theme.text_style(text))
-                else {
+                let Some(value) = self.field(*field) else {
                     return;
                 };
-                let settings = self.settings(style, Some(*align));
-                format!(
-                    "block(width: {width}, height: {height}, align({} + horizon, {{ {settings} par(text({})) }}))",
-                    align_name(*align),
-                    lit(&value)
-                )
+                self.line(region.size, text, *align, &format!("text({})", lit(&value)))
             }
         };
         self.push(&format!(
@@ -653,16 +652,19 @@ impl Emitter<'_> {
         format!("par({})", self.inlines(&paragraph.inlines))
     }
 
+    /// A quotation behind its bar, whose center the outset moves from the edge of the block to half the width of the bar inside.
     fn quote(&mut self, style: &TextStyle, align: Option<Align>, paragraph: &Paragraph) -> String {
-        let theme = self.theme;
-        let bar = self.rgb(&theme.quotes.bar);
+        let quotes = &self.theme.quotes;
+        let (indent, width) = (quotes.indent, quotes.bar_width);
+        let half = Length::from_millipoints(width.0.checked_div(HALVES).unwrap_or(0));
+        let outset = Length::ZERO.saturating_sub(half);
+        let bar = self.rgb(&quotes.bar);
         let inner = self.paragraph(paragraph);
         self.styled(
             style,
             align,
             &format!(
-                "block(width: 100%, inset: (left: {}), stroke: (left: {} + {bar}), {inner})",
-                theme.quotes.indent, theme.quotes.bar_width
+                "block(width: 100%, inset: (left: {indent}), outset: (left: {outset}), stroke: (left: {width} + {bar}), {inner})"
             ),
         )
     }
@@ -859,7 +861,7 @@ impl Emitter<'_> {
             }
         }
         format!(
-            "table(columns: {columns}, align: ({},), inset: {}, stroke: (bottom: {TABLE_RULE} + {rule}), table.header({},), {})",
+            "table(columns: {columns}, align: ({},), inset: {}, stroke: (rest: none, bottom: {TABLE_RULE} + {rule}), table.header({},), {})",
             alignments.join(", "),
             theme.tables.padding,
             header.join(", "),
@@ -1105,9 +1107,10 @@ pub fn typst_source(
 mod tests {
     use super::{AssetOrigin, DECK_ASSET_PREFIX, LineBoxes, typst_source};
     use crate::bind::bind;
+    use crate::diagnostic::Diagnostic;
     use crate::ir::{
-        AssetRef, Block, BlockBody, CodeBlock, Deck, Head, Heading, HeadingLevel, Image, Inline,
-        LinkDest, List, ListItem, ListKind, Paragraph, PlainText, Slide,
+        Alignment, AssetRef, Block, BlockBody, CodeBlock, Deck, Head, Heading, HeadingLevel, Image,
+        Inline, LinkDest, List, ListItem, ListKind, Paragraph, PlainText, Slide, Table, TableRow,
     };
     use crate::length::{Length, Point, Rect, Size};
     use crate::protocol::{RegionIndex, SlideIndex};
@@ -1143,6 +1146,8 @@ mod tests {
     fn theme() -> Theme {
         let mut theme = tiny();
         theme.typography.fallback = vec![family()];
+        theme.quotes.bar_width = Length::from_millipoints(3_000);
+        theme.quotes.indent = Length::from_millipoints(24_000);
         let mut page = crate::theme::fixture::master("page", &[]);
         page.slots = vec![
             Slot {
@@ -1405,6 +1410,15 @@ mod tests {
     }
 
     #[test]
+    fn a_page_number_takes_the_alignment_of_its_decor_and_not_of_its_text_style() {
+        let (theme, deck) = (theme(), sample());
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let held = "set align(right); par(text(\"p. \") + (context counter(page)";
+        assert_eq!(emitted.source.as_str().matches(held).count(), 2);
+    }
+
+    #[test]
     fn a_mark_paints_a_translucent_band_and_an_underline_can_lie_behind_the_text() {
         let mut theme = theme();
         theme.inline.mark.marker = Some(Marker {
@@ -1529,6 +1543,53 @@ mod tests {
                 .unwrap()
                 .contains("<key>name</key><string>Dracula</string>")
         );
+    }
+
+    /// The Typst source of one slide of the master `page` that holds `body` alone.
+    fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
+        let mut theme = theme();
+        for slot in theme.masters.iter_mut().flat_map(|page| &mut page.slots) {
+            slot.accepts = slot.accepts.with(body.kind());
+        }
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![block(body)])],
+        };
+        let bound = bind(&deck, &theme)?;
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default())?;
+        Ok(String::from(emitted.source.as_str()))
+    }
+
+    #[test]
+    fn punctuation_at_the_end_of_a_line_stays_inside_the_line() {
+        let source = source_of(BlockBody::Paragraph(Paragraph {
+            inlines: vec![Inline::Text(String::from("p."))],
+        }));
+        assert_eq!(source.unwrap().matches("overhang: false").count(), 1);
+    }
+
+    #[test]
+    fn the_bar_of_a_quotation_starts_where_its_region_starts() {
+        let source = source_of(BlockBody::Quote(Paragraph {
+            inlines: vec![Inline::Text(String::from("q"))],
+        }));
+        let wanted = "block(width: 100%, inset: (left: 24.000pt), outset: (left: -1.500pt), stroke: (left: 3.000pt + rgb(";
+        assert_eq!(source.unwrap().matches(wanted).count(), 1);
+    }
+
+    #[test]
+    fn a_table_draws_one_rule_under_each_row_and_no_other_line() {
+        let row = || TableRow {
+            span: Span::line(1, 1),
+            cells: vec![vec![Inline::Text(String::from("c"))]],
+        };
+        let source = source_of(BlockBody::Table(Table {
+            alignments: vec![Alignment::Unset],
+            header: row(),
+            rows: vec![row()],
+        }));
+        let wanted = "stroke: (rest: none, bottom: 0.5pt + rgb(\"#010203\")), table.header(";
+        assert_eq!(source.unwrap().matches(wanted).count(), 1);
     }
 
     #[test]

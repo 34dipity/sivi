@@ -27,6 +27,9 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 | A `rect` filled with `gradient.linear` reaches the frame as a shape with a gradient paint, and inside a clipped block its box reads back as the block | `a_gradient_fill_reaches_the_frame_as_a_gradient_paint_inside_its_clip` |
 | The fill and the outline of a shape and the fill of a text run reach the frame as paints, so each item reads back with its colors in sRGB and their opacity | `a_leaf_carries_the_paint_that_fills_it_and_the_paint_of_its_edge` |
 | A `tiling` reaches the frame as a repeated pattern, which the core can't describe, so the read-back stops with an error | `an_item_painted_with_a_repeated_pattern_is_an_error_and_never_a_leaf_without_paint` |
+| A period at the end of a right-aligned line passes the edge of its block, and `overhang: false` keeps it inside | `a_period_at_the_end_of_a_right_aligned_line_stays_inside_the_block_without_overhang` |
+| A line on one side of a block lies half outside it, and a negative `outset` of half its width moves it inside | `the_line_beside_a_block_is_centered_on_its_edge_until_an_outset_moves_it_inside` |
+| A `table` stroke that names one side keeps the default black line on the others, and `rest: none` removes it | `a_table_stroke_that_names_one_side_keeps_the_default_line_on_the_others` |
 
 ## What the adapter trusts and what it checks
 
