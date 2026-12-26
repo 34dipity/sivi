@@ -122,6 +122,14 @@ pub struct RegionMeasure {
     pub natural_widths: Vec<(u32, Length)>,
 }
 
+/// The frame that a placed box got in the layout.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct PlacedBox {
+    pub page: PageNumber,
+    /// The whole frame in page coordinates, whatever a clip around it hides.
+    pub frame: Rect,
+}
+
 /// What kind of laid-out item a leaf is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum ItemKind {
@@ -172,6 +180,8 @@ pub struct Measurement {
     pub pages: PageCount,
     /// The page each slide marker landed on.
     pub slide_pages: Vec<(SlideIndex, PageNumber)>,
+    /// The frame of every box of [`Expected::boxes`], in the same order.
+    pub boxes: Vec<PlacedBox>,
     /// Every text, shape, and image item of every page.
     pub leaves: Vec<Leaf>,
     pub missing_glyphs: Vec<MissingGlyph>,

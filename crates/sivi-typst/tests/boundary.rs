@@ -5,7 +5,8 @@
 use sivi_core::length::{EPSILON, Length, MILLIPOINTS_PER_POINT, Point, Rect, Size};
 use sivi_core::mark_rules::OPAQUE;
 use sivi_core::measure::{
-    Expected, ExpectedRegion, ItemKind, PageCount, PageNumber, Paint as Shown, Tint,
+    Expected, ExpectedBox, ExpectedRegion, Held, ItemKind, PageCount, PageNumber, Paint as Shown,
+    Tint,
 };
 use sivi_core::protocol::{RegionIndex, SlideIndex};
 use sivi_core::syntax_theme::{FUNCTIONS, KEYWORDS, PALETTE_SIZE, Scheme, Variant};
@@ -283,6 +284,33 @@ fn a_missing_marker_is_an_error_and_never_a_verdict() {
         measure(&twice.document, &expecting(1, Vec::new())),
         Err(ReadBackError::DuplicateMarker {
             label: "sivi-slide-0".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict() {
+    let expected = Expected {
+        boxes: vec![ExpectedBox {
+            slide: SlideIndex(0),
+            holds: Held::Region(RegionIndex(0)),
+            bounds: region(0, 0, (10, 10, 200, 100), 1).bounds,
+        }],
+        ..Expected::default()
+    };
+    let bare = build(&format!("{PAGE}#block(width: 200pt)[x]")).unwrap();
+    assert_eq!(
+        measure(&bare.document, &expected),
+        Err(ReadBackError::MissingMarker {
+            label: "sivi-b-0".to_owned()
+        })
+    );
+    let labelled = "#block(width: 20pt)[x] <sivi-b-0>\n";
+    let twice = build(&format!("{PAGE}{labelled}{labelled}")).unwrap();
+    assert_eq!(
+        measure(&twice.document, &expected),
+        Err(ReadBackError::DuplicateMarker {
+            label: "sivi-b-0".to_owned()
         })
     );
 }
