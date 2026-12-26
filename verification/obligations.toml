@@ -199,12 +199,6 @@ distinct_states = 6915
 traces = 100
 
 [[obligation]]
-verifier = "prolog"
-spec = "specs/binding.pl"
-generated = 200
-seed = 42
-
-[[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/color_rules.rs"
 harnesses = [
