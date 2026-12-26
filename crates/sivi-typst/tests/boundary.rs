@@ -48,6 +48,15 @@ const fn region(
     }
 }
 
+/// What the adapter must read back from a document of `slides` slides with `regions` and no other box.
+fn expecting(slides: u32, regions: Vec<ExpectedRegion>) -> Expected {
+    Expected {
+        slides,
+        regions,
+        ..Expected::default()
+    }
+}
+
 /// A slide marker followed by one placed region at `(x, y, width)` whose parts are measured as the emitter will measure them.
 fn scaffold(slide: u32, region: u32, place: (i64, i64, i64), parts: &[&str]) -> String {
     let (x, y, width) = place;
@@ -95,11 +104,7 @@ fn measure_at_the_region_width_reports_the_required_height_and_rising_prefixes()
         )
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 50), 3)],
-    };
+    let expected = expecting(1, vec![region(0, 0, (10, 10, 200, 50), 3)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     let [region] = measurement.regions.as_slice() else {
         panic!("one region")
@@ -126,11 +131,7 @@ fn japanese_text_wraps_at_the_region_width_without_spaces() {
         scaffold(0, 0, (10, 10, 200), &[text])
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, (10, 10, 200, 100), 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     let required = measurement.regions[0].required;
     let two_lines = pt(24);
@@ -146,11 +147,7 @@ fn japanese_text_wraps_at_the_region_width_without_spaces() {
 fn a_placed_region_that_overflows_the_page_never_adds_a_page() {
     let source = format!("{PAGE}{}", scaffold(0, 0, (10, 10, 200), &["#lorem(400)"]));
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, (10, 10, 200, 100), 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert_eq!(measurement.pages, PageCount(1));
     assert!(measurement.regions[0].required > pt(200));
@@ -172,14 +169,8 @@ fn each_slide_marker_lands_on_its_own_page() {
         scaffold(1, 0, (10, 10, 200), &["#lorem(5)"])
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 2,
-        regions: vec![
-            region(0, 0, (10, 10, 200, 100), 1),
-            region(1, 0, (10, 10, 200, 100), 1),
-        ],
-    };
+    let regions = [0, 1].map(|slide| region(slide, 0, (10, 10, 200, 100), 1));
+    let expected = expecting(2, regions.to_vec());
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert_eq!(measurement.pages, PageCount(2));
     assert_eq!(
@@ -201,11 +192,7 @@ fn each_slide_marker_lands_on_its_own_page() {
 fn text_leaves_land_inside_the_region_that_placed_them() {
     let source = format!("{PAGE}{}", scaffold(0, 0, (100, 50, 150), &["#lorem(3)"]));
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (100, 50, 150, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, (100, 50, 150, 100), 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     let texts: Vec<_> = measurement
         .leaves
@@ -232,11 +219,7 @@ fn an_unbreakable_code_line_leaves_the_region_to_the_right() {
         scaffold(0, 0, (10, 10, 100), &["#raw(\"x\" * 80, block: true)"])
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 100, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, (10, 10, 100, 100), 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     let widest = measurement
         .leaves
@@ -252,11 +235,7 @@ fn an_unbreakable_code_line_leaves_the_region_to_the_right() {
 fn a_character_no_bundled_font_has_is_reported_as_a_missing_glyph() {
     let source = format!("{PAGE}{}", scaffold(0, 0, (10, 10, 200), &["crab 🦀 here"]));
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, (10, 10, 200, 100), 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert!(
         measurement
@@ -289,11 +268,7 @@ fn a_family_outside_the_bundle_is_a_warning_the_adapter_surfaces() {
 fn a_missing_marker_is_an_error_and_never_a_verdict() {
     let source = format!("{PAGE}#metadata((slide: 0)) <sivi-slide-0>\n#lorem(3)\n");
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, (10, 10, 200, 100), 1)]);
     assert_eq!(
         measure(&compiled.document, &expected),
         Err(ReadBackError::MissingMarker {
@@ -304,13 +279,8 @@ fn a_missing_marker_is_an_error_and_never_a_verdict() {
         "{PAGE}#metadata((slide: 0)) <sivi-slide-0>\n#metadata((slide: 0)) <sivi-slide-0>\n"
     );
     let twice = build(&duplicated).unwrap();
-    let only_slides = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: Vec::new(),
-    };
     assert_eq!(
-        measure(&twice.document, &only_slides),
+        measure(&twice.document, &expecting(1, Vec::new())),
         Err(ReadBackError::DuplicateMarker {
             label: "sivi-slide-0".to_owned()
         })
@@ -353,11 +323,7 @@ const STRICT_PAGE: &str = "#set page(width: 300pt, height: 200pt, margin: 0pt)\n
 fn text_leaves(part: &str) -> Result<usize, String> {
     let source = format!("{STRICT_PAGE}{}", scaffold(0, 0, (10, 10, 200), &[part]));
     let compiled = build(&source).map_err(|error| error.to_string())?;
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, (10, 10, 200, 100), 1)]);
     let measurement = measure(&compiled.document, &expected).map_err(|error| error.to_string())?;
     Ok(measurement
         .leaves
@@ -384,14 +350,8 @@ fn a_heading_under_show_set_rules_measures_as_its_lines() {
         scaffold(1, 0, (10, 10, 200), &[paragraph])
     );
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 2,
-        regions: vec![
-            region(0, 0, (10, 10, 200, 100), 1),
-            region(1, 0, (10, 10, 200, 100), 1),
-        ],
-    };
+    let regions = [0, 1].map(|slide| region(slide, 0, (10, 10, 200, 100), 1));
+    let expected = expecting(2, regions.to_vec());
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert_eq!(
         measurement.regions[0].required,
@@ -407,14 +367,8 @@ fn text_widths(first: &str, second: &str) -> Result<(Length, Length), String> {
         scaffold(1, 0, (10, 10, 200), &[second])
     );
     let compiled = build(&source).map_err(|error| error.to_string())?;
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 2,
-        regions: vec![
-            region(0, 0, (10, 10, 200, 100), 1),
-            region(1, 0, (10, 10, 200, 100), 1),
-        ],
-    };
+    let regions = [0, 1].map(|slide| region(slide, 0, (10, 10, 200, 100), 1));
+    let expected = expecting(2, regions.to_vec());
     let measurement = measure(&compiled.document, &expected).map_err(|error| error.to_string())?;
     let widest = |page: u32| {
         measurement
@@ -603,11 +557,7 @@ fn a_font_stack_falls_through_to_the_family_that_has_the_glyph() {
     let stacked = "#text(font: (\"Playfair Display\", \"Shippori Mincho\"))[Mincho 明朝]";
     let source = format!("{STRICT_PAGE}{}", scaffold(0, 0, (10, 10, 200), &[stacked]));
     let compiled = build(&source).unwrap();
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: vec![region(0, 0, (10, 10, 200, 100), 1)],
-    };
+    let expected = expecting(1, vec![region(0, 0, (10, 10, 200, 100), 1)]);
     let measurement = measure(&compiled.document, &expected).unwrap();
     assert_eq!(measurement.missing_glyphs, Vec::new());
     let shown: String = measurement
@@ -663,12 +613,7 @@ fn a_covering_image_reaches_past_its_box_as_an_item_and_reads_back_as_the_box_it
     let (item_width, item_height) = sizes[0];
     assert!(item_width > Abs::pt(390.0), "{item_width:?}");
     assert!(item_height.approx_eq(Abs::pt(100.0)), "{item_height:?}");
-    let expected = Expected {
-        backdrops: Vec::new(),
-        slides: 1,
-        regions: Vec::new(),
-    };
-    let measurement = measure(&compiled.document, &expected).unwrap();
+    let measurement = measure(&compiled.document, &expecting(1, Vec::new())).unwrap();
     let images: Vec<_> = measurement
         .leaves
         .iter()
