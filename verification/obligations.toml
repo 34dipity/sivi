@@ -29,6 +29,7 @@ source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [
   { name = "proofs::content_overflows_exactly_when_its_excess_passes_the_tolerance", covers = 2, contract = "fit reports Overflows with the exact excess when measured - limit > epsilon and Fits otherwise", input_domain = "every length within BOUND millipoints of zero and every tolerance at or above zero", bound = "complete over the admitted domain" },
   { name = "proofs::less_content_never_overflows_where_more_content_fits", covers = 1, contract = "a smaller measured length fits wherever a larger one fits", input_domain = "every pair of lengths within BOUND millipoints of zero", bound = "complete over the admitted domain" },
+  { name = "proofs::an_item_passes_its_room_by_the_distance_beyond_the_ends_it_passes", covers = 3, contract = "on each axis overrun is zero when the item passes no end of the room, the distance beyond the one end it passes, and the difference of the extents when it passes both", input_domain = "every pair of boxes whose coordinates and extents lie within BOUND millipoints of zero", bound = "complete over the admitted domain" },
   { name = "proofs::pages_match_slides_or_name_the_exact_difference", covers = 3, contract = "pages reports Matches exactly when the counts agree and otherwise the exact surplus or shortfall", input_domain = "every pair of 32-bit counts", bound = "complete" },
 ]
 probes = [

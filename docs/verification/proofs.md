@@ -25,7 +25,7 @@ Each run writes a receipt under `target/proofs/receipts/` bound to the complete 
 
 | Module | Kani (bounded, with a rejecting probe) | Verus (unbounded) |
 | --- | --- | --- |
-| `fit_rules` | `fit` overflows exactly when the excess passes the tolerance, over every length within `BOUND`; a smaller measurement fits wherever a larger one fits; `pages` names the exact difference | `fit` reports `Fits` exactly when the excess is within the tolerance |
+| `fit_rules` | `fit` overflows exactly when the excess passes the tolerance, over every length within `BOUND`; a smaller measurement fits wherever a larger one fits; `overrun` adds up exactly the distances beyond the ends of a room, over every box within `BOUND`; `pages` names the exact difference | `fit` reports `Fits` exactly when the excess is within the tolerance |
 | `split_rules` | the verdict names the longest fitting prefix for up to six parts | the verdict names the longest fitting prefix for prefixes of any length |
 | `geometry_rules` | three regions in either layer: a layout is valid exactly when no region is degenerate or outside and no two front regions overlap, so a backdrop may lie under anything; overlap is symmetric | — |
 | `escape_rules` | every character's spelling reads back to the character and holds no raw control character or quote | — |
