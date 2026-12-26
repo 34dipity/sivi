@@ -30,3 +30,47 @@ fn every_channel_pair_rounds_to_the_nearest_byte_at_each_opacity() {
     }
     assert_eq!(checked, CASES);
 }
+
+#[test]
+fn slot_references_report_the_first_fault_for_up_to_three_slots() {
+    use sivi_core::theme_rules::{FollowsFault, follows_fault};
+    use std::collections::BTreeSet;
+
+    const SLOTS: usize = 3;
+    const CASES: usize = 156;
+    const TARGETS: [Option<usize>; 5] = [None, Some(0), Some(1), Some(2), Some(usize::MAX)];
+
+    fn expected(links: &[Option<usize>]) -> Option<FollowsFault> {
+        let invalid = links
+            .iter()
+            .enumerate()
+            .find_map(|(slot, link)| match link {
+                Some(target) if *target == slot => Some(FollowsFault::SelfReference(slot)),
+                Some(target) if links.get(*target).is_none() => Some(FollowsFault::Unknown(slot)),
+                _ => None,
+            });
+        invalid.or_else(|| {
+            (0..links.len()).find_map(|start| {
+                let mut seen = BTreeSet::new();
+                std::iter::successors(Some(start), |&slot| links.get(slot).copied().flatten())
+                    .any(|slot| !seen.insert(slot))
+                    .then_some(FollowsFault::Cycle(start))
+            })
+        })
+    }
+
+    fn visit(links: &mut Vec<Option<usize>>) -> usize {
+        assert_eq!(follows_fault(links), expected(links), "{links:?}");
+        let mut count = 1_usize;
+        if links.len() < SLOTS {
+            for target in TARGETS {
+                links.push(target);
+                count = count.strict_add(visit(links));
+                assert_eq!(links.pop(), Some(target));
+            }
+        }
+        count
+    }
+
+    assert_eq!(visit(&mut Vec::new()), CASES);
+}
