@@ -5,14 +5,16 @@
 use crate::attribute_rules::{covered, part_at, region_of};
 use crate::bind::{BoundDeck, BoundRegion};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
+use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect};
 use crate::measure::{Expected, Held, ItemKind, Leaf, Measurement, RegionMeasure};
-use crate::protocol::SlideIndex;
+use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
 use crate::theme::{Binding, Master, Slot, Theme, VerticalAlign};
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -42,6 +44,8 @@ struct Site<'a> {
     measure: &'a RegionMeasure,
     /// The frame that the content got on the page.
     frame: Rect,
+    /// The items that the content drew.
+    items: Vec<&'a Leaf>,
 }
 
 impl Site<'_> {
@@ -62,6 +66,40 @@ impl Site<'_> {
         room.size.height = room.size.height.max(required);
         let past = overrun(self.frame, room).height;
         fit(apart.max(past), Length::ZERO, EPSILON) != Fit::Fits
+    }
+
+    /// The block that drew `item`, by the height of the middle of the item.
+    ///
+    /// The height counts as a little less, because a table draws a rule on its lower edge.
+    fn part_of(&self, item: &Leaf) -> usize {
+        let Rect { origin, size } = item.extent;
+        let half = Length::from_millipoints(size.height.0.checked_div(HALF).unwrap_or(0));
+        let middle = origin.y.saturating_add(half).saturating_sub(EPSILON);
+        let offset = middle.saturating_sub(self.frame.origin.y);
+        let last = self.region.blocks.len().saturating_sub(1);
+        part_at(self.measure.prefixes.as_slice(), offset).unwrap_or(last)
+    }
+
+    /// How far each block passes the two sides of the region together, by its widest line or item.
+    ///
+    /// A shape passes a side only beyond `bleed`.
+    fn excesses(&self, bleed: Length) -> BTreeMap<usize, Length> {
+        let natural = self.measure.natural_widths.iter().map(|(part, width)| {
+            let part = usize::try_from(*part).unwrap_or(usize::MAX);
+            (part, width.saturating_sub(self.bounds.size.width))
+        });
+        let drawn = self.items.iter().map(|item| {
+            let by = item.overrun(self.bounds, bleed);
+            (self.part_of(item), by)
+        });
+        let mut widest = BTreeMap::new();
+        for (part, by) in natural.chain(drawn) {
+            if fit(by, Length::ZERO, EPSILON) != Fit::Fits {
+                let known = widest.entry(part).or_insert(by);
+                *known = by.max(*known);
+            }
+        }
+        widest
     }
 
     fn block(&self, part: usize) -> Option<&Block> {
@@ -157,6 +195,7 @@ struct Reporter<'a> {
     deck: &'a Deck,
     bound: &'a BoundDeck,
     measured: Measured<'a>,
+    items: BTreeMap<Option<BoxIndex>, Vec<&'a Leaf>>,
     diagnostics: Vec<Diagnostic>,
     /// The slides that already carry an overflow error, which the stray item check leaves alone.
     overflowing: Vec<SlideIndex>,
@@ -210,6 +249,11 @@ impl<'a> Reporter<'a> {
             bounds: boxes.get(position)?.bounds,
             measure,
             frame: self.measured.measurement.boxes.get(position)?.frame,
+            items: self
+                .items
+                .get(&Some(BoxIndex(position)))
+                .cloned()
+                .unwrap_or_default(),
         })
     }
 
@@ -483,9 +527,10 @@ impl<'a> Reporter<'a> {
                 self.too_many_lines(&site);
             }
         }
-        for (part, width) in &measure.natural_widths {
-            if let Fit::Overflows { by } = fit(*width, site.bounds.size.width, EPSILON) {
-                self.code_width(&site, usize::try_from(*part).unwrap_or(usize::MAX), by);
+        for (part, by) in site.excesses(bleed(self.theme)) {
+            match site.block(part).map(|block| block.body.kind()) {
+                Some(BlockKind::Code) => self.code_width(&site, part, by),
+                _ => self.item_width(&site, part, by),
             }
         }
     }
@@ -527,7 +572,11 @@ impl<'a> Reporter<'a> {
                 .filter(|backdrop| backdrop.slide == index)
                 .map(|backdrop| backdrop.bounds)
                 .collect();
-            for leaf in measurement.leaves.iter().filter(|leaf| leaf.page == page) {
+            let unowned = measurement
+                .leaves
+                .iter()
+                .filter(|leaf| leaf.owner.is_none());
+            for leaf in unowned.filter(|leaf| leaf.page == page) {
                 if leaf.kind != ItemKind::Text && covered(&backdrops, leaf.bounds, EPSILON) {
                     continue;
                 }
@@ -634,9 +683,6 @@ impl<'a> Reporter<'a> {
     }
 
     fn item_width(&mut self, site: &Site<'_>, part: usize, by: Length) {
-        if self.overflowing.contains(&site.measure.slide) {
-            return;
-        }
         self.overflowing.push(site.measure.slide);
         let span = site
             .block(part)
@@ -732,6 +778,7 @@ pub fn diagnose(
         deck,
         bound,
         measured,
+        items: measured.measurement.by_owner(),
         diagnostics: Vec::new(),
         overflowing: Vec::new(),
     };
@@ -764,6 +811,7 @@ mod tests {
     use crate::text::Identifier;
     use crate::theme::fixture::{master, slot, tiny};
     use crate::theme::{Binding, BlockKindSet, Capacity, Slot, Theme, VerticalAlign};
+    use alloc::format;
     use alloc::string::String;
     use alloc::vec;
     use alloc::vec::Vec;
@@ -1088,6 +1136,49 @@ mod tests {
     }
 
     #[test]
+    fn each_block_answers_for_the_widest_of_its_items_past_the_sides_of_the_region() {
+        let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
+        let (top, middle, height) = (25_000, 45_000, 50_000);
+        let found = |items: Vec<Leaf>| {
+            let content = region(height, &[middle - top, height], &[]);
+            let mut measured = measurement(vec![content], items);
+            let frame = leaf((0, top), (REGION_WIDTH, height)).bounds;
+            let page = PageNumber(1);
+            measured.boxes = vec![PlacedBox { page, frame }];
+            let found = report(&deck, &measured);
+            let seen = found.iter().map(|found| {
+                assert_eq!(found.code, Code::HorizontalOverflow);
+                (found.message.clone(), found.primary.as_ref().unwrap().span)
+            });
+            seen.collect::<Vec<_>>()
+        };
+        let wider = |by: &str, line: usize| {
+            let message = format!("an item in slot `body` is {by} wider than its region");
+            (message, Span::line(line, 1))
+        };
+        let line = |left: i64, right: i64, y: i64| leaf((left, y), (right - left, 0));
+        let rule = |left: i64, right: i64| Leaf {
+            kind: ItemKind::Shape,
+            ..line(left, right, middle)
+        };
+        let three = vec![
+            line(0, 410_000, 35_000),
+            line(-60_000, 460_000, 40_000),
+            line(-100_000, 400_000, 55_000),
+        ];
+        assert_eq!(
+            found(three),
+            vec![wider("120.000pt", 1), wider("100.000pt", 3)]
+        );
+        assert_eq!(found(vec![line(0, 400_010, 40_000)]), Vec::new());
+        let barely = found(vec![line(0, 400_011, 40_000)]);
+        assert_eq!(barely, vec![wider("0.011pt", 1)]);
+        assert_eq!(found(vec![rule(-250, 400_250)]), Vec::new());
+        let bled = found(vec![rule(-1_250, 401_250)]);
+        assert_eq!(bled, vec![wider("2.000pt", 1)]);
+    }
+
+    #[test]
     fn a_frame_apart_from_the_measure_is_a_defect() {
         let deck = deck(vec![paragraph(1, "a")]);
         let codes = |required: i64, top: i64, height: i64| {
@@ -1110,16 +1201,6 @@ mod tests {
         assert_eq!(codes(40_000, -11, 40_000), vec![Code::OracleDisagreement]);
         assert_eq!(codes(120_000, 0, 120_000), vec![Code::VerticalOverflow]);
         assert_eq!(codes(120_000, 11, 120_000), vec![Code::OracleDisagreement]);
-    }
-
-    #[test]
-    fn the_frame_walk_catches_what_the_measure_missed() {
-        let deck = deck(vec![paragraph(1, "a")]);
-        let wide = measurement(
-            vec![region(40_000, &[40_000], &[])],
-            vec![leaf((0, 30_000), (500_000, 10_000))],
-        );
-        assert_eq!(report(&deck, &wide)[0].code, Code::HorizontalOverflow);
     }
 
     #[test]
