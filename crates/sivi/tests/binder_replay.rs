@@ -1,10 +1,11 @@
 //! Replays the traces of `specs/binder.qnt` through `binder::step` and compares the full state after every step.
 //!
-//! The model's master mirrors a figure master with a section, which this test builds slot for slot.
+//! The synthetic master exercises fallback, and the bundled masters supply their actual slot grammars.
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
-use sivi_core::binder::{BindState, Input, Phase, Step, step};
+use sivi_core::bind::grammar;
+use sivi_core::binder::{BindState, Input, Phase, Step, step, unfilled};
 use sivi_core::diagnostic::Code;
 use sivi_core::ir::{BlockKind, HeadingLevel};
 use sivi_core::slot_rules::{BlockFacts, MAX_SLOTS, SlotGrammar};
@@ -42,8 +43,8 @@ const fn slot(
     }
 }
 
-/// The master of `specs/binder.qnt`, as `binds`, `accepts`, `capacity`, and `follows` spell it.
-const fn master() -> [SlotGrammar; MODEL_SLOTS] {
+/// The synthetic master of `specs/binder.qnt`.
+const fn synthetic() -> [SlotGrammar; MODEL_SLOTS] {
     let text = BlockKindSet::EMPTY
         .with(BlockKind::Paragraph)
         .with(BlockKind::List);
@@ -64,6 +65,23 @@ const fn master() -> [SlotGrammar; MODEL_SLOTS] {
         ),
         slot(Binding::Section(1), text, None, Some(2)),
     ]
+}
+
+fn master(name: &str) -> Result<Vec<SlotGrammar>> {
+    match name {
+        "synthetic" => Ok(synthetic().to_vec()),
+        "figure" | "comparison" => {
+            let theme = sivi_theme::parse(sivi_theme::PLAIN)
+                .map_err(|errors| anyhow::anyhow!("invalid plain theme: {errors:?}"))?;
+            theme
+                .masters
+                .iter()
+                .find(|item| item.name.as_str() == name)
+                .map(grammar)
+                .with_context(|| format!("missing master {name}"))
+        }
+        _ => bail!("unknown master {name}"),
+    }
 }
 
 /// The model's variables carry the module path as a prefix, which the replay drops.
@@ -141,12 +159,15 @@ fn input(value: &Value) -> Result<Input> {
 }
 
 /// The fill counts of the model's map from slot to count, each slot once and in order.
-fn filled(value: &Value) -> Result<[u32; MAX_SLOTS]> {
+fn filled(value: &Value, size: usize) -> Result<[u32; MAX_SLOTS]> {
     let pairs = value
         .get("#map")
         .and_then(Value::as_array)
         .context("a map over the slots")?;
-    ensure!(pairs.len() == MODEL_SLOTS, "a map over every slot");
+    ensure!(
+        pairs.len() == size && size <= MAX_SLOTS,
+        "a map over every slot"
+    );
     let mut counts = [0; MAX_SLOTS];
     for (index, pair) in pairs.iter().enumerate() {
         let Some([key, count]) = pair.as_array().map(Vec::as_slice) else {
@@ -161,12 +182,20 @@ fn filled(value: &Value) -> Result<[u32; MAX_SLOTS]> {
 }
 
 /// The binder state one state of a trace records.
-fn decode(value: &Value) -> Result<BindState> {
-    Ok(BindState {
+fn decode(value: &Value, name: Option<&str>, slots: &[SlotGrammar]) -> Result<BindState> {
+    let state = BindState {
         phase: phase(variable(value, "phase")?)?,
-        filled: filled(variable(value, "filled")?)?,
+        filled: filled(variable(value, "filled")?, slots.len())?,
         last: slot_index(variable(value, "last")?)?,
-    })
+    };
+    if let Some(name) = name {
+        ensure!(variable(value, "master")? == name, "the master changed");
+        ensure!(
+            slot_index(variable(value, "missing")?)? == unfilled(slots, state),
+            "the first empty required slot differs"
+        );
+    }
+    Ok(state)
 }
 
 fn code(name: &str) -> Result<Code> {
@@ -186,7 +215,23 @@ fn replay(text: &str) -> Result<usize> {
         .get("states")
         .and_then(Value::as_array)
         .context("a trace holds states")?;
-    let slots = master();
+    let initial = states.first().context("a trace needs an initial state")?;
+    let name = initial
+        .as_object()
+        .context("an ITF state is an object")?
+        .keys()
+        .any(|key| key.rsplit("::").next() == Some("master"))
+        .then(|| {
+            variable(initial, "master")?
+                .as_str()
+                .context("a master name")
+        })
+        .transpose()?;
+    let slots = master(name.unwrap_or("synthetic"))?;
+    ensure!(
+        decode(initial, name, &slots)? == BindState::default(),
+        "the binder must start empty"
+    );
     let mut replayed: usize = 0;
     for (index, pair) in states.windows(2).enumerate() {
         let (Some(before), Some(after)) = (pair.first(), pair.get(1)) else {
@@ -197,8 +242,8 @@ fn replay(text: &str) -> Result<usize> {
         let refusal = variable(after, "refusal")?
             .as_str()
             .context("a refusal is text")?;
-        let expected_state = decode(after)?;
-        match step(&slots, decode(before)?, read) {
+        let expected_state = decode(after, name, &slots)?;
+        match step(&slots, decode(before, name, &slots)?, read) {
             Step::Bound { slot, state } => {
                 ensure!(
                     expected_bound == Some(slot) && refusal.is_empty(),
@@ -231,6 +276,28 @@ fn only_minus_one_can_stand_for_a_missing_slot() {
     slot("-2").unwrap_err();
     assert_eq!(slot("-1").unwrap(), None);
     assert_eq!(slot("0").unwrap(), Some(0));
+}
+
+#[test]
+fn the_figure_master_requires_its_image_after_the_title() {
+    let number = |value: i32| serde_json::json!({"#bigint": value.to_string()});
+    let state = |title, last, phase, missing| {
+        serde_json::json!({
+            "master": "figure", "phase": {"tag": phase},
+            "filled": {"#map": [[number(0), number(title)], [number(1), number(0)], [number(2), number(0)]]},
+            "last": number(last), "missing": number(missing),
+            "input": {"tag": "TitleHeading"}, "bound": number(last), "refusal": "",
+        })
+    };
+    let mut trace = serde_json::json!({
+        "states": [state(0, -1, "Start", 0), state(1, 0, "Titled", 1)]
+    });
+    assert_eq!(replay(&trace.to_string()).unwrap(), 1);
+    trace["states"][1]["missing"] = number(-1);
+    replay(&trace.to_string()).unwrap_err();
+    trace["states"][1]["missing"] = number(1);
+    trace["states"][1]["master"] = serde_json::json!("comparison");
+    replay(&trace.to_string()).unwrap_err();
 }
 
 #[test]
