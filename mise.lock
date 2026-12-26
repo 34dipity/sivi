@@ -190,35 +190,6 @@ url = "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_
 url_api = "https://api.github.com/repos/cli/cli/releases/assets/892606619"
 provenance = "github-attestations"
 
-[[tools."github:ouch-org/ouch"]]
-version = "0.8.3"
-backend = "github:ouch-org/ouch"
-specifiers = ["0.8.3"]
-
-[tools."github:ouch-org/ouch"."platforms.linux-arm64"]
-checksum = "sha256:d3f856069f264a9f43128cd90491666a3344f1743f68a3f56ac8735072697a6f"
-checksum_source = "mise-versions"
-url = "https://github.com/ouch-org/ouch/releases/download/0.8.3/ouch-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/561447587"
-
-[tools."github:ouch-org/ouch"."platforms.linux-x64"]
-checksum = "sha256:f0664cbb3bf8c5c781637da2c8bb86b4561a8709f7e10ddb1188150e68e619a7"
-checksum_source = "mise-versions"
-url = "https://github.com/ouch-org/ouch/releases/download/0.8.3/ouch-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/561447581"
-
-[tools."github:ouch-org/ouch"."platforms.macos-arm64"]
-checksum = "sha256:969c1bd9105b5033cc9cac0a37c011d23482948d681b43f97c6f79311f3263d0"
-checksum_source = "mise-versions"
-url = "https://github.com/ouch-org/ouch/releases/download/0.8.3/ouch-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/561447606"
-
-[tools."github:ouch-org/ouch"."platforms.windows-x64"]
-checksum = "sha256:6383a95987894412d5c9c4172e3d1d87c86aa322acb2b7ffcad42f492abc5dfe"
-checksum_source = "mise-versions"
-url = "https://github.com/ouch-org/ouch/releases/download/0.8.3/ouch-x86_64-pc-windows-msvc.zip"
-url_api = "https://api.github.com/repos/ouch-org/ouch/releases/assets/561447598"
-
 [[tools.just]]
 version = "1.60.0"
 backend = "aqua:casey/just"
