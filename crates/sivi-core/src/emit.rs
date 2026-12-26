@@ -12,10 +12,10 @@ use crate::ir::{
 };
 use crate::length::{Length, Rect, Size};
 use crate::mark_rules;
-use crate::measure::{Expected, ExpectedBackdrop, ExpectedRegion};
+use crate::measure::{Expected, ExpectedBackdrop, ExpectedBox, ExpectedRegion, Held};
 use crate::protocol::{
-    MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY, SlideIndex, SlideLabel,
-    WIDTHS_KEY,
+    BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY,
+    SlideIndex, SlideLabel, WIDTHS_KEY,
 };
 use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
@@ -111,6 +111,8 @@ const TABLE_RULE: &str = "0.5pt";
 const TOP_SHIFT: &str = "0.0";
 const MIDDLE_SHIFT: &str = "0.5";
 const BOTTOM_SHIFT: &str = "1.0";
+/// The height of the area around a labelled box, far beyond every page, because Typst cuts a frame to the area it lies in.
+const UNCUT: Length = Length::from_millipoints(1_000_000_000_000);
 const THOUSAND: i64 = 1000;
 const HALVES: i64 = 2;
 /// The heading levels of a slide title and of a section heading, which the PDF outline nests.
@@ -206,6 +208,13 @@ impl Emitter<'_> {
 
     fn internal(&mut self, message: String) {
         self.errors.push(Diagnostic::new(Code::Internal, message));
+    }
+
+    /// Promises the adapter one more box and returns the label that its content goes down under.
+    fn promise(&mut self, placed: ExpectedBox) -> BoxLabel {
+        let label = BoxLabel::new(BoxIndex(self.expected.boxes.len()));
+        self.expected.boxes.push(placed);
+        label
     }
 
     /// The color `name` as Typst spells it, or black after recording that the theme lacks it.
@@ -556,8 +565,13 @@ impl Emitter<'_> {
             })
             .collect();
         let factor = shift_factor(slot.valign);
+        let held = self.promise(ExpectedBox {
+            slide: slide_index,
+            holds: Held::Region(region_index),
+            bounds,
+        });
         self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {height}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}, stack(dir: ttb, spacing: {gap}, ..parts.slice(0, k))).height)\n    let widths = ({},)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height, {PREFIXES_KEY}: prefixes, {WIDTHS_KEY}: widths)) <{label}>]\n    place(top + left, dy: shift, block(width: {width}, body))\n  }}\n}}))\n",
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}, stack(dir: ttb, spacing: {gap}, ..parts.slice(0, k))).height)\n    let widths = ({},)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height, {PREFIXES_KEY}: prefixes, {WIDTHS_KEY}: widths)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
             bounds.origin.x,
             bounds.origin.y,
             codes.join(", "),
@@ -1400,6 +1414,18 @@ mod tests {
             source.contains("image(\"deck/pics/a.svg\", alt: \"\", width: 100%, fit: \"contain\")"),
             "{source}"
         );
+    }
+
+    #[test]
+    fn the_content_of_each_region_goes_down_under_a_label_where_no_height_cuts_it() {
+        let (theme, deck) = (theme(), sample());
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let source = emitted.source.as_str();
+        let uncut = "block(width: 400.000pt, height: 1000000000.000pt, {\n  let parts";
+        assert_eq!(source.matches(uncut).count(), 3, "{source}");
+        let labelled = "place(top + left, dy: shift, [#block(width: 400.000pt, body) <sivi-b-";
+        assert_eq!(source.matches(labelled).count(), 3, "{source}");
     }
 
     #[test]

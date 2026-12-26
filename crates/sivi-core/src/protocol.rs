@@ -2,6 +2,7 @@
 //!
 //! The emitter writes one slide marker per slide and one measurement marker per bound region.
 //! The adapter queries each label and reads the dictionary the marker carries.
+//! The emitter also labels every box it places, and the adapter finds the frame of each box under that label.
 //! Both sides spell every label and key through this module, so neither can drift alone.
 
 use alloc::string::String;
@@ -15,6 +16,10 @@ pub struct SlideIndex(pub u32);
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Hash)]
 pub struct RegionIndex(pub u32);
 
+/// The position of a placed box among all the boxes of the deck, counted from zero.
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, Hash)]
+pub struct BoxIndex(pub usize);
+
 /// The label of a slide marker, `sivi-slide-<slide>`.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct SlideLabel(String);
@@ -23,8 +28,13 @@ pub struct SlideLabel(String);
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct MeasureLabel(String);
 
+/// The label of a placed box, `sivi-b-<index>`.
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+pub struct BoxLabel(String);
+
 const SLIDE_PREFIX: &str = "sivi-slide-";
 const MEASURE_PREFIX: &str = "sivi-m-";
+const BOX_PREFIX: &str = "sivi-b-";
 
 /// The key of the slide index in a slide marker's dictionary.
 pub const SLIDE_KEY: &str = "slide";
@@ -59,6 +69,24 @@ impl MeasureLabel {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+impl BoxLabel {
+    #[must_use]
+    pub fn new(index: BoxIndex) -> Self {
+        Self(alloc::format!("{BOX_PREFIX}{}", index.0))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for BoxLabel {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
     }
 }
 

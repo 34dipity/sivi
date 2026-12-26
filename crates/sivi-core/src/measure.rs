@@ -20,6 +20,8 @@ pub struct Expected {
     /// How many slides the deck has, each on its own page.
     pub slides: u32,
     pub regions: Vec<ExpectedRegion>,
+    /// Every box the emitter placed, each at the position that its label spells.
+    pub boxes: Vec<ExpectedBox>,
     /// The backdrops the emitter placed behind the content, which no measurement covers.
     pub backdrops: Vec<ExpectedBackdrop>,
 }
@@ -29,6 +31,22 @@ pub struct Expected {
 pub struct ExpectedBackdrop {
     pub slide: SlideIndex,
     /// The box of the backdrop on its page, which clips everything the backdrop draws.
+    pub bounds: Rect,
+}
+
+/// What a placed box holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum Held {
+    /// The content bound to a region of the slide.
+    Region(RegionIndex),
+}
+
+/// One box the emitter placed under a label of its own.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct ExpectedBox {
+    pub slide: SlideIndex,
+    pub holds: Held,
+    /// The area of the page that the theme gives the box.
     pub bounds: Rect,
 }
 
