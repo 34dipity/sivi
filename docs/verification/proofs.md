@@ -30,6 +30,15 @@ The summary counts mutants that failed to compile as unviable.
 The negative fixture must miss at least one mutant.
 The workflow keeps `mutants.json` and `outcomes.json` with the container logs.
 
+Use `--only mutants` with `--package PACKAGE` to select one package or `--base COMMIT` to select [changed lines](https://mutants.rs/in-diff.html).
+Combine both filters to check changed lines in one package.
+The host compares the full commit ID with tracked Rust files in the working tree.
+The host rejects unknown commits, untracked Rust files in the selected packages, and comparisons without Rust changes.
+The plan lists the base commit and the packages with changes.
+The offline worker reads the patch from the job directory and applies it only to the selected packages.
+The negative fixture always runs without filters.
+Every selected package must yield at least one viable mutant.
+
 The `TLC` model checker must confirm `safe` in every reachable state of both Quint models and match the recorded state counts.
 The offline image must witness every outcome and reproduce the committed traces.
 The checker must refute `binder_probe` without capacities and `ui_probe` without its build guard.

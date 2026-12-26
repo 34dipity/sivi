@@ -8,12 +8,22 @@ on:
         type: string
         required: false
         default: ''
+      package:
+        description: For mutants, enter sivi-core, sivi-markdown, or sivi-theme to check one package.
+        type: string
+        required: false
+        default: ''
+      base:
+        description: For mutants, enter a full commit ID to check only changed Rust lines.
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-check-${{ github.ref }}-${{ inputs.verifier }}
+  group: release-check-${{ github.ref }}-${{ inputs.verifier }}-${{ inputs.package }}-${{ inputs.base }}
   cancel-in-progress: false
 
 env:
@@ -23,7 +33,7 @@ env:
 jobs:
   gate:
     name: Fast checks and current advisories
-    if: inputs.verifier == ''
+    if: inputs.verifier == '' && inputs.package == '' && inputs.base == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
@@ -47,7 +57,7 @@ jobs:
 
   proofs:
     name: Verify ${{ matrix.verifier }}
-    if: inputs.verifier != 'self-check'
+    if: inputs.verifier != 'self-check' && (inputs.verifier == 'mutants' || (inputs.package == '' && inputs.base == ''))
     runs-on: ubuntu-26.04
     timeout-minutes: ${{ matrix.verifier == 'quint' && 45 || 155 }}
     strategy:
@@ -59,6 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ inputs.base != '' && '0' || '1' }}
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -70,7 +81,13 @@ jobs:
       - name: Run one verifier
         env:
           VERIFIER: ${{ matrix.verifier }}
-        run: mise x -- cargo xtask proofs --only "$VERIFIER"
+          PACKAGE: ${{ inputs.package }}
+          BASE: ${{ inputs.base }}
+        run: |
+          filters=()
+          if [[ -n "$PACKAGE" ]]; then filters+=(--package "$PACKAGE"); fi
+          if [[ -n "$BASE" ]]; then filters+=(--base "$BASE"); fi
+          mise x -- cargo xtask proofs --only "$VERIFIER" "${filters[@]}"
       - name: Preserve verification evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -88,7 +105,7 @@ jobs:
 
   self-check:
     name: Check container limits
-    if: inputs.verifier == '' || inputs.verifier == 'self-check'
+    if: (inputs.verifier == '' || inputs.verifier == 'self-check') && inputs.package == '' && inputs.base == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     env:
@@ -118,7 +135,7 @@ jobs:
 
   test:
     name: Native tests (${{ matrix.os }})
-    if: inputs.verifier == ''
+    if: inputs.verifier == '' && inputs.package == '' && inputs.base == ''
     strategy:
       fail-fast: false
       matrix:
@@ -149,7 +166,9 @@ jobs:
       - name: Reject focused runs as release candidates
         env:
           VERIFIER: ${{ inputs.verifier }}
-        run: test -z "$VERIFIER"
+          PACKAGE: ${{ inputs.package }}
+          BASE: ${{ inputs.base }}
+        run: test -z "$VERIFIER" && test -z "$PACKAGE" && test -z "$BASE"
       - name: Require every job to succeed
         env:
           NEEDS: ${{ toJSON(needs) }}

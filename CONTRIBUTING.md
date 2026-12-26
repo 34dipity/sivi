@@ -44,6 +44,19 @@ The workflow skips native tests, and `release-success` fails because the run cov
 Choose `self-check` to exercise the container limits alone.
 Use `just proofs --plan` to see how much time each verifier gets after image preparation.
 
+For `verifier=mutants`, use the optional [workflow inputs](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onworkflow_dispatchinputs) `package` and `base` to limit the work.
+Choose `sivi-core`, `sivi-markdown`, or `sivi-theme` as the package.
+Use a full commit ID as the base to check only changed Rust lines.
+Leave all three inputs blank for a release candidate.
+
+Preview the selection before dispatching a branch that contains changes to `sivi-core`.
+
+```sh
+base=$(git rev-parse origin/main)
+mise x -- cargo xtask proofs --only mutants --package sivi-core --base "$base" --plan
+gh workflow run release-check.yml --ref BRANCH -f verifier=mutants -f package=sivi-core -f base="$base"
+```
+
 Use `just proofs`, `just proofs --only STEP`, `just mutants`, and `just fuzz TARGET RUNS` when their results guide development.
 These commands are outside the push and pull-request gates.
 `just proofs-ci` remains a reduced on-demand inventory without mutation testing; it is not the release gate.
