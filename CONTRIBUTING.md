@@ -1,6 +1,7 @@
 # Contributing
 
 Install the versions in `mise.toml` and run commands through `mise x --`.
+Run `mise x -- lefthook install` once in a clone, so Git runs the checks of `lefthook.yml`.
 The [architecture](docs/architecture.md) and [engineering rules](docs/engineering.md) describe the crate boundaries and required source shapes.
 
 ## Fast gate
@@ -38,8 +39,8 @@ These commands are outside the push and pull-request gates.
 `just proofs-ci` remains a reduced on-demand inventory without mutation testing; it is not the release gate.
 
 The project commands prepare and run their pinned Linux containers through `xtask::containers`.
-Install a Docker engine with cgroup v2 controls; on macOS, use OrbStack.
-No prebuilt owner image or owner-specific CLI is required.
+Install a Docker engine with cgroup v2 controls, such as OrbStack on macOS.
+The commands need no prebuilt image and no other tool.
 
 ```sh
 mise x -- just proofs --plan
@@ -51,7 +52,8 @@ mise x -- just fuzz deck_scanner 20000
 The runner limits image preparation and verification to one campaign, two CPUs, four GiB of memory, no swap, and 256 processes and threads.
 The source stays read-only, the verification network is disabled, and each job owns its writable output.
 A resource stop is inconclusive and supplies no passing evidence.
-Do not invoke Kani, Verus, Miri, cargo-fuzz, cargo-mutants, Z3, or other protected verifiers natively on an owner machine.
+On a personal development machine, don't run Kani, Verus, Miri, cargo-fuzz, cargo-mutants, Z3, or another protected verifier natively.
+The [container runner](docs/adr/bounded-container-verification.md) limits memory use during verification.
 Use `just proofs --affected BASE` to select changed contracts, with unknown inputs selecting the entire inventory.
 Use `just proofs --status` to inspect reservations and `just proofs --cleanup ID` to recover an interrupted campaign by its full reservation ID.
 The separate `just proofs --self-check` exercises the container boundary, including an intentional memory-limit stop, and supplies no proof receipt.
