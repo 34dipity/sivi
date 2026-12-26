@@ -190,19 +190,17 @@ fn filled(value: &Value, size: usize) -> Result<[u32; MAX_SLOTS]> {
 }
 
 /// The binder state one state of a trace records.
-fn decode(value: &Value, name: Option<&str>, slots: &[SlotGrammar]) -> Result<BindState> {
+fn decode(value: &Value, name: &str, slots: &[SlotGrammar]) -> Result<BindState> {
     let state = BindState {
         phase: phase(variable(value, "phase")?)?,
         filled: filled(variable(value, "filled")?, slots.len())?,
         last: slot_index(variable(value, "last")?)?,
     };
-    if let Some(name) = name {
-        ensure!(variable(value, "master")? == name, "the master changed");
-        ensure!(
-            slot_index(variable(value, "missing")?)? == unfilled(slots, state),
-            "the first empty required slot differs"
-        );
-    }
+    ensure!(variable(value, "master")? == name, "the master changed");
+    ensure!(
+        slot_index(variable(value, "missing")?)? == unfilled(slots, state),
+        "the first empty required slot differs"
+    );
     Ok(state)
 }
 
@@ -224,20 +222,15 @@ fn replay(text: &str) -> Result<usize> {
         .and_then(Value::as_array)
         .context("a trace holds states")?;
     let initial = states.first().context("a trace needs an initial state")?;
-    let name = initial
-        .as_object()
-        .context("an ITF state is an object")?
-        .keys()
-        .any(|key| key.rsplit("::").next() == Some("master"))
-        .then(|| {
-            variable(initial, "master")?
-                .as_str()
-                .context("a master name")
-        })
-        .transpose()?;
-    let slots = master(name.unwrap_or("synthetic"))?;
+    let name = variable(initial, "master")?
+        .as_str()
+        .context("a master name")?;
+    let slots = master(name)?;
     ensure!(
-        decode(initial, name, &slots)? == BindState::default(),
+        decode(initial, name, &slots)? == BindState::default()
+            && slot_index(variable(initial, "previous")?)?.is_none()
+            && slot_index(variable(initial, "bound")?)?.is_none()
+            && variable(initial, "refusal")? == "",
         "the binder must start empty"
     );
     let mut replayed: usize = 0;
@@ -251,7 +244,12 @@ fn replay(text: &str) -> Result<usize> {
             .as_str()
             .context("a refusal is text")?;
         let expected_state = decode(after, name, &slots)?;
-        match step(&slots, decode(before, name, &slots)?, read) {
+        let prior = decode(before, name, &slots)?;
+        ensure!(
+            slot_index(variable(after, "previous")?)? == prior.last,
+            "step {index}: the previous slot differs"
+        );
+        match step(&slots, prior, read) {
             Step::Bound { slot, state } => {
                 ensure!(
                     expected_bound == Some(slot) && refusal.is_empty(),
@@ -292,6 +290,7 @@ fn the_figure_master_requires_its_image_after_the_title() {
     let state = |title, last, phase, missing| {
         serde_json::json!({
             "master": "figure", "phase": {"tag": phase},
+            "previous": number(-1),
             "filled": {"#map": [[number(0), number(title)], [number(1), number(0)], [number(2), number(0)]]},
             "last": number(last), "missing": number(missing),
             "input": {"tag": "TitleHeading"}, "bound": number(last), "refusal": "",
@@ -301,10 +300,16 @@ fn the_figure_master_requires_its_image_after_the_title() {
         "states": [state(0, -1, "Start", 0), state(1, 0, "Titled", 1)]
     });
     assert_eq!(replay(&trace.to_string()).unwrap(), 1);
+    trace["states"][1]["previous"] = number(1);
+    replay(&trace.to_string()).unwrap_err();
+    trace["states"][1]["previous"] = number(-1);
     trace["states"][1]["missing"] = number(-1);
     replay(&trace.to_string()).unwrap_err();
     trace["states"][1]["missing"] = number(1);
     trace["states"][1]["master"] = serde_json::json!("comparison");
+    replay(&trace.to_string()).unwrap_err();
+    trace["states"][1]["master"] = serde_json::json!("figure");
+    trace["states"][0].as_object_mut().unwrap().remove("master");
     replay(&trace.to_string()).unwrap_err();
 }
 
