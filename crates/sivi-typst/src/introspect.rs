@@ -21,7 +21,7 @@ pub enum ReadBackError {
     MissingMarker { label: String },
     /// The label appears more than once, so neither occurrence is the region's.
     DuplicateMarker { label: String },
-    /// The marker carries something other than the dictionary the protocol defines.
+    /// The label or its contents violate the emitter protocol.
     MalformedMarker { label: String, reason: String },
     /// A measured length is not finite or lies beyond what the core represents.
     Unrepresentable { label: String, points: f64 },
@@ -261,6 +261,13 @@ pub fn measure(
             pages: document.pages().len(),
         })?;
     let found = frames::read(document)?;
+    if let Some((&index, _)) = found.boxes.range(BoxIndex(expected.boxes.len())..).next() {
+        let label = BoxLabel::new(index);
+        return Err(malformed(
+            label.as_str(),
+            "the emitter did not declare this box",
+        ));
+    }
     let frame = |position| {
         let index = BoxIndex(position);
         let label = BoxLabel::new(index).to_string();

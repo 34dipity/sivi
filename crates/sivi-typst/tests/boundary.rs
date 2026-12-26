@@ -392,7 +392,7 @@ fn a_word_wider_than_a_column_passes_the_frame_of_its_label_by_its_whole_excess(
 }
 
 #[test]
-fn a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict() {
+fn every_labelled_box_needs_one_matching_entry_in_the_emitter_protocol() {
     let bare = build(&format!("{PAGE}#block(width: 200pt)[x]")).unwrap();
     assert_eq!(
         measure(&bare.document, &boxes(1)),
@@ -401,6 +401,14 @@ fn a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict(
         })
     );
     let labelled = "#block(width: 20pt)[x] <sivi-b-0>\n";
+    let extra = build(&format!("{PAGE}{labelled}#block[y] <sivi-b-2>")).unwrap();
+    assert_eq!(
+        measure(&extra.document, &boxes(1)),
+        Err(ReadBackError::MalformedMarker {
+            label: "sivi-b-2".to_owned(),
+            reason: "the emitter did not declare this box".to_owned(),
+        })
+    );
     let twice = build(&format!("{PAGE}{labelled}{labelled}")).unwrap();
     assert_eq!(
         measure(&twice.document, &boxes(1)),
