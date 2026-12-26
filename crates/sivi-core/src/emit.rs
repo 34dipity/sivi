@@ -105,8 +105,6 @@ pub const DECK_ASSET_PREFIX: &str = "deck/";
 pub const THEME_ASSET_PREFIX: &str = "theme/";
 /// The pattern in a page number format that the number replaces.
 const PAGE_NUMBER_PATTERN: &str = "{n}";
-/// The numbering of page numbers, Arabic.
-const PAGE_NUMBERING: &str = "1";
 /// The stroke under every table cell.
 const TABLE_RULE: &str = "0.5pt";
 /// The factor of the free height a region's content shifts by, per vertical alignment.
@@ -167,14 +165,10 @@ const fn align_name(align: Align) -> &'static str {
     }
 }
 
-/// The number of the page between the words of `pattern`.
-fn page_number(pattern: &str) -> String {
-    let counter = format!("(context counter(page).display({}))", lit(PAGE_NUMBERING));
-    pattern
-        .split(PAGE_NUMBER_PATTERN)
-        .map(|text| format!("text({})", lit(text)))
-        .collect::<Vec<_>>()
-        .join(&format!(" + {counter} + "))
+/// The words of `pattern` around `number`, which is the page of its slide because no slide takes two pages.
+fn page_number(pattern: &str, number: usize) -> String {
+    let words = pattern.replace(PAGE_NUMBER_PATTERN, &number.to_string());
+    format!("text({})", lit(&words))
 }
 
 const fn column_alignment(alignment: Alignment) -> &'static str {
@@ -355,7 +349,7 @@ impl Emitter<'_> {
         for layer in [Layer::Back, Layer::Front] {
             if layer == Layer::Front {
                 for decor in &master.decor {
-                    self.decor(decor);
+                    self.decor(decor, slide.number);
                 }
             }
             for (number, region) in bound.regions.iter().enumerate() {
@@ -414,7 +408,7 @@ impl Emitter<'_> {
         )
     }
 
-    fn decor(&mut self, decor: &Decor) {
+    fn decor(&mut self, decor: &Decor, number: usize) {
         let region = decor.region();
         let (width, height) = (region.size.width, region.size.height);
         let inner = match decor {
@@ -439,7 +433,7 @@ impl Emitter<'_> {
                 align,
                 format: pattern,
                 ..
-            } => self.line(region.size, text, *align, &page_number(pattern)),
+            } => self.line(region.size, text, *align, &page_number(pattern, number)),
             Decor::Field {
                 text, align, field, ..
             } => {
@@ -1401,7 +1395,6 @@ mod tests {
             "{source}"
         );
         assert!(source.contains("heading(level: 1, text("), "{source}");
-        assert!(source.contains("counter(page).display(\"1\")"), "{source}");
         assert!(source.contains("set align(center);"), "{source}");
         assert!(
             source.contains("image(\"deck/pics/a.svg\", alt: \"\", width: 100%, fit: \"contain\")"),
@@ -1414,8 +1407,12 @@ mod tests {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
         let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
-        let held = "set align(right); par(text(\"p. \") + (context counter(page)";
-        assert_eq!(emitted.source.as_str().matches(held).count(), 2);
+        let source = emitted.source.as_str();
+        let held = ["1", "2"].map(|number| {
+            let line = alloc::format!("set align(right); par(text(\"p. {number}\"))");
+            source.matches(line.as_str()).count()
+        });
+        assert_eq!(held, [1, 1], "{source}");
     }
 
     #[test]
