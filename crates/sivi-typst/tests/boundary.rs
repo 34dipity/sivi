@@ -314,6 +314,33 @@ fn a_character_no_bundled_font_has_is_reported_as_a_missing_glyph() {
 }
 
 #[test]
+fn theme_files_add_faces_in_order_after_the_bundled_fonts() {
+    use sivi_typst::fonts::BUNDLED;
+    use typst::World;
+
+    let first = BUNDLED.first().unwrap();
+    let other = BUNDLED
+        .iter()
+        .find(|font| font.family != first.family)
+        .unwrap();
+    let files = vec![
+        Vec::new(),
+        other.bytes.to_vec(),
+        Vec::new(),
+        first.bytes.to_vec(),
+        Vec::new(),
+    ];
+    let world = SiviWorld::new("", Vec::new(), files).unwrap();
+    let expected: Vec<_> = BUNDLED.iter().chain([other, first]).collect();
+    for (index, file) in expected.iter().enumerate() {
+        let face = world.font(index).unwrap();
+        assert_eq!(face.info().family, file.family, "{}", file.file);
+        assert!(face.data().as_slice() == file.bytes, "{}", file.file);
+    }
+    assert!(world.font(expected.len()).is_none());
+}
+
+#[test]
 fn a_family_outside_the_bundle_is_a_warning_the_adapter_surfaces() {
     let source = format!(
         "{PAGE}#set text(font: \"Nonexistent Family\")\n{}",
