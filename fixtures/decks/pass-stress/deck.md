@@ -88,7 +88,7 @@ master: figure
 
 ![A chart of requests over a day in a white window](assets/screen.svg)
 
-図1：一日の要求の量
+Figure 1. Requests over one day, in thousands per minute.
 
 ---
 master: hero
