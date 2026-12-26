@@ -18,6 +18,7 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 | A marker the emitter promised but the document lacks, or holds twice, is an error and never a verdict | `a_missing_marker_is_an_error_and_never_a_verdict` |
 | The label of a block stays on the group of its frame, and nested blocks give nested groups, so an item belongs to the innermost labelled box around it | `an_item_belongs_to_the_innermost_labelled_box_around_it` |
 | Each box label must occur once in the document and once in the emitter protocol | `every_labelled_box_needs_one_matching_entry_in_the_emitter_protocol` |
+| A clip limits glyph ink and preserves the text advance and labelled frame | `a_clip_limits_glyph_ink_but_preserves_the_advance_and_the_labelled_frame` |
 | A label around the text of a list item or quotation preserves the position of every item | `a_label_around_the_text_of_an_item_or_of_a_quotation_moves_nothing` |
 | The frame inside a list or quotation gives the available width for all three alignments in both text directions | `a_word_wider_than_a_column_passes_the_frame_of_its_label_by_its_whole_excess` |
 | Typst cuts the frame of a block to a finite area around it, so a box keeps its whole height only in an area with room for it | `a_labelled_block_keeps_its_whole_height_only_where_the_area_around_it_has_room` |

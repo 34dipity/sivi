@@ -6,31 +6,31 @@ date: 2026-10-13
 
 ## Context
 
-A theme is where every visual decision lives.
-Typst templates would let a theme author run code, which makes a theme impossible to validate before a deck compiles and lets one theme break the measurement protocol.
-A theme written as data can be validated as a whole, compared across versions, and reasoned about in a model.
+The compiler needs to validate a theme before it compiles a deck.
+A template that runs code can change the measurement protocol.
 
 ## Decision
 
-A theme is one `theme.toml` of schema one: a page, colors, text styles, inline marks, list, code, table, and quote styles, optional font files, and masters.
-A master is a map of slots in declaration order, each binding the title, the subtitle, one numbered section, or the flow of blocks, with the block kinds it accepts, its capacity, its region, and the text style it sets.
-Decor draws rectangles, images, page numbers, and head fields without binding content.
-The loader refuses unknown keys, values outside their grammar, references to names the theme does not define, regions off the page or overlapping, sizes below the minimum, and bindings that contradict each other, each by its path in the file.
-The compiler carries one theme, `plain`, with eight masters over the bundled fonts.
-The theme's font faces are checked against the faces its fonts provide, weight by weight, and every line height against its face's natural line box.
+A `theme.toml` file describes the page, colors, styles, fonts, and masters.
+Each master declares slots in order.
+A slot binds a heading, a numbered section, or a flow of blocks to a region with a style.
+The `decor` layer draws shapes, images, page numbers, and header fields.
 
-## Assurance boundary
-
-`theme_rules` proves section numbering, `follows` chains, and the line box inequality for every small master.
-`geometry_rules` proves the region checks.
-`specs/theme.als` shows that under the validators a point lies in at most one slot interior, every section number names one slot, and every `follows` chain ends, which is what the binder and the attribution rules rely on.
+The loader checks keys, values, references, geometry, bindings, and font metrics.
+The compiler emits Typst and [labels the frames](fit-read-from-labelled-frames.md) that hold the content.
 
 ## Alternatives
 
-A Typst file per theme would be more expressive and impossible to validate without running it.
-A CSS-like cascade would hide which rule set a value, which is the Marp failure the project exists to avoid.
+Typst templates offer more freedom but require execution to validate.
+A cascade obscures which rule sets a value.
 
 ## Consequences
 
-A theme author learns one TOML schema and gets every fault named by path before any deck compiles.
-New visual features enter as schema versions, with the loader refusing a schema it does not read.
+The loader can name a fault by its path.
+A feature outside the schema requires a schema change.
+
+## Confirmation
+
+`theme_rules` and `geometry_rules` check bindings and regions.
+`specs/theme.als` models slot interiors, section numbers, and `follows` chains.
+Reconsider if a layout needs behavior the schema can't express.

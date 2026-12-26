@@ -12,22 +12,24 @@ Typst 0.15.1 cuts a frame to a finite region, so a block with a fixed height hid
 
 ## Decision
 
-The emitter labels each placed box and lays its content out in a region far taller than a page.
-The adapter reports each labelled frame and the box that holds each item.
-The core compares the frame height with the declared height.
-It compares the sides of the box with the advance of text, the outline of a shape, and the visible part of an image.
-`measure` aligns the content and finds the split points.
+The emitter labels each region, block, list body, quotation, backdrop, and `decor` box.
+The adapter reads the frame of each label and assigns items to the innermost frame.
+
+The core checks the frame for agreement with `measure` and compares the measured height with the region's declared height.
+It compares text advances, shape outlines, and visible images with the sides of their boxes.
+Marks may extend into margins within theme limits.
+The page must still contain them.
 
 ## Alternatives
 
-Ink bounds would refuse correct lines, because accents and side bearings leave the box.
-`measure` alone would miss each horizontal overflow.
+Ink bounds would reject accents and side bearings.
+`measure` alone misses wide lines.
 
 ## Consequences
 
-An item without a labelled box, or a frame that differs from `measure`, is a defect of sivi.
+A missing label or a disagreement between frame and measurement stops compilation.
 
 ## Confirmation
 
-Boundary tests refuse a long line in each alignment and accept a paragraph with trailing spaces.
-Reconsider when a Typst update drops labels.
+Tests reject wide lines in every alignment and accept trailing spaces.
+Reconsider if Typst drops labels.
