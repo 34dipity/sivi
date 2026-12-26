@@ -11,7 +11,6 @@ const FIRST_RESERVED_EXIT: i32 = 124;
 pub enum Verifier {
     Kani,
     Verus,
-    Alloy,
     Quint,
     Prolog,
     Miri,
@@ -20,10 +19,9 @@ pub enum Verifier {
 }
 
 impl Verifier {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::Kani,
         Self::Verus,
-        Self::Alloy,
         Self::Quint,
         Self::Prolog,
         Self::Miri,
@@ -36,7 +34,6 @@ impl Verifier {
         match self {
             Self::Kani => "kani",
             Self::Verus => "verus",
-            Self::Alloy => "alloy",
             Self::Quint => "quint",
             Self::Prolog => "prolog",
             Self::Miri => "miri",
