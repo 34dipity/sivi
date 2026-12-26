@@ -465,6 +465,34 @@ mod tests {
     }
 
     #[test]
+    fn the_worker_fetches_and_checks_every_audited_workspace() {
+        let root = crate::root().unwrap();
+        let recipe = include_str!("../proofs/rust/Dockerfile");
+        let (worker, _) = recipe.split_once("FROM worker AS boundary").unwrap();
+        let (build, copied) = worker
+            .split_once("cp -a /usr/local/cargo/registry /opt/sivi/registry")
+            .unwrap();
+        let workspaces = "for manifest in Cargo.toml fuzz/Cargo.toml xtask/proofs/*/Cargo.toml";
+        for manifest in super::manifests(&root).unwrap() {
+            let path = crate::portable(manifest.strip_prefix(&root).unwrap());
+            let parts = path.split('/').collect::<Vec<_>>();
+            assert!(
+                matches!(
+                    parts.as_slice(),
+                    ["Cargo.toml"] | ["fuzz", "Cargo.toml"] | ["xtask", "proofs", _, "Cargo.toml"]
+                ),
+                "the worker glob misses {path}"
+            );
+        }
+        assert!(build.contains(workspaces));
+        assert!(build.contains(r#"cargo fetch --locked --manifest-path "$manifest" || exit 1"#));
+        assert!(copied.contains(&format!("RUN --network=none {workspaces}")));
+        assert!(copied.contains(
+            r#"CARGO_HOME=/opt/sivi cargo metadata --frozen --format-version 1 --manifest-path "$manifest" >/dev/null || exit 1"#
+        ));
+    }
+
+    #[test]
     fn staged_files_are_selected_by_suffix() {
         let paths = ["a.rs".to_owned(), "b.toml".to_owned(), "c.md".to_owned()];
         assert_eq!(with_suffix(&paths, ".rs"), ["a.rs"]);
