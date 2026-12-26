@@ -39,7 +39,7 @@ harnesses = [
 verifier = "kani"
 source = "crates/sivi-core/src/escape_rules.rs"
 harnesses = [
-  { name = "proofs::every_character_reads_back_from_its_spelling_without_a_raw_control_or_quote", covers = 4, contract = "escaped yields a nonempty spelling that decodes to the character, holds no control character, and holds a quote only as the escaped pair", input_domain = "every character", bound = "complete; whole literals are the concatenation, which the tests and the fuzz target cover" },
+  { name = "proofs::every_character_reads_back_from_its_spelling_without_a_raw_control_or_quote", covers = 4, contract = "escaped yields a nonempty spelling that decodes to the character, holds no control character, and holds a quote only as the escaped pair", input_domain = "every character", bound = "complete for one character" },
 ]
 
 [[obligation]]

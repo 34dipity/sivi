@@ -1,32 +1,35 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-13
 ---
-# Emit author text only as Typst string literals so no deck can inject markup
+# Emit deck text as Typst string literals to prevent markup injection
 
 ## Context
 
-The emitter turns a deck into Typst source.
-If author text were written into Typst markup, a sentence containing `#`, `*`, `_`, `[`, or `<` would change the layout, call functions, or break the compile.
-Escaping the whole markup grammar would mean tracking every construct Typst adds.
+Typst can interpret deck text such as `#strong[title]` as markup and change the slide.
 
 ## Decision
 
-Author text reaches the generated source only inside Typst string literals in code mode, such as `#"text"`, `#emph[#"text"]`, or `#raw("text", block: true)`.
-`escape_rules::string_literal` writes the literal: it escapes the backslash and the double quote, writes newline, carriage return, and tab by name, and writes every other control character as a `\u{..}` escape.
-Nothing else is escaped, because inside a string literal nothing else has meaning.
-
-## Assurance boundary
-
-`escape_rules` proves for every text of up to three bytes that the literal is delimited, holds no raw control character, and decodes back to the text; the fuzz target `typst_string` replays the same round trip on longer inputs.
-The boundary test `a_family_outside_the_bundle_is_a_warning_the_adapter_surfaces` and the deck fixtures show the compiler reads the literals as intended.
+Emit text from the deck only as Typst string literals in code mode.
+`escape_rules::string_literal` escapes backslashes and double quotes.
+It uses named escapes for newline, carriage return, and tab, and `\u{..}` for other control characters.
 
 ## Alternatives
 
-Escaping markup characters one by one leaves a grammar the emitter must track with every Typst release.
+Escaping markup directly requires tracking the whole grammar.
 Typst's `raw` function alone would lose emphasis and links.
 
 ## Consequences
 
-The escape rule is small enough to prove, and a Typst grammar change cannot turn text into markup.
-Emphasis, links, and code spans are built by calling Typst functions on the literals rather than by writing markup.
+The emitter calls Typst functions on literals to preserve formatting.
+Revisit escaping if a Typst upgrade changes how strings read back.
+
+## Confirmation
+
+The [Kani harness](../../crates/sivi-core/src/escape_rules.rs) checks one arbitrary Rust `char`.
+The spelling must contain no raw control characters or unescaped quotes.
+The local decoder must recover the original character.
+The unit test [`every_listed_character_and_text_round_trips`](https://github.com/34dipity/sivi/blob/46895c867d63237c50b53f5bb55603d559d751c7/crates/sivi-core/src/escape_rules.rs#L266-L301) decodes complete literals.
+The [Typst test](../../crates/sivi-typst/tests/boundary.rs) compares compiled metadata with the original sample text.
+
+The [original account](https://github.com/34dipity/sivi/blob/e245fcf07e92f7766ee244f5bc9942429664bbf8/docs/adr/string-literal-emission-prevents-markup-injection.md) overstated the proof and named a target absent from the [fuzz manifest](../../fuzz/Cargo.toml).
