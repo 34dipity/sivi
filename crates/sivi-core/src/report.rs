@@ -607,7 +607,7 @@ impl<'a> Reporter<'a> {
     /// A text of the decor is reported once for the deck by its largest excess.
     /// The emitter cuts a shape or a picture to its box, so one that passes the box is a defect.
     fn unmeasured(&mut self) {
-        let mut largest: BTreeMap<_, (Length, SlideIndex)> = BTreeMap::new();
+        let mut largest: BTreeMap<_, (Size, SlideIndex)> = BTreeMap::new();
         let mut displaced = None;
         let expected = self.measured.expected.boxes.iter();
         let boxes = expected.zip(&self.measured.measurement.boxes).enumerate();
@@ -629,17 +629,25 @@ impl<'a> Reporter<'a> {
                     continue;
                 }
             };
-            for (side, by) in [("taller", past.height), ("wider", past.width)] {
-                let known = largest.entry((key, side)).or_default();
-                if by > known.0.max(EPSILON) {
-                    *known = (by, held.slide);
+            let by = past.width.max(past.height);
+            if by > EPSILON {
+                let (known, slide) = largest.entry(key).or_default();
+                if by > known.width.max(known.height) {
+                    *known = past;
+                    *slide = held.slide;
                 }
             }
         }
-        largest.retain(|_, (by, _)| *by > Length::ZERO);
-        for ((key, side), (by, slide)) in largest {
+        for (key, (Size { width, height }, slide)) in largest {
             let shown = key.unwrap_or("page number");
-            let message = format!("the {shown} in the decor is {by} {side} than its box");
+            let excess = if height <= EPSILON {
+                format!("{width} wider")
+            } else if width <= EPSILON {
+                format!("{height} taller")
+            } else {
+                format!("{height} taller and {width} wider")
+            };
+            let message = format!("the {shown} in the decor is {excess} than its box");
             let mut found = Diagnostic::new(Code::DecorOverflow, message);
             if let Some(key) = key {
                 found = found.help(format!("shorten or remove `{key}` in the front matter"));
@@ -1380,6 +1388,30 @@ mod tests {
                 "shorten or remove `title` in the front matter",
                 "use a theme with more room for it"
             ]
+        );
+    }
+
+    #[test]
+    fn the_field_uses_both_dimensions_of_its_worst_occurrence() {
+        let decor = Decor::Field {
+            region: leaf((0, 0), (100_000, 20_000)).bounds,
+            text: StyleName::new("body").unwrap(),
+            align: Align::Center,
+            field: Field::Title,
+        };
+        let first = leaf((0, 0), (112_000, 0));
+        let second = Leaf {
+            owner: Some(BoxIndex(3)),
+            page: PageNumber(2),
+            ..leaf((-13_000, 0), (126_000, 0))
+        };
+        let found = report_on_decor(&decor, [44_000, 30_000, 20_000], vec![first, second]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, Code::DecorOverflow);
+        assert_eq!(found[0].slide.as_ref().unwrap().number, 2);
+        assert_eq!(
+            found[0].message,
+            "the title in the decor is 10.000pt taller and 26.000pt wider than its box"
         );
     }
 
