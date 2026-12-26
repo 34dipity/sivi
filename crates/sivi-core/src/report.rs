@@ -4,7 +4,7 @@
 
 use crate::bind::{BoundDeck, BoundRegion};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
-use crate::emit::{bleed, rule_overhang};
+use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect, Size};
@@ -526,7 +526,7 @@ impl<'a> Reporter<'a> {
         }
     }
 
-    /// The stroke adds height to an underline, even when its path has none.
+    /// The page must contain the full stroke even where a mark can leave its slot.
     fn page_edges(&mut self, site: &Site<'_>, excesses: &BTreeMap<usize, Length>) {
         let page = Rect::new(Point::default(), self.theme.page.size);
         let mut marks = BTreeMap::new();
@@ -535,13 +535,12 @@ impl<'a> Reporter<'a> {
                 continue;
             }
             for mark in items.iter().filter(|item| item.kind == ItemKind::Shape) {
-                let width = overrun(mark.extent, page).width;
-                let height = overrun(mark.bounds, page).height;
-                let by = width.max(height);
-                if by <= rule_overhang().saturating_add(EPSILON) {
+                let past = overrun(mark.bounds, page);
+                let by = past.width.max(past.height);
+                if by <= EPSILON {
                     continue;
                 }
-                let code = if width > height {
+                let code = if past.width > past.height {
                     Code::HorizontalOverflow
                 } else {
                     Code::VerticalOverflow
@@ -1223,9 +1222,34 @@ mod tests {
         assert_eq!(found(vec![line(0, 0, 400_010)]), Vec::new());
         let barely = found(vec![line(0, 0, 400_011)]);
         assert_eq!(barely, vec![wider("0.011pt", 1)]);
-        assert_eq!(found(vec![rule(-250, 400_250)]), Vec::new());
+        assert_eq!(found(vec![rule(0, 400_250)]), Vec::new());
         let bled = found(vec![rule(-1_250, 401_250)]);
         assert_eq!(bled, vec![wider("2.000pt", 1)]);
+    }
+
+    #[test]
+    fn a_mark_uses_the_page_tolerance_for_the_full_stroke() {
+        let deck = deck(vec![paragraph(1, "marked")]);
+        let found = |left, top| {
+            let mark = Leaf {
+                kind: ItemKind::Shape,
+                bounds: leaf((left, top), (30_000, 500)).bounds,
+                ..leaf((0, 0), (30_000, 0))
+            };
+            let content = region(20_000, &[20_000], &[]);
+            report(&deck, &measurement(vec![content], vec![mark]))
+        };
+        assert_eq!(found(-10, -10), Vec::new());
+        for (left, top, code) in [
+            (-11, 0, Code::HorizontalOverflow),
+            (0, -11, Code::VerticalOverflow),
+            (PAGE_WIDTH - 29_750, 0, Code::HorizontalOverflow),
+            (0, PAGE_HEIGHT - 250, Code::VerticalOverflow),
+        ] {
+            let diagnostics = found(left, top);
+            assert_eq!(diagnostics.len(), 1);
+            assert_eq!(diagnostics[0].code, code);
+        }
     }
 
     #[test]
@@ -1260,7 +1284,7 @@ mod tests {
             assert!(result[0].message.contains(by));
             assert_eq!(result[0].primary.as_ref().unwrap().span, Span::line(3, 1));
         }
-        assert_eq!(found(vec![mark(-250, 0, PAGE_HEIGHT + 250)]), Vec::new());
+        assert_eq!(found(vec![mark(-10, 0, PAGE_HEIGHT + 10)]), Vec::new());
         assert_eq!(found(vec![mark(372_000, 0, 2_000)]), Vec::new());
         assert_eq!(found(vec![low.clone(), low]).len(), 1);
     }
