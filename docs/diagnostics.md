@@ -1,7 +1,7 @@
 # Diagnostics
 
 Every message of sivi carries a code from this catalog, which `cargo xtask gen` writes from the enum in `crates/sivi-core/src/diagnostic.rs`.
-A code never changes meaning and is never reused.
+From version 0.1.0, a code keeps its meaning and is never reused.
 An `E` code is an error, which stops the build; a `W` code is a warning, which `--deny-warnings` turns into a failure of the exit status.
 The [command line](spec/cli.md) explains the exit statuses and the JSON document that carries these codes.
 
@@ -48,9 +48,9 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0307](#e0307) | error | `TitlePosition` | a title heading away from the start of its slide |
 | [E0308](#e0308) | error | `UnknownSlideId` | a link to a slide id no slide carries |
 | [E0401](#e0401) | error | `VerticalOverflow` | content taller than its region |
-| [E0402](#e0402) | error | `HorizontalOverflow` | a line wider than its region |
+| [E0402](#e0402) | error | `HorizontalOverflow` | a line or another item wider than its region |
 | [E0403](#e0403) | error | `MultiplePages` | a slide that spilled onto a second page |
-| [E0404](#e0404) | error | `OutsidePage` | an item laid out beyond the page |
+| [E0404](#e0404) | error | `DecorOverflow` | a text of the decor that passes its box |
 | [E0405](#e0405) | error | `TooManyLines` | more lines than the slot allows |
 | [E0501](#e0501) | error | `ThemeToml` | a theme file that is not TOML |
 | [E0502](#e0502) | error | `ThemeSchema` | a theme with an unknown schema or key |
@@ -76,8 +76,8 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0609](#e0609) | error | `FamilyUnknown` | a font family that is neither bundled, declared by the theme, nor in the catalog |
 | [E0610](#e0610) | error | `FontNotInstalled` | a catalog family the theme sets text in that is not installed |
 | [E0901](#e0901) | error | `TypstCompile` | the generated Typst source failed to compile |
-| [E0902](#e0902) | error | `MarkerMissing` | a measurement marker missing or malformed |
-| [E0903](#e0903) | error | `OracleDisagreement` | the measure and the frame walk disagree |
+| [E0902](#e0902) | error | `MarkerMissing` | a marker or a box missing or malformed, or an item outside every box |
+| [E0903](#e0903) | error | `OracleDisagreement` | a frame that differs from its measure, or a shape or a picture that passes its box |
 | [E0904](#e0904) | error | `PdfExport` | the PDF export failed |
 | [E0905](#e0905) | error | `Publish` | the output could not be published |
 | [W0101](#w0101) | warning | `EmptySlide` | a slide with no content |
@@ -292,7 +292,7 @@ Content taller than its region.
 ## E0402
 
 `HorizontalOverflow`, an error.
-A line wider than its region.
+A line or another item wider than its region.
 
 ## E0403
 
@@ -301,8 +301,8 @@ A slide that spilled onto a second page.
 
 ## E0404
 
-`OutsidePage`, an error.
-An item laid out beyond the page.
+`DecorOverflow`, an error.
+A text of the decor that passes its box.
 
 ## E0405
 
@@ -432,12 +432,12 @@ The generated Typst source failed to compile.
 ## E0902
 
 `MarkerMissing`, an error.
-A measurement marker missing or malformed.
+A marker or a box missing or malformed, or an item outside every box.
 
 ## E0903
 
 `OracleDisagreement`, an error.
-The measure and the frame walk disagree.
+A frame that differs from its measure, or a shape or a picture that passes its box.
 
 ## E0904
 
