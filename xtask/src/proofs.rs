@@ -1725,6 +1725,9 @@ mod tests {
             "fit",
             "split",
             "geometry",
+            "slot",
+            "master",
+            "theme",
         ] {
             let path = format!("crates/sivi-core/src/{rule}_rules.rs");
             let (_, found) = discovered.iter().find(|(name, _)| name == &path).unwrap();

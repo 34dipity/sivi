@@ -150,12 +150,6 @@ mod proofs {
         kani::cover!(far == Some(PROOF_BYTES));
         kani::cover!(far == Some(1));
     }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_different_names_as_zero_edits_apart() {
-        kani::assert(edits(b"xy", b"yx") == Some(0), "NEGATIVE_MASTER_CONTROL");
-    }
 }
 
 #[cfg(test)]
@@ -254,5 +248,10 @@ mod tests {
             Some("code")
         );
         assert_eq!(closest(&wanted("x"), &[]), None);
+    }
+
+    #[test]
+    fn rejects_different_names_as_zero_edits_apart() {
+        assert_eq!(edits(b"xy", b"yx"), Some(2));
     }
 }
