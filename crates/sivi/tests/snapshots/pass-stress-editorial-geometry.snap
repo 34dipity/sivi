@@ -341,7 +341,7 @@ expression: rows
 9 text 61840 104640 36640 38200 fill #2a2420 "待"
 9 text 102600 107440 152760 33400 fill #2a2420 "たせない"
 9 image 265600 164000 428800 268000
-9 text 235841 442610 491634 17334 fill #6b625a "Figure 1. Requests over one day, in thousands per minute."
+9 text 234048 442610 491634 17334 fill #6b625a "Figure 1. Requests over one day, in thousands per minute."
 10 image 0 0 960000 540000
 10 shape 0 0 960000 540000 fill #2a242000>#2a2420bf
 10 text 62080 369248 47268 49244 fill #f6f1e7 "朝"
