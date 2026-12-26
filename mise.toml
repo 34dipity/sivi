@@ -6,7 +6,6 @@ typos = "1.51.1"
 lefthook = "2.2.2"
 actionlint = "1.7.12"
 zizmor = "1.31.1"
-ast-grep = "0.51.0"
 "aqua:crate-ci/committed" = "1.1.11"
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
 "aqua:rustsec/rustsec/cargo-audit" = "0.22.2"
@@ -21,3 +20,4 @@ gh = "2.102.0"
 
 [settings]
 lockfile = true
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64"]
