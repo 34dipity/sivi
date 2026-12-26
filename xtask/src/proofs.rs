@@ -1010,6 +1010,9 @@ mod tests {
     #[test]
     fn dedicated_images_and_artifacts_name_active_verifiers() {
         let recipes = crate::root().unwrap().join("xtask/proofs");
+        let reference = include_str!("../proofs/prolog/Dockerfile");
+        assert!(reference.contains(crate::reference::SWIPL_VERSION));
+        assert!(crate::fs::is_file(&recipes.join("quint/Dockerfile")).unwrap());
         for directory in crate::fs::entries(&recipes).unwrap() {
             if !crate::fs::is_directory(&directory).unwrap() || directory.ends_with("rust") {
                 continue;

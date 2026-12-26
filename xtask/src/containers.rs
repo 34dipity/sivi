@@ -1266,8 +1266,6 @@ mod tests {
         assert!(recipe.contains(crate::tool::NIGHTLY));
         assert!(recipe.contains(crate::verus::TOOLCHAIN));
         assert!(recipe.contains(crate::verus::VERSION));
-        let reference = include_str!("../proofs/prolog/Dockerfile");
-        assert!(reference.contains(crate::reference::SWIPL_VERSION));
     }
 
     #[test]
