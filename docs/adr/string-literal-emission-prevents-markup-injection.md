@@ -29,7 +29,7 @@ Revisit escaping if a Typst upgrade changes how strings read back.
 The [Kani harness](../../crates/sivi-core/src/escape_rules.rs) checks one arbitrary Rust `char`.
 The spelling must contain no raw control characters or unescaped quotes.
 The local decoder must recover the original character.
-Unit tests also decode complete literals.
+The unit test [`every_listed_character_and_text_round_trips`](https://github.com/34dipity/sivi/blob/46895c867d63237c50b53f5bb55603d559d751c7/crates/sivi-core/src/escape_rules.rs#L266-L301) decodes complete literals.
 The [Typst test](../../crates/sivi-typst/tests/boundary.rs) compares compiled metadata with the original sample text.
 
 The [original account](https://github.com/34dipity/sivi/blob/e245fcf07e92f7766ee244f5bc9942429664bbf8/docs/adr/string-literal-emission-prevents-markup-injection.md) overstated the proof and named a target absent from the [fuzz manifest](../../fuzz/Cargo.toml).
