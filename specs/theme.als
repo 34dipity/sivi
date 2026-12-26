@@ -1,8 +1,6 @@
 // The theme model: masters of slots with regions on a page, as `crates/sivi-theme/src/load.rs` validates them.
 // The validator predicates are what the loader refuses: `slotsDisjoint` is E0505, `insidePage` is E0504,
 // `sectionsContiguous` and `followsEnds` are E0508, and `oneTitle` is E0508.
-// A slot lies in front with the content or at the back as a backdrop, and only front slots must stay apart,
-// since the report attributes a laid-out item to a front region alone and leaves a backdrop's items to the backdrop.
 // Each assertion holds under the validators and fails without its validator, which the unchecked commands show.
 module theme
 
@@ -61,7 +59,6 @@ pred overlaps[a, b: Region] {
   a.left < b.right and b.left < a.right and a.top < b.bottom and b.top < a.bottom
 }
 
-// The front slots of a master, whose regions the report attributes items to.
 fun front[m: Master]: set Slot { { s: m.slots | s.layer = Front } }
 
 // E0505: no two front slots of a master share interior points; a backdrop may lie under anything.
@@ -98,8 +95,6 @@ pred valid {
   slotsDisjoint and insidePage and sectionsContiguous and followsEnds and oneTitle
 }
 
-// `attribute_rules::region_of` names the first front region holding a point, which under the validators is the
-// only front region whose interior holds it.
 pred pointInAtMostOneInterior {
   all m: Master, p: Point | lone s: front[m] |
     s.region.left < p.x and p.x < s.region.right and s.region.top < p.y and p.y < s.region.bottom
@@ -140,8 +135,6 @@ assert FollowsUnchecked {
   (slotsDisjoint and insidePage and sectionsContiguous and oneTitle) implies followsReachesAnEnd
 }
 
-// A theme like the bundled one: a master with a title, two sections, a slot that follows another, and a backdrop
-// under a front slot.
 pred Populated {
   valid
   some m: Master | #m.slots >= 4

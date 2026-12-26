@@ -3,7 +3,9 @@
 use anyhow::{Context, Result, anyhow};
 use sivi::build::{Request, Sink, judge};
 use sivi_core::bind::{BoundSlide, bind};
-use sivi_core::length::{Length, Point, Rect};
+use sivi_core::emit::bleed;
+use sivi_core::fit_rules::overrun;
+use sivi_core::length::{Length, Rect};
 use sivi_core::mark_rules::OPAQUE;
 use sivi_core::measure::{ItemKind, Leaf, Measurement, PageNumber, Paint, Tint};
 use sivi_core::syntax_theme::Scheme;
@@ -24,9 +26,6 @@ const FEWEST_LINES: usize = 5;
 
 /// How far the ink of a line may stop short of the edge that its advance reaches, as after the narrow `1` of a Japanese face.
 const SIDE_BEARING: RangeInclusive<Length> = Length(-10)..=Length(5_000);
-
-/// Half of the thickness of the rule under a table row, with the tolerance of a comparison.
-const HALF_RULE: Length = Length(260);
 
 /// The names of the fixtures that build, which start with `pass-`, in order.
 fn passing() -> Result<Vec<String>> {
@@ -131,13 +130,19 @@ fn masters(theme: &Theme) -> Result<Vec<&Master>> {
     bound.slides.iter().map(master).collect()
 }
 
-/// The room between the text that starts in `region` and the edge that `align` names, or how uneven the two sides of a centered line are.
+/// Whether `item` lies in `region`, whose sides a shape passes by `free` at most.
+fn holds(region: Rect, item: &Leaf, free: Length) -> bool {
+    let down = overrun(item.extent, region).height;
+    item.overrun(region, free).max(down) == Length::ZERO
+}
+
+/// The room between the text in `region` and the edge that `align` names, or how uneven the two sides of a centered line are.
 fn slack(leaves: &[Leaf], page: PageNumber, region: Rect, align: Align) -> Option<Length> {
     let texts = leaves
         .iter()
         .filter(|leaf| leaf.page == page && leaf.kind == ItemKind::Text);
-    let line = texts.map(|leaf| leaf.bounds);
-    let line = line.filter(|bounds| region.contains(bounds.origin));
+    let line = texts.filter(|leaf| holds(region, leaf, Length::ZERO));
+    let line = line.map(|leaf| leaf.bounds);
     let left = line.clone().map(|bounds| bounds.origin.x).min()?;
     let right = line.filter_map(Rect::right).max()?;
     let before = left.saturating_sub(region.origin.x);
@@ -198,19 +203,6 @@ fn every_line_and_every_area_takes_a_color_that_the_theme_names() {
     assert_eq!(strays, "");
 }
 
-/// Whether `region` holds `bounds`, apart from the half of a rule that the box of a line adds on every side.
-fn holds(region: Rect, bounds: Rect) -> Option<bool> {
-    let start = Point {
-        x: bounds.origin.x.checked_add(HALF_RULE)?,
-        y: bounds.origin.y.checked_add(HALF_RULE)?,
-    };
-    let end = Point {
-        x: bounds.right()?.checked_sub(HALF_RULE)?,
-        y: bounds.bottom()?.checked_sub(HALF_RULE)?,
-    };
-    Some(region.contains(start) && region.contains(end))
-}
-
 #[test]
 fn every_line_and_every_area_lies_in_one_region_of_its_master() {
     let mut strays = String::new();
@@ -224,8 +216,8 @@ fn every_line_and_every_area_lies_in_one_region_of_its_master() {
                 .chain(master.decor.iter().map(Decor::region))
                 .collect();
             for shape in shapes.iter().filter(|shape| shape.page == page) {
-                let mut held = regions.iter().map(|region| holds(*region, shape.bounds));
-                if !held.any(|held| held.unwrap()) {
+                let held = |region: &Rect| holds(*region, shape, bleed(&theme));
+                if !regions.iter().any(held) {
                     strays.push_str(&row(shape));
                 }
             }
