@@ -90,6 +90,40 @@ fn build(source: &str) -> Result<Compiled, CompileError> {
 }
 
 #[test]
+fn typst_recovers_the_original_text_from_each_string_literal() {
+    use sivi_core::escape_rules::string_literal;
+    use typst::foundations::{Label, Selector, Value};
+    use typst::introspection::{Introspector, MetadataElem};
+    use typst::utils::PicoStr;
+
+    let controls: String = (u8::MIN..=u8::MAX)
+        .map(char::from)
+        .filter(|ch| ch.is_control())
+        .collect();
+    for text in [
+        "",
+        "quotes \" and backslashes \\",
+        "#strong[title] *text* <label> @ref $x$",
+        "日本語の「引用」、e\u{301} \u{1f980}",
+        "first\r\nsecond\tthird",
+        controls.as_str(),
+    ] {
+        let source = format!("#metadata({}) <sample>", string_literal(text));
+        let compiled = build(&source).unwrap();
+        let label = Label::new(PicoStr::intern("sample")).unwrap();
+        let matches = compiled
+            .document
+            .introspector()
+            .query(&Selector::Label(label));
+        let [marker] = matches.as_slice() else {
+            panic!("expected a single marker for {text:?}");
+        };
+        let metadata = marker.to_packed::<MetadataElem>().unwrap();
+        assert_eq!(metadata.value, Value::Str(text.into()));
+    }
+}
+
+#[test]
 fn measure_at_the_region_width_reports_the_required_height_and_rising_prefixes() {
     let source = format!(
         "{PAGE}{}",
