@@ -97,9 +97,9 @@ pub enum Code {
     TitlePosition,
     /// E0308: a link to a slide id no slide carries.
     UnknownSlideId,
-    /// E0401: content taller than its region.
+    /// E0401: content taller than its region or a mark above or below the page.
     VerticalOverflow,
-    /// E0402: a line or another item wider than its region.
+    /// E0402: content wider than its available space or a mark beyond either side of the page.
     HorizontalOverflow,
     /// E0403: a slide that spilled onto a second page.
     MultiplePages,

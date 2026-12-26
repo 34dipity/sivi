@@ -204,12 +204,17 @@ mod tests {
         let found = entries(&root).unwrap();
         assert_eq!(found.len(), Code::ALL.len());
         assert_eq!(found[0].code, Code::Internal);
-        assert!(
-            found
-                .iter()
-                .any(|entry| entry.code == Code::VerticalOverflow
-                    && entry.meaning == "content taller than its region."),
-            "{found:?}"
+        let meaning = |code| {
+            let entry = found.iter().find(|entry| entry.code == code).unwrap();
+            entry.meaning.as_str()
+        };
+        assert_eq!(
+            meaning(Code::VerticalOverflow),
+            "content taller than its region or a mark above or below the page."
+        );
+        assert_eq!(
+            meaning(Code::HorizontalOverflow),
+            "content wider than its available space or a mark beyond either side of the page."
         );
     }
 
