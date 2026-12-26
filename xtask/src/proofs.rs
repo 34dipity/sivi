@@ -1008,6 +1008,29 @@ mod tests {
     }
 
     #[test]
+    fn dedicated_images_and_artifacts_name_active_verifiers() {
+        let recipes = crate::root().unwrap().join("xtask/proofs");
+        for directory in crate::fs::entries(&recipes).unwrap() {
+            if !crate::fs::is_directory(&directory).unwrap() || directory.ends_with("rust") {
+                continue;
+            }
+            if crate::fs::is_file(&directory.join("Dockerfile")).unwrap() {
+                let name = directory.file_name().unwrap().to_str().unwrap();
+                assert!(Step::named(name).is_some());
+            }
+        }
+        let workflow = include_str!("../../.github/workflows/release-check.yml");
+        for line in workflow.lines() {
+            let Some(path) = line.trim().strip_prefix("target/proofs/jobs/") else {
+                continue;
+            };
+            if let Some((name, _)) = path.split_once("-*/") {
+                assert!(Step::named(name).is_some());
+            }
+        }
+    }
+
+    #[test]
     fn proofs_require_an_explicit_verifier_for_a_focused_run() {
         assert_eq!(Options::from_words(&["--affected", "HEAD"]), None);
         assert_eq!(Options::default().selected(), Step::ALL);
