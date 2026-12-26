@@ -707,6 +707,19 @@ fn a_leaf_carries_the_paint_that_fills_it_and_the_paint_of_its_edge() {
     assert_eq!(text.fill, Some(Shown::Solid(blue)));
 }
 
+#[test]
+fn an_item_painted_with_a_repeated_pattern_is_an_error_and_never_a_leaf_without_paint() {
+    let source = format!(
+        "{PAGE}#place(rect(width: 10pt, height: 10pt, fill: tiling(size: (4pt, 4pt), line(end: (4pt, 4pt)))))\n"
+    );
+    let compiled = build(&source).unwrap();
+    let measured = measure(&compiled.document, &Expected::default());
+    assert_eq!(
+        format!("{:?}", measured.err()),
+        "Some(PatternPaint { page: PageNumber(1) })"
+    );
+}
+
 /// Whether any shape in `frame` and its groups is filled with a gradient.
 fn has_gradient_fill(frame: &Frame) -> bool {
     frame.items().any(|(_, item)| match item {

@@ -29,6 +29,8 @@ pub enum ReadBackError {
     NotMonotonic { label: String, index: usize },
     /// A laid-out item has a box the core cannot represent.
     UnrepresentableItem { page: PageNumber, points: f64 },
+    /// A repeated pattern paints a laid-out item, and the core knows colors and gradients alone.
+    PatternPaint { page: PageNumber },
     /// The document has more pages than the core counts.
     TooManyPages { pages: usize },
 }
@@ -54,6 +56,11 @@ impl fmt::Display for ReadBackError {
             Self::UnrepresentableItem { page, points } => write!(
                 formatter,
                 "page {} holds an item at {points}pt, which cannot be represented",
+                page.0
+            ),
+            Self::PatternPaint { page } => write!(
+                formatter,
+                "page {} holds an item painted with a repeated pattern, which cannot be represented",
                 page.0
             ),
             Self::TooManyPages { pages } => {
