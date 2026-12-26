@@ -288,19 +288,23 @@ fn a_missing_marker_is_an_error_and_never_a_verdict() {
     );
 }
 
-#[test]
-fn a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict() {
-    let expected = Expected {
+/// What the adapter must read back from a page that holds the first box alone.
+fn one_box() -> Expected {
+    Expected {
         boxes: vec![ExpectedBox {
             slide: SlideIndex(0),
             holds: Held::Region(RegionIndex(0)),
             bounds: region(0, 0, (10, 10, 200, 100), 1).bounds,
         }],
         ..Expected::default()
-    };
+    }
+}
+
+#[test]
+fn a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict() {
     let bare = build(&format!("{PAGE}#block(width: 200pt)[x]")).unwrap();
     assert_eq!(
-        measure(&bare.document, &expected),
+        measure(&bare.document, &one_box()),
         Err(ReadBackError::MissingMarker {
             label: "sivi-b-0".to_owned()
         })
@@ -308,11 +312,27 @@ fn a_box_whose_label_is_absent_or_appears_twice_is_an_error_and_never_a_verdict(
     let labelled = "#block(width: 20pt)[x] <sivi-b-0>\n";
     let twice = build(&format!("{PAGE}{labelled}{labelled}")).unwrap();
     assert_eq!(
-        measure(&twice.document, &expected),
+        measure(&twice.document, &one_box()),
         Err(ReadBackError::DuplicateMarker {
             label: "sivi-b-0".to_owned()
         })
     );
+}
+
+#[test]
+fn a_labelled_block_keeps_its_whole_height_only_where_the_area_around_it_has_room() {
+    let frame = |around: &str| {
+        let body = "[#block(width: 80pt, rect(width: 100%, height: 60pt)) <sivi-b-0>]";
+        let source = format!(
+            "{PAGE}#place(top + left, dx: 10pt, dy: 20pt, block(width: 80pt, height: {around}, place(top + left, dy: 5pt, {body})))"
+        );
+        let found = measure(&build(&source).unwrap().document, &one_box()).unwrap();
+        assert_eq!(found.boxes[0].page, PageNumber(1));
+        found.boxes[0].frame
+    };
+    let whole = region(0, 0, (10, 25, 80, 60), 1).bounds;
+    assert_eq!(frame("1000000000pt"), whole);
+    assert_eq!(frame("40pt").size.height, pt(40));
 }
 
 #[test]
