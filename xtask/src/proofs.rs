@@ -472,10 +472,9 @@ fn verify_kani(root: &Path) -> Result<()> {
                         ..harness.clone()
                     })
                     .collect::<Vec<_>>(),
-                Obligation::Verus { .. }
-                | Obligation::Alloy { .. }
-                | Obligation::Quint(_)
-                | Obligation::Prolog { .. } => Vec::new(),
+                Obligation::Verus { .. } | Obligation::Quint(_) | Obligation::Prolog { .. } => {
+                    Vec::new()
+                }
             })
             .collect();
         let harnesses: Vec<&Harness> = qualified.iter().collect();

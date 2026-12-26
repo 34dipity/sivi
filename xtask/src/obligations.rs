@@ -31,13 +31,6 @@ pub enum Obligation {
         source: String,
         functions: Vec<Specification>,
     },
-    /// Every check of the model must hold within its scope, have an instance, and fail without its validator.
-    Alloy {
-        spec: String,
-        /// The solver Alloy runs, such as `sat4j`.
-        solver: String,
-        checks: Vec<AlloyCheck>,
-    },
     /// The model must hold its invariant in every reachable state, witness every outcome, and reproduce its traces.
     Quint(QuintModel),
     /// The reference must bind every fixture slide and every generated slide as the binder does.
@@ -69,20 +62,6 @@ pub struct QuintModel {
     pub distinct_states: u64,
     /// How many traces of `main` the repository commits under `specs/traces`.
     pub traces: usize,
-}
-
-/// One property of an Alloy model, as three named commands that share one scope.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AlloyCheck {
-    /// A `check` command that must find no counterexample.
-    pub assertion: String,
-    /// A `run` command that must find an instance, which rules out a vacuous assertion.
-    pub instance: String,
-    /// A `check` command without the validator, which must find a counterexample.
-    pub counterexample: String,
-    /// The scope every command shares, for the report.
-    pub scope: String,
 }
 
 /// A function Verus verifies, with the property its specification states.
@@ -130,6 +109,25 @@ pub fn load(root: &Path) -> Result<Manifest> {
 #[cfg(test)]
 mod tests {
     use super::{Manifest, Obligation};
+
+    #[test]
+    fn the_manifest_rejects_the_retired_theme_model() {
+        let source = r#"
+[[obligation]]
+verifier = "alloy"
+spec = "specs/theme.als"
+solver = "sat4j"
+[[obligation.checks]]
+assertion = "AttributionIsUnique"
+instance = "Populated"
+counterexample = "AttributionUnchecked"
+scope = "for 4 but 4 Int, 6 Binding"
+"#;
+        assert!(matches!(
+            toml::from_str::<Manifest>(source),
+            Err(error) if error.message().contains("unknown variant `alloy`")
+        ));
+    }
 
     #[test]
     fn the_manifest_rejects_the_retired_publication_model() {
