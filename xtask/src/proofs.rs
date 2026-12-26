@@ -984,7 +984,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         let verified = match step {
             Step::Quint => crate::quint::verify(root, &campaign),
             Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => {
-                containers::rust_worker(root, &campaign, &plan.worker_words(step))
+                containers::rust_worker(&campaign, &plan.worker_words(step), plan.patch.as_deref())
             }
         };
         ensure!(
@@ -1025,7 +1025,7 @@ pub fn worker(root: &Path, step: &str, packages: &[&str]) -> Result<()> {
 pub fn fuzz(root: &Path, target: &str, runs: &str) -> Result<()> {
     let campaign = Campaign::open(root)?;
     campaign.prepare(Step::Fuzz);
-    let result = containers::rust_worker(root, &campaign, &["fuzz-worker", target, runs]);
+    let result = containers::rust_worker(&campaign, &["fuzz-worker", target, runs], None);
     containers::finish(result, campaign.close())
 }
 

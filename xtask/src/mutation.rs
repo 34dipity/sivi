@@ -49,3 +49,29 @@ pub(crate) fn patch(root: &Path, base: &str, packages: &mut Vec<&'static str>) -
     *packages = changed;
     Ok(patch)
 }
+
+pub(crate) const PATCH: &str = "mutation.diff";
+
+pub(crate) fn stage(job: &Path, patch: Option<&str>) -> Result<()> {
+    if let Some(text) = patch {
+        crate::fs::write(&job.join(PATCH), text.as_bytes())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_selected_job_receives_the_patch() {
+        let jobs = tempfile::tempdir().unwrap();
+        let focused = jobs.path().join("focused");
+        let full = jobs.path().join("full");
+        let text = "--- a/path\n+++ b/path\n@@ -1 +1 @@\n-before\n+after\n";
+        super::stage(&focused, Some(text)).unwrap();
+        super::stage(&full, None).unwrap();
+        let path = focused.join("mutation.diff");
+        assert!(crate::fs::is_file(&path).unwrap());
+        assert_eq!(crate::fs::read_to_string(&path).unwrap(), text);
+        assert!(!crate::fs::is_file(&full.join("mutation.diff")).unwrap());
+    }
+}
