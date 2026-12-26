@@ -102,7 +102,28 @@ impl Fetch for Web {
 
 #[cfg(test)]
 mod tests {
-    use super::{FetchError, FetchErrorKind};
+    use std::net::TcpListener;
+    use std::thread;
+
+    use super::{Fetch, FetchError, FetchErrorKind, Web};
+
+    #[test]
+    fn a_closed_secure_connection_reads_as_a_transport_failure() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let url = format!("https://{}/x.ttf", listener.local_addr().unwrap());
+        let server = thread::spawn(move || listener.accept().map(drop));
+
+        let outcome = Web.fetch(&url, 10);
+
+        assert!(matches!(
+            outcome,
+            Err(FetchError {
+                kind: FetchErrorKind::Transport(_),
+                ..
+            })
+        ));
+        server.join().unwrap().unwrap();
+    }
 
     #[test]
     fn each_failure_names_the_url_and_its_cause() {
