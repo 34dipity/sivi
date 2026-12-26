@@ -416,17 +416,44 @@ pub fn inventory_findings(
             }
         }
     }
+    findings.extend(declaration_findings(discovered, manifest));
+    findings.extend(specification_findings(discovered, manifest));
+    findings
+}
+
+fn declaration_findings(discovered: &[(String, Harnesses)], manifest: &Manifest) -> Vec<String> {
+    let mut findings = Vec::new();
+    let mut declared = std::collections::BTreeSet::new();
     for obligation in &manifest.obligation {
-        let Obligation::Kani { source, .. } = obligation else {
+        let Obligation::Kani {
+            source, harnesses, ..
+        } = obligation
+        else {
             continue;
         };
+        if !declared.insert(source) {
+            findings.push(format!("{source} repeats a Kani declaration"));
+        }
         if !discovered.iter().any(|(found, _)| found == source) {
             findings.push(format!(
                 "the manifest declares {source}, which is not a rule module of the core"
             ));
         }
+        for harness in harnesses {
+            for (field, text) in [
+                ("contract", &harness.contract),
+                ("input_domain", &harness.input_domain),
+                ("bound", &harness.bound),
+            ] {
+                if text.trim().is_empty() {
+                    findings.push(format!(
+                        "{source}: {} needs a nonempty {field}",
+                        harness.name
+                    ));
+                }
+            }
+        }
     }
-    findings.extend(specification_findings(discovered, manifest));
     findings
 }
 
@@ -453,7 +480,15 @@ fn specification_findings(discovered: &[(String, Harnesses)], manifest: &Manifes
                 verus::SOURCE
             ));
         }
-        declared.extend(functions.iter().map(|function| function.name.clone()));
+        for function in functions {
+            if function.contract.trim().is_empty() {
+                findings.push(format!(
+                    "{source}: {} needs a nonempty contract",
+                    function.name
+                ));
+            }
+            declared.push(function.name.clone());
+        }
     }
     if sorted(&declared) != sorted(&specified) {
         findings.push(format!(
@@ -1667,6 +1702,39 @@ mod tests {
             inventory_findings(&discovered, &manifest, &sources),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn each_proof_needs_one_declaration_with_a_nonempty_scope() {
+        let manifest: Manifest = toml::from_str(
+            r#"
+[[obligation]]
+verifier = "kani"
+source = "crates/sivi-core/src/fit_rules.rs"
+harnesses = [{ name = "fits", covers = 1, contract = "yes", input_domain = "any", bound = "all" }]
+probes = [{ harness = "rejects_x", assertion = "NEGATIVE_FIT_CONTROL" }]
+
+[[obligation]]
+verifier = "kani"
+source = "crates/sivi-core/src/fit_rules.rs"
+harnesses = [{ name = "fits", covers = 1, contract = "  ", input_domain = "", bound = " " }]
+probes = []
+
+[[obligation]]
+verifier = "verus"
+source = "crates/sivi-core/src/lib.rs"
+functions = [{ name = "fit_rules::fit", contract = "" }]
+"#,
+        )
+        .unwrap();
+        let sources = |_: &str| Ok("NEGATIVE_FIT_CONTROL".to_owned());
+        let findings = inventory_findings(&discovered(), &manifest, &sources);
+        let report = findings.join("\n");
+        assert!(report.contains("fit_rules.rs repeats a Kani declaration"));
+        for field in ["contract", "input_domain", "bound"] {
+            assert!(report.contains(&format!("fits needs a nonempty {field}")));
+        }
+        assert!(report.contains("fit_rules::fit needs a nonempty contract"));
     }
 
     #[test]

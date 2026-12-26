@@ -274,18 +274,23 @@ fn core_findings(root: &Path, findings: &mut Vec<String>) -> Result<()> {
 
 fn rule_findings(root: &Path, findings: &mut Vec<String>) -> Result<()> {
     let core_source = root.join(CORE).join("src");
-    for path in fs::files_with_suffix(&core_source, "_rules.rs")? {
-        let found = harnesses(&fs::read_to_string(&path)?)?;
+    let discovered = crate::proofs::discover(root)?;
+    let manifest = crate::obligations::load(root)?;
+    let sources = |source: &str| fs::read_to_string(&root.join(source));
+    findings.extend(crate::proofs::inventory_findings(
+        &discovered,
+        &manifest,
+        &sources,
+    ));
+    for (path, found) in &discovered {
         if found.proofs.is_empty() {
             findings.push(format!(
-                "{}: a rule module proves its decision with a `#[kani::proof]` harness in the same file",
-                portable(&path)
+                "{path}: a rule module proves its decision with a `#[kani::proof]` harness in the same file"
             ));
         }
         if found.probes.is_empty() {
             findings.push(format!(
-                "{}: a rule module shows its proof is not vacuous with a `rejects_*` harness that fails on a named assertion",
-                portable(&path)
+                "{path}: a rule module shows its proof is not vacuous with a `rejects_*` harness that fails on a named assertion"
             ));
         }
     }
@@ -497,6 +502,37 @@ mod tests {
         assert_eq!(found.specifications, ["fit"]);
         assert!(super::is_probe("proofs::rejects_a_false_claim"));
         assert!(!super::is_probe("proofs::fits"));
+    }
+
+    #[test]
+    fn the_structure_check_refuses_a_renamed_harness() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path();
+        clean_checkout(root);
+        let module = root.join(CORE).join("src/count_rules.rs");
+        let source = r#"
+#[kani::proof]
+fn count_is_positive() { kani::cover!(true); assert!(1 > 0); }
+#[kani::proof]
+fn rejects_zero() { assert!(0 > 0, "NEGATIVE_COUNT_CONTROL"); }
+"#;
+        let manifest = r#"
+[[obligation]]
+verifier = "kani"
+source = "crates/sivi-core/src/count_rules.rs"
+harnesses = [{ name = "count_is_positive", covers = 1, contract = "positive", input_domain = "one", bound = "complete" }]
+probes = [{ harness = "rejects_zero", assertion = "NEGATIVE_COUNT_CONTROL" }]
+"#;
+        fs::write(&module, source.as_bytes()).unwrap();
+        let path = root.join(crate::obligations::MANIFEST);
+        fs::write(&path, manifest.as_bytes()).unwrap();
+        assert_eq!(findings(root).unwrap(), Vec::<String>::new());
+        let renamed = source.replace("count_is_positive", "count_exceeds_zero");
+        fs::write(&module, renamed.as_bytes()).unwrap();
+        let report = findings(root).unwrap().join("\n");
+        for name in ["count_rules.rs", "count_is_positive", "count_exceeds_zero"] {
+            assert!(report.contains(name));
+        }
     }
 
     #[test]
