@@ -1716,24 +1716,7 @@ mod tests {
         let manifest = crate::obligations::load(&root).unwrap();
         let sources = |source: &str| crate::fs::read_to_string(&root.join(source));
         assert_ne!(discovered, Vec::new());
-        for rule in [
-            "deck",
-            "escape",
-            "front_matter",
-            "subset",
-            "softbreak",
-            "fit",
-            "split",
-            "geometry",
-            "slot",
-            "master",
-            "theme",
-            "home",
-            "publish",
-            "ui",
-        ] {
-            let path = format!("crates/sivi-core/src/{rule}_rules.rs");
-            let (_, found) = discovered.iter().find(|(name, _)| name == &path).unwrap();
+        for (path, found) in &discovered {
             assert!(found.has_example, "{path}");
             assert_eq!(found.probes, Vec::<String>::new(), "{path}");
         }

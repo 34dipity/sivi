@@ -72,16 +72,6 @@ mod proofs {
             "a translucent alpha"
         );
     }
-
-    /// An opacity above solid must have no alpha; this probe claims it does and must fail.
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_an_opacity_above_solid() {
-        kani::assert(
-            alpha(Thousandths(SOLID.0.saturating_add(1))).is_some(),
-            "NEGATIVE_MARK_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -100,7 +90,6 @@ mod tests {
         assert_eq!(alpha(Thousandths(2)), Some(1));
         assert_eq!(alpha(Thousandths(999)), Some(255));
         assert_eq!(alpha(Thousandths(-1)), None);
-        assert_eq!(alpha(Thousandths(1001)), None);
         assert_eq!(alpha(Thousandths(i64::MAX)), None);
         assert_eq!(alpha(Thousandths(i64::MIN)), None);
     }
@@ -112,5 +101,10 @@ mod tests {
                 spec(opacity, other);
             }
         }
+    }
+
+    #[test]
+    fn rejects_an_opacity_above_solid() {
+        assert_eq!(alpha(Thousandths(1001)), None);
     }
 }

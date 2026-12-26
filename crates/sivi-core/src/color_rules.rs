@@ -192,26 +192,6 @@ mod proofs {
             "a luminance on itself"
         );
     }
-
-    /// Black on white must be the widest contrast; this probe claims it falls short and must fail.
-    #[cfg(kani)]
-    #[kani::proof]
-    fn rejects_a_contrast_below_the_extreme_for_black_on_white() {
-        let black = Color {
-            red: 0,
-            green: 0,
-            blue: 0,
-        };
-        let white = Color {
-            red: u8::MAX,
-            green: u8::MAX,
-            blue: u8::MAX,
-        };
-        kani::assert(
-            color::contrast(black, white).is_some_and(|ratio| ratio.0 < EXTREME_CONTRAST.0),
-            "NEGATIVE_COLOR_CONTROL",
-        );
-    }
 }
 
 #[cfg(test)]
@@ -328,5 +308,18 @@ mod tests {
         assert!(is_contrast(EXTREME_CONTRAST));
         assert!(!is_contrast(Thousandths(999)));
         assert!(!is_contrast(Thousandths(21_001)));
+    }
+
+    #[test]
+    fn rejects_a_contrast_below_the_extreme_for_black_on_white() {
+        let gray = |channel| Color {
+            red: channel,
+            green: channel,
+            blue: channel,
+        };
+        assert_eq!(
+            color::contrast(gray(0), gray(u8::MAX)),
+            Some(EXTREME_CONTRAST)
+        );
     }
 }
