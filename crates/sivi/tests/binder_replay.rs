@@ -132,13 +132,28 @@ fn phase(value: &Value) -> Result<Phase> {
     })
 }
 
-fn kind(value: &Value) -> Result<BlockKind> {
-    Ok(match tag(value)? {
-        "Paragraph" => BlockKind::Paragraph,
-        "ListBlock" => BlockKind::List,
-        "Image" => BlockKind::Image,
-        "Code" => BlockKind::Code,
+/// Exercise the comparison master's list limits at the boundary and one step past it.
+fn block(name: &str) -> Result<BlockFacts> {
+    const ITEMS: u32 = 6;
+    const DEPTH: u32 = 2;
+    let (kind, items, depth) = match name {
+        "Paragraph" => (BlockKind::Paragraph, 0, 0),
+        "ListBlock" => (BlockKind::List, ITEMS, DEPTH),
+        "LongList" => (BlockKind::List, ITEMS + 1, DEPTH),
+        "DeepList" => (BlockKind::List, ITEMS, DEPTH + 1),
+        "Image" => (BlockKind::Image, 0, 0),
+        "Code" => (BlockKind::Code, 0, 0),
+        "Table" => (BlockKind::Table, 0, 0),
+        "Quote" => (BlockKind::Quote, 0, 0),
         other => bail!("unknown kind {other}"),
+    };
+    Ok(BlockFacts {
+        kind,
+        items,
+        depth,
+        rows: 0,
+        columns: 0,
+        lines: 0,
     })
 }
 
@@ -146,14 +161,7 @@ fn input(value: &Value) -> Result<Input> {
     Ok(match tag(value)? {
         "TitleHeading" => Input::Heading(HeadingLevel::Title),
         "SectionHeading" => Input::Heading(HeadingLevel::Section),
-        "Block" => Input::Block(BlockFacts {
-            kind: kind(value.get("value").context("a block kind")?)?,
-            items: 0,
-            depth: 0,
-            rows: 0,
-            columns: 0,
-            lines: 0,
-        }),
+        "Block" => Input::Block(block(tag(value.get("value").context("a block kind")?)?)?),
         other => bail!("unknown input {other}"),
     })
 }
@@ -298,6 +306,43 @@ fn the_figure_master_requires_its_image_after_the_title() {
     trace["states"][1]["missing"] = number(1);
     trace["states"][1]["master"] = serde_json::json!("comparison");
     replay(&trace.to_string()).unwrap_err();
+}
+
+#[test]
+fn comparison_sections_enforce_both_list_limits() {
+    let slots = master("comparison").unwrap();
+    let mut state = BindState::default();
+    for section in 1..=2 {
+        let Step::Bound { state: next, .. } =
+            step(&slots, state, Input::Heading(HeadingLevel::Section))
+        else {
+            panic!("missing comparison section");
+        };
+        state = next;
+        assert_eq!(state.phase, Phase::Section(section));
+        let decide = |name| {
+            let block = serde_json::json!({"tag":"Block","value":{"tag":name}});
+            input(&block).map(|read| step(&slots, state, read))
+        };
+        assert!(matches!(decide("Table"), Ok(Step::Bound { .. })));
+        assert!(matches!(decide("ListBlock"), Ok(Step::Bound { .. })));
+        for name in ["LongList", "DeepList"] {
+            assert!(matches!(
+                decide(name),
+                Ok(Step::Refused {
+                    code: Code::CapacityExceeded,
+                    ..
+                })
+            ));
+        }
+        assert!(matches!(
+            decide("Quote"),
+            Ok(Step::Refused {
+                code: Code::NoSlotForBlock,
+                ..
+            })
+        ));
+    }
 }
 
 #[test]
