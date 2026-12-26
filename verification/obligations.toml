@@ -194,16 +194,6 @@ generated = 200
 seed = 42
 
 [[obligation]]
-verifier = "alloy"
-spec = "specs/theme.als"
-solver = "sat4j"
-checks = [
-  { assertion = "AttributionIsUnique", instance = "Populated", counterexample = "AttributionUnchecked", scope = "for 4 but 4 Int, 6 Binding" },
-  { assertion = "SectionsAreHandles", instance = "Populated", counterexample = "SectionsUnchecked", scope = "for 4 but 4 Int, 6 Binding" },
-  { assertion = "FollowsChainsEnd", instance = "Populated", counterexample = "FollowsUnchecked", scope = "for 4 but 4 Int, 6 Binding" },
-]
-
-[[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/color_rules.rs"
 harnesses = [

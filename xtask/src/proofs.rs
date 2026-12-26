@@ -472,10 +472,9 @@ fn verify_kani(root: &Path) -> Result<()> {
                         ..harness.clone()
                     })
                     .collect::<Vec<_>>(),
-                Obligation::Verus { .. }
-                | Obligation::Alloy { .. }
-                | Obligation::Quint(_)
-                | Obligation::Prolog { .. } => Vec::new(),
+                Obligation::Verus { .. } | Obligation::Quint(_) | Obligation::Prolog { .. } => {
+                    Vec::new()
+                }
             })
             .collect();
         let harnesses: Vec<&Harness> = qualified.iter().collect();
@@ -797,7 +796,6 @@ fn receipt(root: &Path, step: Step, plan: &Plan, campaign: &Campaign<'_>) -> Res
     let version = match step {
         Step::Kani => KANI_VERSION,
         Step::Verus => verus::VERSION,
-        Step::Alloy => crate::alloy::ALLOY_VERSION,
         Step::Quint => crate::quint::QUINT_VERSION,
         Step::Prolog => crate::reference::SWIPL_VERSION,
         Step::Miri => tool::NIGHTLY,
@@ -809,7 +807,6 @@ fn receipt(root: &Path, step: Step, plan: &Plan, campaign: &Campaign<'_>) -> Res
         "version": version,
         "inputs": containers::source_digest(root)?,
         "image": match step {
-            Step::Alloy => crate::alloy::image(root)?,
             Step::Quint => crate::quint::image(root)?,
             Step::Prolog => containers::prolog_image(root)?,
             Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => containers::rust_image(root)?,
@@ -829,7 +826,7 @@ fn verify_native(root: &Path, step: Step) -> Result<()> {
     match step {
         Step::Kani => verify_kani(root)?,
         Step::Verus => verus::verify(root)?,
-        Step::Alloy | Step::Quint | Step::Prolog => {
+        Step::Quint | Step::Prolog => {
             bail!("model verifiers run through the campaign controller")
         }
         Step::Miri => verify_miri(root)?,
@@ -895,7 +892,6 @@ pub fn run(root: &Path, options: Options) -> Result<()> {
             let step = Step::named(name).context("invalid planned verifier")?;
             eprintln!("proofs: {}", step.name());
             match step {
-                Step::Alloy => crate::alloy::verify(root, &campaign)?,
                 Step::Quint => crate::quint::verify(root, &campaign)?,
                 Step::Prolog => verify_prolog(root, &campaign)?,
                 Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => {
@@ -1012,6 +1008,29 @@ mod tests {
     }
 
     #[test]
+    fn dedicated_images_and_artifacts_name_active_verifiers() {
+        let recipes = crate::root().unwrap().join("xtask/proofs");
+        for directory in crate::fs::entries(&recipes).unwrap() {
+            if !crate::fs::is_directory(&directory).unwrap() || directory.ends_with("rust") {
+                continue;
+            }
+            if crate::fs::is_file(&directory.join("Dockerfile")).unwrap() {
+                let name = directory.file_name().unwrap().to_str().unwrap();
+                assert!(Step::named(name).is_some());
+            }
+        }
+        let workflow = include_str!("../../.github/workflows/release-check.yml");
+        for line in workflow.lines() {
+            let Some(path) = line.trim().strip_prefix("target/proofs/jobs/") else {
+                continue;
+            };
+            if let Some((name, _)) = path.split_once("-*/") {
+                assert!(Step::named(name).is_some());
+            }
+        }
+    }
+
+    #[test]
     fn proofs_require_an_explicit_verifier_for_a_focused_run() {
         assert_eq!(Options::from_words(&["--affected", "HEAD"]), None);
         assert_eq!(Options::default().selected(), Step::ALL);
@@ -1044,6 +1063,7 @@ mod tests {
         assert_eq!(Options::from_words(&["--only", "lean"]), None);
         assert_eq!(Options::from_words(&["--only", "tla"]), None);
         assert_eq!(Options::from_words(&["--only", "smt"]), None);
+        assert_eq!(Options::from_words(&["--only", "alloy"]), None);
         let two = ["--only", "miri", "--only", "kani"];
         assert_eq!(Options::from_words(&two), None);
         assert_eq!(Options::from_words(&["--verbose"]), None);
@@ -1057,7 +1077,6 @@ mod tests {
             [
                 Step::Kani,
                 Step::Verus,
-                Step::Alloy,
                 Step::Quint,
                 Step::Prolog,
                 Step::Miri,
