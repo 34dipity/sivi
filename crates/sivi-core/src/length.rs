@@ -74,6 +74,12 @@ impl Length {
         }
     }
 
+    /// `self + other`, clamped at the representable extremes.
+    #[must_use]
+    pub const fn saturating_add(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
     /// `self - other`, clamped at the representable extremes.
     #[must_use]
     pub const fn saturating_sub(self, other: Self) -> Self {

@@ -2,7 +2,7 @@
 //!
 //! The admitted inputs are lengths within [`BOUND`] millipoints of zero, which every length the adapter converts satisfies.
 
-use crate::length::Length;
+use crate::length::{Length, Rect, Size};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -69,6 +69,31 @@ pub const fn fit(measured: Length, limit: Length, epsilon: Length) -> Fit {
     }
 }
 
+/// How far `item` passes the edges of `room`: past the two sides together as the width, past the top and the bottom together as the height.
+///
+/// A distance the integers cannot hold counts as the largest one; the admitted domain never reaches it.
+#[must_use]
+pub const fn overrun(item: Rect, room: Rect) -> Size {
+    Size {
+        width: past(
+            (item.origin.x, item.size.width),
+            (room.origin.x, room.size.width),
+        ),
+        height: past(
+            (item.origin.y, item.size.height),
+            (room.origin.y, room.size.height),
+        ),
+    }
+}
+
+/// How far a stretch passes both ends of `room` together, each given as its start and its extent.
+const fn past((start, extent): (Length, Length), room: (Length, Length)) -> Length {
+    let before = room.0.saturating_sub(start).max(Length::ZERO);
+    let end = start.saturating_add(extent);
+    let after = end.saturating_sub(room.0.saturating_add(room.1));
+    before.saturating_add(after.max(Length::ZERO))
+}
+
 /// How `pages` relates to `slides`.
 #[must_use]
 pub const fn pages(slides: u32, pages: u32) -> PageVerdict {
@@ -84,8 +109,10 @@ pub const fn pages(slides: u32, pages: u32) -> PageVerdict {
 /// The properties Kani proves for every admitted input and the tests check over the inputs they list.
 #[cfg(any(test, kani))]
 mod proofs {
-    use super::{BOUND, Fit, PageVerdict, fit, pages};
-    use crate::length::Length;
+    use super::{BOUND, Fit, PageVerdict, fit, overrun, pages};
+    use crate::length::{Length, Rect};
+    #[cfg(kani)]
+    use crate::length::{Point, Size};
 
     pub(super) const fn admitted(length: Length) -> bool {
         length.millipoints() >= -BOUND && length.millipoints() <= BOUND
@@ -109,6 +136,26 @@ mod proofs {
         if smaller <= larger && fit(larger, limit, epsilon) == Fit::Fits {
             assert_eq!(fit(smaller, limit, epsilon), Fit::Fits);
         }
+    }
+
+    /// `excess` is the distance beyond the one end the stretch passes, and the difference of the extents when it passes both.
+    fn spec_past(excess: Length, item: (Length, Length), room: (Length, Length)) {
+        let [end, high] = [item, room].map(|(start, extent)| start.saturating_add(extent));
+        let distance = match (item.0 < room.0, end > high) {
+            (false, false) => Length::ZERO,
+            (true, false) => room.0.saturating_sub(item.0),
+            (false, true) => end.saturating_sub(high),
+            (true, true) => item.1.saturating_sub(room.1),
+        };
+        assert_eq!(excess, distance);
+    }
+
+    pub(super) fn spec_overrun(item: Rect, room: Rect) {
+        let excess = overrun(item, room);
+        let across = |rect: Rect| (rect.origin.x, rect.size.width);
+        let down = |rect: Rect| (rect.origin.y, rect.size.height);
+        spec_past(excess.width, across(item), across(room));
+        spec_past(excess.height, down(item), down(room));
     }
 
     pub(super) fn spec_pages(slides: u32, count: u32) {
@@ -161,6 +208,28 @@ mod proofs {
 
     #[cfg(kani)]
     #[kani::proof]
+    fn an_item_passes_its_room_by_the_distance_beyond_the_ends_it_passes() {
+        let any_rect = || {
+            let origin = Point {
+                x: any_admitted(),
+                y: any_admitted(),
+            };
+            let size = Size {
+                width: any_admitted(),
+                height: any_admitted(),
+            };
+            Rect::new(origin, size)
+        };
+        let (item, room) = (any_rect(), any_rect());
+        spec_overrun(item, room);
+        let excess = overrun(item, room);
+        kani::cover!(excess == Size::default());
+        kani::cover!(excess.width.is_positive());
+        kani::cover!(excess.height.is_positive());
+    }
+
+    #[cfg(kani)]
+    #[kani::proof]
     fn pages_match_slides_or_name_the_exact_difference() {
         let slides: u32 = kani::any();
         let count: u32 = kani::any();
@@ -185,8 +254,8 @@ mod proofs {
 
 #[cfg(test)]
 mod tests {
-    use super::{Fit, PageVerdict, fit, pages, proofs};
-    use crate::length::{EPSILON, Length};
+    use super::{Fit, PageVerdict, fit, overrun, pages, proofs};
+    use crate::length::{EPSILON, Length, Point, Rect, Size};
 
     const SAMPLES: [i64; 9] = [
         -super::BOUND,
@@ -223,6 +292,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_item_passes_each_edge_of_its_room_by_the_distance_beyond_it() {
+        let rect = |x: i64, y: i64, width: i64, height: i64| {
+            let unit = Length::from_millipoints;
+            let origin = Point {
+                x: unit(x),
+                y: unit(y),
+            };
+            let size = Size {
+                width: unit(width),
+                height: unit(height),
+            };
+            Rect::new(origin, size)
+        };
+        let room = rect(100, 200, 50, 80);
+        let past = |item: Rect| {
+            proofs::spec_overrun(item, room);
+            let size = overrun(item, room);
+            (size.width.millipoints(), size.height.millipoints())
+        };
+        assert_eq!(past(room), (0, 0));
+        assert_eq!(past(rect(110, 210, 10, 10)), (0, 0));
+        assert_eq!(past(rect(93, 200, 50, 80)), (7, 0));
+        assert_eq!(past(rect(103, 200, 50, 80)), (3, 0));
+        assert_eq!(past(rect(100, 196, 50, 90)), (0, 10));
+        assert_eq!(past(rect(90, 190, 70, 101)), (20, 21));
+        let vast = rect(i64::MIN, 0, i64::MAX, i64::MAX);
+        assert_eq!(overrun(vast, room).width.millipoints(), i64::MAX);
     }
 
     #[test]
