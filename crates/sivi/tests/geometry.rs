@@ -1,11 +1,16 @@
 //! The geometry the frame walk reads back from the passing fixtures: a snapshot of every item, and the line-head prohibition of Japanese.
 
-use anyhow::{Context, Result, anyhow};
-use sivi_core::measure::{ItemKind, Leaf, Measurement};
+use anyhow::{Context, Result};
+use sivi::build::{Request, Sink, judge};
+use sivi_core::mark_rules::OPAQUE;
+use sivi_core::measure::{ItemKind, Leaf, Measurement, Paint, Tint};
 use std::path::PathBuf;
 
 /// The fixtures, relative to the crate, which is the working directory of a test.
 const DECKS: &str = "../../fixtures/decks";
+
+/// The deck that every carried theme lays out, so each theme shows the same content.
+const SHARED: &str = "pass-stress";
 
 /// The characters JIS X 4051 keeps off the head of a line: closing marks, punctuation, the prolonged sound mark, iteration marks, and small kana.
 const NEVER_AT_LINE_HEAD: &str = "、。，．・：；？！゛゜´｀¨＾￣＿ヽヾゝゞ〃仝々〆〇ー―‐／＼～∥｜…‥’”）〕］｝〉》」』】°′″℃￠％ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ";
@@ -13,81 +18,98 @@ const NEVER_AT_LINE_HEAD: &str = "、。，．・：；？！゛゜´｀¨＾￣
 /// The fewest lines the Japanese fixtures must wrap into for the check to mean anything.
 const FEWEST_LINES: usize = 5;
 
-fn deck(name: &str) -> PathBuf {
-    PathBuf::from(DECKS).join(name).join("deck.md")
-}
-
-/// Compiles a fixture with the built-in theme and reads its layout back.
-fn measure(name: &str) -> Result<Measurement> {
-    let bytes = sivi::io::read(&deck(name))?;
-    let parsed = sivi_markdown::parse(&bytes)
-        .deck
-        .context("the fixture parses")?;
-    let (theme, _) =
-        sivi::themes::load(&sivi::themes::Choice::Builtin(String::from("plain")), None)
-            .map_err(|diagnostics| anyhow!("the theme loads: {diagnostics:?}"))?;
-    let bound = sivi_core::bind::bind(&parsed, &theme.theme)
-        .map_err(|diagnostics| anyhow!("the fixture binds: {diagnostics:?}"))?;
-    let boxes = sivi::fonts::line_boxes(&theme.faces);
-    let emitted = sivi_core::emit::typst_source(&theme.theme, &parsed, &bound, &boxes)
-        .map_err(|diagnostics| anyhow!("the fixture emits: {diagnostics:?}"))?;
-    let dirs = sivi::assets::Dirs {
-        deck: &PathBuf::from(DECKS).join(name),
-        theme: None,
-    };
-    let loaded = sivi::assets::load(&emitted.assets, &parsed, dirs);
-    if let Some(error) = loaded
-        .diagnostics
-        .iter()
-        .find(|found| found.severity() == sivi_core::diagnostic::Severity::Error)
-    {
-        return Err(anyhow!("an asset of the fixture: {}", error.message));
+/// The names of the fixtures that build, which start with `pass-`, in order.
+fn passing() -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(DECKS)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.starts_with("pass-") {
+            names.push(name);
+        }
     }
-    let world = sivi_typst::SiviWorld::new(emitted.source.as_str(), loaded.assets, Vec::new())?;
-    let compiled = sivi_typst::compile(&world)?;
-    Ok(sivi_typst::measure(&compiled.document, &emitted.expected)?)
+    names.sort();
+    Ok(names)
 }
 
-/// One line per item: page, kind, and the box in millipoints.
-fn dump(measurement: &Measurement) -> String {
-    let lines: Vec<String> = measurement
-        .leaves
-        .iter()
-        .map(|leaf| {
-            let kind = match leaf.kind {
-                ItemKind::Text => "text",
-                ItemKind::Shape => "shape",
-                ItemKind::Image => "image",
-            };
-            format!(
-                "{} {kind} {} {} {} {}\n",
-                leaf.page.0,
-                leaf.bounds.origin.x.0,
-                leaf.bounds.origin.y.0,
-                leaf.bounds.size.width.0,
-                leaf.bounds.size.height.0
-            )
-        })
-        .collect();
-    lines.concat()
+/// Builds a fixture, under `theme` instead of its own when given, and hands back what the layout measured.
+fn measure(name: &str, theme: Option<&str>) -> Result<Measurement> {
+    let (outcome, judged) = judge(&Request {
+        deck: &PathBuf::from(DECKS).join(name).join("deck.md"),
+        theme,
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    });
+    let judged = judged.with_context(|| format!("{name}: {outcome:#?}"))?;
+    Ok(judged.measurement)
+}
+
+/// `#rrggbb`, with two more digits for the opacity of a color that is not opaque.
+fn tint(tint: Tint) -> String {
+    if tint.alpha == OPAQUE {
+        tint.color.to_string()
+    } else {
+        format!("{}{:02x}", tint.color, tint.alpha)
+    }
+}
+
+/// The paint after its role, or nothing for an item without one.
+fn painted(role: &str, paint: Option<&Paint>) -> String {
+    match paint {
+        None => String::new(),
+        Some(Paint::Solid(color)) => format!(" {role} {}", tint(*color)),
+        Some(Paint::Gradient(stops)) => {
+            let stops: Vec<String> = stops.iter().copied().map(tint).collect();
+            format!(" {role} {}", stops.join(">"))
+        }
+    }
+}
+
+/// One line per item: page, kind, the box in millipoints, the paints, and the text.
+fn row(leaf: &Leaf) -> String {
+    let kind = match leaf.kind {
+        ItemKind::Text => "text",
+        ItemKind::Shape => "shape",
+        ItemKind::Image => "image",
+    };
+    let text = leaf.text.as_ref().map(|shown| format!(" {shown:?}"));
+    format!(
+        "{} {kind} {} {} {} {}{}{}{}\n",
+        leaf.page.0,
+        leaf.bounds.origin.x.0,
+        leaf.bounds.origin.y.0,
+        leaf.bounds.size.width.0,
+        leaf.bounds.size.height.0,
+        painted("fill", leaf.fill.as_ref()),
+        painted("stroke", leaf.stroke.as_ref()),
+        text.unwrap_or_default()
+    )
+}
+
+fn assert_geometry(name: &str, measurement: &Measurement) {
+    let mut settings = insta::Settings::clone_current();
+    settings.set_prepend_module_to_snapshot(false);
+    settings.bind(|| {
+        let rows: String = measurement.leaves.iter().map(row).collect();
+        insta::assert_snapshot!(format!("{name}-geometry"), rows);
+    });
 }
 
 #[test]
 fn the_geometry_of_every_passing_fixture_is_the_snapshot() {
-    let mut settings = insta::Settings::clone_current();
-    settings.set_prepend_module_to_snapshot(false);
-    settings.bind(|| {
-        for name in [
-            "pass-all-masters",
-            "pass-basic",
-            "pass-japanese",
-            "pass-japanese-kinsoku",
-        ] {
-            let measurement = measure(name).unwrap();
-            assert_eq!(measurement.missing_glyphs, Vec::new(), "{name}");
-            insta::assert_snapshot!(format!("{name}-geometry"), dump(&measurement));
+    for name in passing().unwrap() {
+        if name != SHARED {
+            assert_geometry(&name, &measure(&name, None).unwrap());
         }
-    });
+    }
+}
+
+#[test]
+fn the_geometry_of_the_shared_deck_is_the_snapshot_of_each_carried_theme() {
+    for theme in sivi_theme::BUILTINS {
+        let measured = measure(SHARED, Some(theme.name)).unwrap();
+        assert_geometry(&format!("{SHARED}-{}", theme.name), &measured);
+    }
 }
 
 /// The leftmost text item of every line, by page and top edge.
@@ -112,7 +134,7 @@ fn line_heads(leaves: &[Leaf]) -> Vec<&Leaf> {
 #[test]
 fn no_line_of_the_japanese_fixtures_starts_with_a_prohibited_character() {
     for name in ["pass-japanese", "pass-japanese-kinsoku"] {
-        let measurement = measure(name).unwrap();
+        let measurement = measure(name, None).unwrap();
         let heads = line_heads(&measurement.leaves);
         assert!(heads.len() >= FEWEST_LINES, "{name}: {} lines", heads.len());
         for head in heads {

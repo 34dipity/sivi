@@ -1,0 +1,34 @@
+---
+source: crates/sivi/tests/geometry.rs
+expression: rows
+---
+1 image 0 0 960000 540000
+1 shape 0 0 960000 540000 fill #1f1f1f00>#1f1f1fbf
+1 text 60422 374391 807047 45562 fill #f7f3ec "A photograph behind the title"
+1 text 60293 433195 479262 22782 fill #f7f3ec "The scrim keeps the words readable"
+2 text 841749 500433 10151 14853 fill #5f6368 "2"
+2 text 60352 105992 608222 37969 fill #1f1f1f "A picture beside the words"
+2 text 62402 165352 5286 5285 fill #1f1f1f "•"
+2 text 100371 157195 327961 22782 fill #1f1f1f "The image covers its box "
+2 text 101449 191995 252586 22782 fill #1f1f1f "and the box clips it"
+2 text 62402 232552 5286 5285 fill #1f1f1f "•"
+2 text 100371 224395 326731 20930 fill #1f1f1f "The corners are rounded "
+2 text 101449 259195 295477 20930 fill #1f1f1f "and a soft shadow lies "
+2 text 102387 293995 101636 20918 fill #1f1f1f "under it"
+2 text 62402 334552 5286 5285 fill #1f1f1f "•"
+2 text 100371 326395 341649 22782 fill #1f1f1f "The words keep their own "
+2 text 102340 361922 79652 22055 fill #1f1f1f "region"
+2 shape 512000 158000 384000 318000 fill #1f1f1f11
+2 shape 514000 160000 384000 318000 fill #1f1f1f11
+2 shape 516000 162000 384000 318000 fill #1f1f1f11
+2 image 510000 156000 384000 318000
+3 text 841204 500441 10617 15135 fill #5f6368 "3"
+3 text 60273 105992 570547 37969 fill #1f1f1f "Two pictures side by side"
+3 shape 62666 158666 402000 316000 fill #1f1f1f15
+3 shape 65333 161333 402000 316000 fill #1f1f1f15
+3 shape 68000 164000 402000 316000 fill #1f1f1f15
+3 image 60000 156000 402000 316000
+3 shape 492666 158666 402000 316000 fill #1f1f1f15
+3 shape 495333 161333 402000 316000 fill #1f1f1f15
+3 shape 498000 164000 402000 316000 fill #1f1f1f15
+3 image 490000 156000 402000 316000

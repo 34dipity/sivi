@@ -6,9 +6,11 @@
 use crate::convert;
 use crate::introspect::ReadBackError;
 use sivi_core::length::{Rect, Size};
-use sivi_core::measure::{ItemKind, Leaf, MissingGlyph, PageNumber};
+use sivi_core::measure::{ItemKind, Leaf, MissingGlyph, PageNumber, Paint, Tint};
+use sivi_core::theme::Color;
 use typst::layout::{Frame, FrameItem, Point as TypstPoint, Rect as TypstRect, Transform};
 use typst::text::TextItem;
+use typst::visualize::{Color as TypstColor, FixedStroke, Paint as TypstPaint, ProcessColor};
 use typst_layout::PagedDocument;
 
 const NOTDEF_GLYPH: u16 = 0;
@@ -31,7 +33,7 @@ struct Found {
 ///
 /// # Errors
 ///
-/// Returns an error when a page count or a box cannot be represented by the core.
+/// Returns an error when a page count, a box, or a paint cannot be represented by the core.
 pub fn leaves(document: &PagedDocument) -> Result<(Vec<Leaf>, Vec<MissingGlyph>), ReadBackError> {
     let mut found = Found::default();
     for (index, page) in document.pages().iter().enumerate() {
@@ -98,6 +100,32 @@ fn bounds(local: TypstRect, place: Place, page: PageNumber) -> Result<Rect, Read
     ))
 }
 
+/// `color` in sRGB, each channel rounded to a byte.
+fn tint(color: &TypstColor) -> Tint {
+    let [red, green, blue, alpha] = ProcessColor::Rgb(color.to_rgb()).to_vec4_u8();
+    Tint {
+        color: Color { red, green, blue },
+        alpha,
+    }
+}
+
+fn paint(paint: &TypstPaint, page: PageNumber) -> Result<Paint, ReadBackError> {
+    match paint {
+        TypstPaint::Solid(color) => Ok(Paint::Solid(tint(color))),
+        TypstPaint::Gradient(gradient) => {
+            let stops = gradient.stops_ref().iter();
+            Ok(Paint::Gradient(
+                stops.map(|(color, _)| tint(color)).collect(),
+            ))
+        }
+        TypstPaint::Tiling(_) => Err(ReadBackError::PatternPaint { page }),
+    }
+}
+
+fn outline(stroke: Option<&FixedStroke>, page: PageNumber) -> Result<Option<Paint>, ReadBackError> {
+    stroke.map(|edge| paint(&edge.paint, page)).transpose()
+}
+
 fn missing_glyphs(text: &TextItem, page: PageNumber, missing: &mut Vec<MissingGlyph>) {
     for glyph in &text.glyphs {
         if glyph.id != NOTDEF_GLYPH {
@@ -141,6 +169,8 @@ fn walk(
                     kind: ItemKind::Text,
                     bounds: bounds(text.bbox(), placed, page)?,
                     text: Some(text.text.to_string()),
+                    fill: Some(paint(&text.fill, page)?),
+                    stroke: outline(text.stroke.as_ref(), page)?,
                 });
             }
             FrameItem::Shape(shape, _) => {
@@ -149,6 +179,12 @@ fn walk(
                     kind: ItemKind::Shape,
                     bounds: bounds(shape.bbox(true), placed, page)?,
                     text: None,
+                    fill: shape
+                        .fill
+                        .as_ref()
+                        .map(|area| paint(area, page))
+                        .transpose()?,
+                    stroke: outline(shape.stroke.as_ref(), page)?,
                 });
             }
             FrameItem::Image(_, size, _) => {
@@ -158,6 +194,8 @@ fn walk(
                     kind: ItemKind::Image,
                     bounds: bounds(local, placed, page)?,
                     text: None,
+                    fill: None,
+                    stroke: None,
                 });
             }
             FrameItem::Link(..) | FrameItem::Tag(_) => {}
