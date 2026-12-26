@@ -6,7 +6,7 @@ expression: rows
 1 shape 0 0 960000 540000 fill #1f1f1f00>#1f1f1fbf
 1 text 60422 374391 807047 45562 fill #f7f3ec "A photograph behind the title"
 1 text 60293 433195 479262 22782 fill #f7f3ec "The scrim keeps the words readable"
-2 text 841749 500433 10151 14853 fill #5f6368 "2"
+2 text 888073 500433 10152 14853 fill #5f6368 "2"
 2 text 60352 105992 608222 37969 fill #1f1f1f "A picture beside the words"
 2 text 62402 165352 5286 5285 fill #1f1f1f "•"
 2 text 100371 157195 327961 22782 fill #1f1f1f "The image covers its box "
@@ -22,7 +22,7 @@ expression: rows
 2 shape 514000 160000 384000 318000 fill #1f1f1f11
 2 shape 516000 162000 384000 318000 fill #1f1f1f11
 2 image 510000 156000 384000 318000
-3 text 841204 500441 10617 15135 fill #5f6368 "3"
+3 text 887528 500441 10618 15135 fill #5f6368 "3"
 3 text 60273 105992 570547 37969 fill #1f1f1f "Two pictures side by side"
 3 shape 62666 158666 402000 316000 fill #1f1f1f15
 3 shape 65333 161333 402000 316000 fill #1f1f1f15

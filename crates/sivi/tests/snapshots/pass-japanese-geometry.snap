@@ -2,7 +2,7 @@
 source: crates/sivi/tests/geometry.rs
 expression: rows
 ---
-1 text 841626 500441 5502 14845 fill #5f6368 "1"
+1 text 890288 500441 5502 14845 fill #5f6368 "1"
 1 text 64922 104996 114121 38008 fill #1f1f1f "日本語"
 1 text 181758 107555 36289 33437 fill #1f1f1f "の"
 1 text 220957 104801 78731 38554 fill #1f1f1f "組版"
