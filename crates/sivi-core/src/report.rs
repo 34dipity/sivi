@@ -8,8 +8,8 @@ use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
-use crate::length::{EPSILON, Length, Rect};
-use crate::measure::{Expected, Held, Leaf, Measurement, RegionMeasure};
+use crate::length::{EPSILON, Length, Point, Rect};
+use crate::measure::{Expected, Held, Leaf, Measurement, PageNumber, RegionMeasure};
 use crate::protocol::{BoxIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
@@ -182,8 +182,6 @@ struct Reporter<'a> {
     measured: Measured<'a>,
     items: BTreeMap<Option<BoxIndex>, Vec<&'a Leaf>>,
     diagnostics: Vec<Diagnostic>,
-    /// The slides that already carry an overflow error, which the stray item check leaves alone.
-    overflowing: Vec<SlideIndex>,
 }
 
 impl<'a> Reporter<'a> {
@@ -386,7 +384,6 @@ impl<'a> Reporter<'a> {
                 ))
                 .on_slide(site.reference()),
         );
-        self.overflowing.push(site.measure.slide);
     }
 
     fn code_width(&mut self, site: &Site<'_>, part: usize, by: Length) {
@@ -434,7 +431,6 @@ impl<'a> Reporter<'a> {
                 ))
                 .on_slide(site.reference()),
         );
-        self.overflowing.push(site.measure.slide);
     }
 
     fn too_many_lines(&mut self, site: &Site<'_>) {
@@ -520,57 +516,29 @@ impl<'a> Reporter<'a> {
         }
     }
 
-    /// Reports each slide that shows an item outside every box.
-    fn leaves(&mut self) {
-        let measurement = self.measured.measurement;
-        let mut strayed: Vec<SlideIndex> = Vec::new();
-        for (index, page) in measurement.slide_pages.iter().copied() {
-            if self.overflowing.contains(&index) {
-                continue;
-            }
-            let regions: Vec<&RegionMeasure> = measurement
-                .regions
-                .iter()
-                .filter(|region| region.slide == index)
-                .collect();
-            let sites: Vec<Site<'_>> = regions
-                .iter()
-                .filter_map(|region| self.site(region))
-                .collect();
-            let unowned = measurement
-                .leaves
-                .iter()
-                .filter(|leaf| leaf.owner.is_none());
-            for leaf in unowned.filter(|leaf| leaf.page == page) {
-                self.stray(leaf, &sites, &mut strayed);
-            }
-        }
+    /// The slide on `page`, by the page that the marker of the slide landed on.
+    fn shown_on(&self, page: PageNumber) -> Option<(&'a Slide, SlideRef)> {
+        let mut landed = self.measured.measurement.slide_pages.iter();
+        let (index, _) = landed.find(|(_, found)| *found == page)?;
+        Some((self.slide_of(*index)?, self.reference(*index)?))
     }
 
-    fn stray(&mut self, leaf: &Leaf, sites: &[Site<'_>], strayed: &mut Vec<SlideIndex>) {
-        let Some(site) = sites.first() else {
+    /// Reports the first item that lies in no box, because the emitter labels each box it places.
+    fn unowned(&mut self) {
+        let Some(item) = self.items.get(&None).and_then(|items| items.first()) else {
             return;
         };
-        if strayed.contains(&site.measure.slide) {
-            return;
+        let Point { x, y } = item.bounds.origin;
+        let message = format!("an item at ({x}, {y}) lies in no box that sivi placed");
+        let mut found = Diagnostic::new(Code::MarkerMissing, message).help(String::from(DEFECT));
+        if let Some((slide, reference)) = self.shown_on(item.page) {
+            let shown = String::from("this slide shows it");
+            found = found.at(slide.span, shown).on_slide(reference);
         }
-        strayed.push(site.measure.slide);
-        self.diagnostics.push(
-            Diagnostic::new(
-                Code::MarkerMissing,
-                format!(
-                    "an item at ({}, {}) lies in no box that sivi placed",
-                    leaf.bounds.origin.x, leaf.bounds.origin.y
-                ),
-            )
-            .at(site.slide.span, String::from("this slide shows it"))
-            .help(String::from(DEFECT))
-            .on_slide(site.reference()),
-        );
+        self.diagnostics.push(found);
     }
 
     fn disagreement(&mut self, site: &Site<'_>) {
-        self.overflowing.push(site.measure.slide);
         self.diagnostics.push(
             Diagnostic::new(
                 Code::OracleDisagreement,
@@ -594,7 +562,6 @@ impl<'a> Reporter<'a> {
     }
 
     fn item_width(&mut self, site: &Site<'_>, part: usize, by: Length) {
-        self.overflowing.push(site.measure.slide);
         let span = site
             .block(part)
             .map_or_else(|| site.first_span(), |block| block.span);
@@ -622,19 +589,13 @@ impl<'a> Reporter<'a> {
                 continue;
             }
             seen.push(glyph.character);
-            let located = measurement
-                .slide_pages
-                .iter()
-                .find(|(_, page)| *page == glyph.page)
-                .and_then(|(index, _)| {
-                    let shown = self.slide_of(*index)?;
-                    let span = shown
-                        .blocks
-                        .iter()
-                        .find(|block| ir::block_text(block).as_str().contains(glyph.character))
-                        .map_or(shown.span, |block| block.span);
-                    Some((span, self.reference(*index)))
-                });
+            let located = self.shown_on(glyph.page).map(|(slide, reference)| {
+                let mut blocks = slide.blocks.iter();
+                let span = blocks
+                    .find(|block| ir::block_text(block).as_str().contains(glyph.character))
+                    .map_or(slide.span, |block| block.span);
+                (span, Some(reference))
+            });
             let (span, reference) = located.unwrap_or((Span::line(1, 1), None));
             let fonts: Vec<String> = self
                 .theme
@@ -691,13 +652,12 @@ pub fn diagnose(
         measured,
         items: measured.measurement.by_owner(),
         diagnostics: Vec::new(),
-        overflowing: Vec::new(),
     };
     reporter.page_count();
     for measure in &measured.measurement.regions {
         reporter.region(measure);
     }
-    reporter.leaves();
+    reporter.unowned();
     reporter.missing_glyphs();
     reporter.diagnostics
 }
@@ -1135,6 +1095,26 @@ mod tests {
             assert!(found[0].message.starts_with(&place), "{found:?}");
             assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(1));
         }
+    }
+
+    #[test]
+    fn no_verdict_hides_another() {
+        let deck = deck(vec![paragraph(1, "a")]);
+        let wide = leaf((0, 30_000), (500_000, 0));
+        let stray = Leaf {
+            owner: None,
+            ..wide.clone()
+        };
+        let measured = measurement(vec![region(120_000, &[120_000], &[])], vec![wide, stray]);
+        let found = report(&deck, &measured);
+        assert_eq!(
+            found.iter().map(|found| found.code).collect::<Vec<_>>(),
+            [
+                Code::VerticalOverflow,
+                Code::HorizontalOverflow,
+                Code::MarkerMissing,
+            ]
+        );
     }
 
     #[test]
