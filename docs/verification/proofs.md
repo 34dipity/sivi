@@ -9,6 +9,7 @@ Unrun heavy checks remain unverified until a candidate run supplies their eviden
 
 The [structure check](../../xtask/src/structure.rs) compares the manifest with the Kani harnesses and Verus specifications in each rule module.
 The staged check and the Kani worker use the same comparison.
+Both checks reject an empty set of rule modules.
 Each rule module needs one Kani declaration.
 The [native tests](../adr/one-kani-control-for-the-rule-suite.md) check fixed inputs.
 Each rule module must define an enabled `rejects_*` unit test.
@@ -102,6 +103,10 @@ The [theme rules](../../crates/sivi-core/src/theme_rules.rs) require consecutive
 Unit tests exercise both rules, and the Kani manifest retains both harnesses.
 
 ## What the fuzz targets replay
+
+The [Cargo manifest](../../fuzz/Cargo.toml) must list each target source by name and path.
+The native tests and the worker require at least one target and a corpus file for each target.
+The worker replays the product inputs before checking the fixture panic.
 
 | Target | Entry point | Properties |
 | --- | --- | --- |
