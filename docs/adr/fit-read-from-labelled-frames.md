@@ -7,11 +7,11 @@ date: 2026-12-26
 ## Context
 
 [Matching by origin](typst-measure-and-frame-walk-as-fit-oracles.md) missed centered lines starting outside their slots.
-Typst 0.15.1 can limit a frame to the available height and hide overflow.
+Typst 0.15.1 can hide overflow by limiting frame height.
 
 ## Decision
 
-Label regions, blocks, list bodies, table cells, quotations, backdrops, and `decor`.
+Label regions, blocks, list bodies, code lines, table cells, quotations, backdrops, and `decor`.
 Assign items to the innermost labelled frame.
 Require one measurement per requested pair of slide and region.
 Compare measured height with available height.
@@ -21,6 +21,7 @@ Align taller content to the top.
 Use automatic table columns and fixed gutters.
 Let an outer [grid](https://typst.app/docs/reference/layout/grid/) absorb spare width.
 Check text advances, shape outlines, and visible images within their boxes.
+Compare code line widths with the space between insets.
 Check raster resolution at each printed width before clipping.
 Marks can enter margins within theme limits but must stay on the page.
 
@@ -28,8 +29,8 @@ Marks can enter margins within theme limits but must stay on the page.
 
 Ink bounds reject accents and side bearings.
 `measure` misses wide lines.
-A spacer inside the table adds empty cells to the PDF structure.
-Duplicates can hide omissions in a count.
+Table spacers add empty PDF cells.
+Duplicates can hide omissions.
 
 ## Consequences
 
