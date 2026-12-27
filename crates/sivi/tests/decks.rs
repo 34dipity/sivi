@@ -180,6 +180,42 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
     assert_eq!(outcome.product, None);
 }
 
+fn table_deck(separator: &str, first: &str, second: &str) -> anyhow::Result<tempfile::TempDir> {
+    let directory = tempfile::tempdir()?;
+    let source = format!(
+        "---\ndefault_master: bullets\ntitle: Table\nlang: en\n---\n# Widths\n\n\
+         | A | B |\n| {separator} | {separator} |\n| {first} | {second} |\n| C | D |\n"
+    );
+    sivi::publish::publish(
+        &mut sivi::publish::Disk::default(),
+        &directory.path().join("deck.md"),
+        source.as_bytes(),
+    )?;
+    Ok(directory)
+}
+
+#[test]
+fn the_pdf_tags_only_the_two_data_columns_in_each_row() {
+    for (first, second) in [
+        ("W".repeat(28), String::from("N")),
+        ("i".repeat(28), "N".repeat(24)),
+        ("WWWW ".repeat(7), "NNNN ".repeat(6)),
+        (String::new(), String::new()),
+        (
+            "W".repeat(16),
+            format!("{}{}", "N".repeat(16), "E".repeat(18)),
+        ),
+    ] {
+        let directory = table_deck("---", &first, &second).unwrap();
+        let path = directory.path().join("deck.md");
+        let pdf = tagged_pdf(&path, Some("plain")).unwrap();
+        assert_eq!(pdf.matches("/Type/StructElem/S/Table/P ").count(), 1);
+        assert_eq!(pdf.matches("/Type/StructElem/S/TR/P ").count(), 3);
+        assert_eq!(pdf.matches("/Type/StructElem/S/TH/P ").count(), 2);
+        assert_eq!(pdf.matches("/Type/StructElem/S/TD/P ").count(), 4);
+    }
+}
+
 #[test]
 fn a_wide_code_line_does_not_push_the_last_line_out_of_the_slot() {
     let directory = tempfile::tempdir().unwrap();
