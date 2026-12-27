@@ -2,7 +2,22 @@ FROM docker.io/library/rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0
 
 ENV CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
 WORKDIR /source
-COPY . .
+COPY Cargo.toml Cargo.toml
+COPY Cargo.lock Cargo.lock
+COPY .cargo/config.toml .cargo/config.toml
+COPY xtask/ xtask/
+COPY crates/sivi-core/ crates/sivi-core/
+COPY crates/sivi-theme/ crates/sivi-theme/
+COPY crates/sivi-markdown/ crates/sivi-markdown/
+COPY crates/sivi-typst/Cargo.toml crates/sivi-typst/Cargo.toml
+COPY crates/sivi-typst/src/lib.rs crates/sivi-typst/src/lib.rs
+COPY crates/sivi/Cargo.toml crates/sivi/Cargo.toml
+COPY crates/sivi/src/lib.rs crates/sivi/src/lib.rs
+COPY crates/sivi/src/main.rs crates/sivi/src/main.rs
+COPY fuzz/ fuzz/
+COPY themes/ themes/
+COPY fonts/catalog.toml fonts/catalog.toml
+COPY verification/tools.toml verification/tools.toml
 RUN --mount=type=cache,id=sivi-worker-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=sivi-worker-target,target=/source/target,sharing=locked \
     cargo build --locked --package xtask \

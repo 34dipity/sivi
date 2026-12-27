@@ -1308,6 +1308,23 @@ mod tests {
     use std::ffi::OsString;
 
     #[test]
+    fn the_worker_copies_exactly_the_inputs_in_its_cache_key() {
+        let recipe = include_str!("../proofs/rust/Dockerfile");
+        let (worker, _) = recipe.split_once("FROM worker AS boundary").unwrap();
+        let copies: Vec<_> = worker
+            .lines()
+            .filter_map(|line| line.strip_prefix("COPY "))
+            .map(|args| {
+                let (source, target) = args.split_once(' ').unwrap();
+                assert_eq!(source, target);
+                source
+            })
+            .collect();
+        assert_eq!(copies, super::WORKER_INPUTS);
+        assert!(!worker.contains("ADD "));
+    }
+
+    #[test]
     fn only_worker_inputs_invalidate_the_rust_image() {
         let source = tempfile::tempdir().unwrap();
         let root = source.path();
