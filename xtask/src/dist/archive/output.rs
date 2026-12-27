@@ -3,11 +3,38 @@
 use super::Target;
 use crate::{fonts, fs};
 use anyhow::{Result, ensure};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const CHECKSUMS: &str = "SHA256SUMS";
 const FIXTURE_DIGEST: &str = "fixture.sha256";
 const SHA256_LENGTH: usize = 64;
+
+const OUTPUT_DIRECTORIES: [&str; 2] = ["target", "dist"];
+
+/// Checks the destination before starting a native build.
+///
+/// # Errors
+///
+/// Rejects redirected output directories and existing archive sets.
+pub fn destination(root: &Path, target: Target) -> Result<PathBuf> {
+    let mut parent = root.to_path_buf();
+    for name in OUTPUT_DIRECTORIES {
+        parent.push(name);
+        fs::create_dir_all(&parent)?;
+        ensure!(
+            fs::entry_kind(&parent)? == fs::Kind::Directory,
+            "invalid output directory {}",
+            parent.display()
+        );
+    }
+    let output = parent.join(target.triple());
+    ensure!(
+        fs::kind(&output)?.is_none() && !fs::entries(&parent)?.contains(&output),
+        "archive destination already exists at {}",
+        output.display()
+    );
+    Ok(output)
+}
 
 /// Saves the checked bytes and the separate fixture digest for comparison across targets.
 ///

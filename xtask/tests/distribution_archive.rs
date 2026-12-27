@@ -125,6 +125,32 @@ fn checksums_describe_the_saved_bytes_and_the_destination_must_be_fresh() {
 }
 
 #[test]
+fn an_occupied_or_redirected_destination_stops_packaging_before_the_build() {
+    use xtask::{dist::destination, fs};
+    let checkout = tempfile::tempdir().unwrap();
+    let root = checkout.path();
+    let target = Target::LinuxArm;
+    let output = destination(root, target).unwrap();
+    assert_eq!(output, root.join("target/dist").join(target.triple()));
+    assert_eq!(fs::kind(&output).unwrap(), None);
+    fs::create_fresh(&output).unwrap();
+    let again = destination(root, target);
+    assert!(matches!(again, Err(e) if e.to_string().contains("exists")));
+    destination(root, Target::LinuxX64).unwrap();
+    #[cfg(unix)]
+    {
+        let other = tempfile::tempdir().unwrap();
+        let nested = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(other.path(), nested.path().join("target")).unwrap();
+        destination(nested.path(), target).unwrap_err();
+        assert_eq!(
+            fs::entries(other.path()).unwrap(),
+            Vec::<std::path::PathBuf>::new()
+        );
+    }
+}
+
+#[test]
 fn only_linux_uses_readelf_and_rejects_the_dynamic_test_executable() {
     use xtask::dist::verify_linkage;
     let directory = tempfile::tempdir().unwrap();
