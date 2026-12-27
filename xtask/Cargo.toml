@@ -20,6 +20,7 @@ sha2 = "0.11"
 syn.workspace = true
 tempfile.workspace = true
 toml.workspace = true
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
 ureq.workspace = true
 
 [build-dependencies]

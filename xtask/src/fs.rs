@@ -51,6 +51,23 @@ pub enum Kind {
     Other,
 }
 
+/// Identifies a regular file or directory without following a symbolic link.
+///
+/// # Errors
+///
+/// Rejects a missing path, a link, and any other kind of entry.
+pub fn entry_kind(path: &Path) -> Result<Kind> {
+    let metadata =
+        std::fs::symlink_metadata(path).with_context(|| format!("inspect {}", path.display()))?;
+    if metadata.is_file() {
+        Ok(Kind::File)
+    } else if metadata.is_dir() {
+        Ok(Kind::Directory)
+    } else {
+        anyhow::bail!("unsupported entry {}", path.display())
+    }
+}
+
 /// The text of a file.
 ///
 /// # Errors
@@ -232,6 +249,27 @@ fn collect(directory: &Path, suffix: &str, found: &mut Vec<PathBuf>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::{Kind, entries, files_with_suffix, kind, read_to_string, remove_dir_all, write};
+
+    #[test]
+    fn notice_sources_must_be_real_files_or_directories() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let file = root.join("LICENSE");
+        assert!(
+            matches!(super::entry_kind(&file), Err(error) if error.to_string().contains("LICENSE"))
+        );
+        write(&file, b"SPDX").unwrap();
+        assert_eq!(super::entry_kind(root).unwrap(), Kind::Directory);
+        assert_eq!(super::entry_kind(&file).unwrap(), Kind::File);
+        #[cfg(unix)]
+        for (name, original) in [("linked", root), ("notice", file.as_path())] {
+            let link = root.join(name);
+            std::os::unix::fs::symlink(original, &link).unwrap();
+            assert!(
+                matches!(super::entry_kind(&link), Err(error) if error.to_string().contains(name))
+            );
+        }
+    }
 
     #[test]
     fn files_are_written_read_listed_and_removed() {
