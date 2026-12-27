@@ -10,7 +10,7 @@ use crate::tool::{self, Tool};
 use anyhow::{Context, Result};
 pub use contents::{archive_files, encode, member_mode, unpack};
 pub use linux::verify_elf;
-pub use output::{destination, write_outputs};
+pub use output::{destination, read_fixture_digest, write_outputs};
 use std::path::Path;
 pub use verify::{check_executable, fixture_digest, verify_embedded};
 

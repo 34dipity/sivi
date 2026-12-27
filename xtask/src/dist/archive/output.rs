@@ -36,6 +36,71 @@ pub fn destination(root: &Path, target: Target) -> Result<PathBuf> {
     Ok(output)
 }
 
+fn check_fixture(fixture: &str) -> Result<()> {
+    ensure!(
+        fixture.len() == SHA256_LENGTH
+            && fixture
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        "invalid fixture digest"
+    );
+    Ok(())
+}
+
+fn file_names(target: Target) -> (String, String) {
+    let stem = format!("sivi-{}-{target}", env!("CARGO_PKG_VERSION"));
+    let binary = format!("{stem}.zip");
+    let report = format!("{stem}.cdx.json");
+    (binary, report)
+}
+
+fn manifest((binary, report): (&str, &str), (archive, inventory): (&[u8], &str)) -> String {
+    let zip_hash = fonts::digest(archive);
+    let report_hash = fonts::digest(inventory.as_bytes());
+    format!("{zip_hash}  {binary}\n{report_hash}  {report}\n")
+}
+
+/// Checks the downloaded files before comparing the fixture PDF digests.
+///
+/// # Errors
+///
+/// Rejects incomplete sets, links, changed files, or a different inventory target.
+pub fn read_fixture_digest(directory: &Path, target: Target) -> Result<String> {
+    use anyhow::Context;
+    ensure!(
+        fs::entry_kind(directory)? == fs::Kind::Directory,
+        "invalid directory for {target}"
+    );
+    let (binary, report) = file_names(target);
+    let files = [binary.as_str(), report.as_str(), CHECKSUMS, FIXTURE_DIGEST];
+    let listing = fs::entries(directory)?;
+    ensure!(
+        listing.len() == files.len(),
+        "incomplete or unexpected files for {target}"
+    );
+    for name in files {
+        let path = directory.join(name);
+        ensure!(
+            listing.contains(&path) && fs::entry_kind(&path)? == fs::Kind::File,
+            "invalid file for {target}: {name}"
+        );
+    }
+    let archive = fs::read(&directory.join(&binary))?;
+    let inventory = fs::read_to_string(&directory.join(&report))?;
+    let checksums = fs::read_to_string(&directory.join(CHECKSUMS))?;
+    ensure!(
+        !archive.is_empty() && checksums == manifest((&binary, &report), (&archive, &inventory)),
+        "invalid checksums for {target}"
+    );
+    crate::dist::verify_inventory_target(target, &inventory)?;
+    let digest = fs::read_to_string(&directory.join(FIXTURE_DIGEST))?;
+    let fixture = digest
+        .strip_suffix('\n')
+        .context("missing digest terminator")?;
+    check_fixture(fixture)?;
+    Ok(fixture.to_owned())
+}
+
 /// Saves the checked bytes and the separate fixture digest for comparison across targets.
 ///
 /// # Errors
@@ -51,19 +116,9 @@ pub fn write_outputs(
         !archive.is_empty() && !inventory.trim().is_empty(),
         "missing distribution bytes"
     );
-    ensure!(
-        fixture.len() == SHA256_LENGTH
-            && fixture
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
-        "invalid fixture digest"
-    );
-    let stem = format!("sivi-{}-{target}", env!("CARGO_PKG_VERSION"));
-    let binary = format!("{stem}.zip");
-    let report = format!("{stem}.cdx.json");
-    let zip_hash = fonts::digest(archive);
-    let report_hash = fonts::digest(inventory.as_bytes());
-    let checksums = format!("{zip_hash}  {binary}\n{report_hash}  {report}\n");
+    check_fixture(fixture)?;
+    let (binary, report) = file_names(target);
+    let checksums = manifest((&binary, &report), (archive, inventory));
     let fixture_hash = format!("{fixture}\n");
 
     fs::create_fresh(output)?;

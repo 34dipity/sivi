@@ -46,3 +46,35 @@ fn the_inventory_identifies_one_target_and_the_current_compiler() {
         }
     }
 }
+
+#[test]
+fn the_received_archive_and_inventory_must_match_the_checksums() {
+    use xtask::{
+        dist::{read_fixture_digest, write_outputs},
+        fonts, fs,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let fixture = fonts::digest(b"fixture");
+    for target in Target::ALL {
+        let directory = root.path().join(target.triple());
+        let report = inventory(target).to_string();
+        write_outputs(&directory, target, (b"ZIP", &report), &fixture).unwrap();
+        let read = || read_fixture_digest(&directory, target);
+        assert_eq!(read().unwrap(), fixture);
+        for name in ["SHA256SUMS", "fixture.sha256", "zip", "cdx.json"] {
+            let file = if matches!(name, "zip" | "cdx.json") {
+                format!("sivi-{}-{target}.{name}", env!("CARGO_PKG_VERSION"))
+            } else {
+                name.to_owned()
+            };
+            let path = directory.join(file);
+            let saved = fs::read(&path).unwrap();
+            fs::write(&path, b"changed").unwrap();
+            read().unwrap_err();
+            fs::write(&path, &saved).unwrap();
+        }
+        assert_eq!(read().unwrap(), fixture);
+        fs::write(&directory.join("other"), b"extra").unwrap();
+        read().unwrap_err();
+    }
+}
