@@ -816,7 +816,7 @@ pub fn diagnose(
 #[cfg(test)]
 mod tests {
     use super::{DIAGNOSTICS_DOC, Measured, diagnose};
-    use crate::bind::bind;
+    use crate::bind::{BoundDeck, bind};
     use crate::diagnostic::{Code, Diagnostic};
     use crate::emit::{LineBoxes, typst_source};
     use crate::ir::{
@@ -1027,12 +1027,48 @@ mod tests {
         }
     }
 
-    /// `measurement` with every box at the top of its bounds, and the box of a region as tall as the content it needs.
-    fn placed(expected: &Expected, measurement: &Measurement) -> Measurement {
+    fn repeated(slides: u32, leaves: Vec<Leaf>) -> Measurement {
+        let records = (0..slides).map(|index| RegionMeasure {
+            slide: SlideIndex(index),
+            ..region(40_000, &[40_000], &[])
+        });
+        let pages =
+            (0..slides).map(|index| (SlideIndex(index), PageNumber(index.saturating_add(1))));
+        Measurement {
+            pages: PageCount(slides),
+            slide_pages: pages.collect(),
+            ..measurement(records.collect(), leaves)
+        }
+    }
+
+    /// Place each region as its slot requires unless the test provides frames.
+    fn layout(
+        theme: &Theme,
+        deck: &Deck,
+        measurement: &Measurement,
+    ) -> (BoundDeck, Expected, Measurement) {
+        let bound = bind(deck, theme).unwrap();
+        let expected = typst_source(theme, deck, &bound, &LineBoxes::default())
+            .unwrap()
+            .expected;
         let frame = |placed: &ExpectedBox| {
             let mut frame = placed.bounds;
             for found in &measurement.regions {
                 if found.slide == placed.slide && placed.holds == Held::Region(found.region) {
+                    let slide = &bound.slides[usize::try_from(found.slide.0).unwrap()];
+                    let region = &slide.regions[usize::try_from(found.region.0).unwrap()];
+                    let slot = &theme.masters[slide.master].slots[region.slot];
+                    let spare = frame
+                        .size
+                        .height
+                        .saturating_sub(found.required)
+                        .max(Length::ZERO);
+                    let shift = match slot.valign {
+                        VerticalAlign::Top => Length::ZERO,
+                        VerticalAlign::Middle => mp(spare.0.midpoint(0)),
+                        VerticalAlign::Bottom => spare,
+                    };
+                    frame.origin.y = frame.origin.y.saturating_add(shift);
                     frame.size.height = found.required;
                 }
             }
@@ -1043,15 +1079,14 @@ mod tests {
         if placed.boxes.is_empty() {
             placed.boxes = expected.boxes.iter().map(frame).collect();
         }
-        placed
+        (bound, expected, placed)
     }
 
     fn report_on(theme: &Theme, deck: &Deck, measurement: &Measurement) -> Vec<Diagnostic> {
-        let bound = bind(deck, theme).unwrap();
-        let emitted = typst_source(theme, deck, &bound, &LineBoxes::default()).unwrap();
+        let (bound, expected, actual) = layout(theme, deck, measurement);
         let measured = Measured {
-            expected: &emitted.expected,
-            measurement: &placed(&emitted.expected, measurement),
+            expected: &expected,
+            measurement: &actual,
         };
         diagnose(theme, deck, &bound, measured)
     }
@@ -1069,17 +1104,10 @@ mod tests {
         let slide = |number| slide_of(number, "page", vec![paragraph(1, "a")]);
         let mut deck = deck_of((1..=3).map(slide).collect());
         deck.head.title = ShortText::new("a").ok();
-        let mut measured = measurement(Vec::new(), leaves);
-        measured.pages = PageCount(3);
-        measured.slide_pages.clear();
+        let (_, expected, mut measured) = layout(&theme, &deck, &repeated(3, leaves));
         for (index, tall) in (0_u32..).zip(heights) {
-            let page = PageNumber(index.saturating_add(1));
-            measured.slide_pages.push((SlideIndex(index), page));
-            for height in [tall, 40_000, 40_000] {
-                let mut frame = decor.region();
-                frame.size.height = mp(height);
-                measured.boxes.push(PlacedBox { page, frame });
-            }
+            let (owner, _) = expected.find(SlideIndex(index), Held::Decor(0)).unwrap();
+            measured.boxes[owner.0].frame.size.height = mp(tall);
         }
         report_on(&theme, &deck, &measured)
     }
@@ -1342,7 +1370,7 @@ mod tests {
         let deck = deck(vec![paragraph(1, "a")]);
         let found = |x, width| {
             let mut measured = measurement(vec![region(40_000, &[40_000], &[])], Vec::new());
-            let frame = leaf((x, 0), (width, 40_000)).bounds;
+            let frame = leaf((x, 30_000), (width, 40_000)).bounds;
             let page = PageNumber(1);
             measured.boxes = vec![PlacedBox { page, frame }; 2];
             report(&deck, &measured)
@@ -1374,9 +1402,12 @@ mod tests {
             found.iter().map(|found| found.code).collect::<Vec<_>>()
         };
         for height in [40_011, 39_989] {
-            assert_eq!(codes(40_000, 0, height), vec![Code::OracleDisagreement]);
+            assert_eq!(
+                codes(40_000, 30_000, height),
+                vec![Code::OracleDisagreement]
+            );
         }
-        assert_eq!(codes(40_000, 60_000, 40_010), Vec::new());
+        assert_eq!(codes(40_000, 30_000, 40_010), Vec::new());
         assert_eq!(
             codes(40_000, 60_011, 40_000),
             vec![Code::OracleDisagreement]
@@ -1719,18 +1750,10 @@ mod tests {
             slide_of(1, "page", vec![paragraph(1, "first")]),
             slide_of(2, "page", vec![paragraph(3, "second")]),
         ]);
-        let mut measured = measurement(Vec::new(), Vec::new());
-        measured.pages = PageCount(2);
-        measured.slide_pages.push((SlideIndex(1), PageNumber(2)));
-        let frame = leaf((0, 0), (REGION_WIDTH, 40_000)).bounds;
-        let boxes = [1, 1, 2, 2].map(|n| PlacedBox {
-            page: PageNumber(n),
-            frame,
-        });
-        measured.boxes = boxes.to_vec();
+        let (_, _, measured) = layout(&theme(), &deck, &repeated(2, Vec::new()));
         assert_eq!(report(&deck, &measured), Vec::new());
         for index in [2, 3] {
-            measured.boxes = boxes.to_vec();
+            let mut measured = measured.clone();
             measured.boxes[index].page = PageNumber(1);
             let result = report(&deck, &measured);
             assert_eq!(result.len(), 1);
