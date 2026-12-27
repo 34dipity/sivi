@@ -12,22 +12,37 @@ pub use legal_files::source_notices;
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 
 const SYNTAX_PACKAGE: &str = "two-face";
-const SYNTAX_README: &str = "README.md";
-const BAT_NOTICE: &str = "\n### `bat`'s NOTICE";
+const README: &str = "README.md";
+const HIGHLIGHTING: &str = "src/highlighting/Readme.md";
 
-fn bat_notice(directory: &Path) -> Result<String> {
-    let readme = fs::read_to_string(&directory.join(SYNTAX_README))?;
-    let (_, notice) = readme
-        .split_once(BAT_NOTICE)
-        .context("missing bat notice")?;
+fn readme_credit(directory: &Path, package: &str) -> Result<Option<String>> {
+    let (file, heading, next) = match package {
+        SYNTAX_PACKAGE => (README, "### `bat`'s NOTICE", None),
+        "syntect" => (HIGHLIGHTING, "# Attribution", None),
+        "finl_unicode" => (README, "## Unicode copyright notice", Some("\n## Support")),
+        _ => return Ok(None),
+    };
+    let source = fs::read_to_string(&directory.join(file))?;
+    let (prefix, rest) = source
+        .split_once(heading)
+        .with_context(|| format!("missing attribution in {package}/{file}"))?;
+    let body = match next {
+        Some(end) => {
+            rest.split_once(end)
+                .with_context(|| format!("missing end of attribution in {package}/{file}"))?
+                .0
+        }
+        None => rest,
+    };
     ensure!(
-        (notice.starts_with('\n') || notice.starts_with("\r\n"))
-            && !notice.trim().is_empty()
-            && !notice.contains("\n##")
-            && !notice.contains('\0'),
-        "invalid bat notice"
+        (prefix.is_empty() || prefix.ends_with('\n'))
+            && (body.starts_with('\n') || body.starts_with("\r\n"))
+            && !body.trim().is_empty()
+            && !body.contains("\n#")
+            && !body.contains('\0'),
+        "invalid attribution in {package}/{file}"
     );
-    Ok(notice.to_owned())
+    Ok(Some(format!("{file}\n\n{heading}{body}")))
 }
 
 fn write_files(output: &mut String, packages: &BTreeMap<String, Package>) -> Result<()> {
@@ -42,8 +57,8 @@ fn write_files(output: &mut String, packages: &BTreeMap<String, Package>) -> Res
             for (name, text) in source_notices(directory)? {
                 writeln!(output, "{key} / {name}\n\n{text}\n")?;
             }
-            if package.name == SYNTAX_PACKAGE {
-                writeln!(output, "{key} / bat NOTICE{}\n", bat_notice(directory)?)?;
+            if let Some(credit) = readme_credit(directory, &package.name)? {
+                writeln!(output, "{key} / {credit}\n")?;
             }
         }
     }
@@ -101,6 +116,41 @@ mod tests {
     use super::write_files;
     use crate::{dist::Package, fs};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn source_credits_keep_the_attribution_sections() {
+        let checkout = tempfile::tempdir().unwrap();
+        let root = checkout.path();
+        for (name, file, heading, after) in [
+            (
+                "finl_unicode",
+                "README.md",
+                "## Unicode copyright notice",
+                "\n## Support\nExcluded text",
+            ),
+            ("syntect", "src/highlighting/Readme.md", "# Attribution", ""),
+        ] {
+            let directory = root.join(name);
+            let manifest = directory.join("Cargo.toml");
+            fs::write(&manifest, b"").unwrap();
+            let package: Package = serde_json::from_value(serde_json::json!({
+                "id":name,"name":name,"version":"1","source":"registry",
+                "manifest_path":manifest, "targets":[{"kind":["lib"]}]
+            }))
+            .unwrap();
+            let packages = BTreeMap::from([(package.key(), package)]);
+            let path = directory.join(file);
+            let text = format!("{heading}\r\n\r\nCredit to {name}\r\n");
+            fs::write(&path, format!("Introduction\n{text}{after}").as_bytes()).unwrap();
+            let mut output = String::new();
+            write_files(&mut output, &packages).unwrap();
+            assert!(output.contains(&text));
+            assert!(!output.contains("Introduction"));
+            assert!(!output.contains("Excluded text"));
+            fs::write(&path, b"Missing section").unwrap();
+            write_files(&mut output, &packages).unwrap_err();
+        }
+    }
 
     #[test]
     fn embedded_syntaxes_keep_each_license_for_the_compiled_version() {
