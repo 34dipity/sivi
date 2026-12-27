@@ -307,7 +307,9 @@ impl<'a> Reporter<'a> {
         let drawn = expected.boxes.iter().zip(&measurement.boxes).enumerate();
         let boxes = drawn.filter_map(|(position, (held, drawn))| {
             let (around, part, content) = match held.holds {
-                Held::Block(indexed, part) => (indexed, part, BlockContent::Whole),
+                Held::Block(indexed, part) | Held::ListItem(indexed, part, _) => {
+                    (indexed, part, BlockContent::Whole)
+                }
                 Held::CodeLine(indexed, part, line) => {
                     (indexed, part, BlockContent::CodeLine(line))
                 }
@@ -742,7 +744,9 @@ impl<'a> Reporter<'a> {
                     .resolution_warning(path)?
                     .note(String::from("the theme names the image"))
             }
-            Held::Region(_) | Held::Cell(..) | Held::CodeLine(..) => return None,
+            Held::Region(_) | Held::Cell(..) | Held::CodeLine(..) | Held::ListItem(..) => {
+                return None;
+            }
         };
         Some(warning.on_slide(self.reference(held.slide)?))
     }
@@ -774,7 +778,11 @@ impl<'a> Reporter<'a> {
         let boxes = expected.zip(&self.measured.measurement.boxes).enumerate();
         for (index, (held, placed)) in boxes {
             let decor = match held.holds {
-                Held::Region(_) | Held::Block(..) | Held::Cell(..) | Held::CodeLine(..) => continue,
+                Held::Region(_)
+                | Held::Block(..)
+                | Held::Cell(..)
+                | Held::CodeLine(..)
+                | Held::ListItem(..) => continue,
                 Held::Backdrop(_) => None,
                 Held::Decor(order) => self.decor_of(held.slide, order),
             };

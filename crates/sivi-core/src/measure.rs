@@ -3,6 +3,7 @@
 use crate::fit_rules::overrun;
 use crate::length::{Length, Rect};
 use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
+use crate::span::Span;
 use crate::theme::Color;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -33,6 +34,8 @@ pub enum Held {
     Region(RegionIndex),
     /// The block at a position of that content.
     Block(RegionIndex, usize),
+    /// The paragraph of a list item by region, block, and source span.
+    ListItem(RegionIndex, usize, Span),
     /// A table cell by region, block, and row, with the header at row zero.
     Cell(RegionIndex, usize, usize),
     /// A line of fenced code by region, block, and position, starting at zero.
