@@ -181,11 +181,15 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
 }
 
 fn table_deck(separator: &str, first: &str, second: &str) -> anyhow::Result<tempfile::TempDir> {
+    table_with_rows(&format!(
+        "| A | B |\n| {separator} | {separator} |\n| {first} | {second} |\n| C | D |\n"
+    ))
+}
+
+fn table_with_rows(rows: &str) -> anyhow::Result<tempfile::TempDir> {
     let directory = tempfile::tempdir()?;
-    let source = format!(
-        "---\ndefault_master: bullets\ntitle: Table\nlang: en\n---\n# Widths\n\n\
-         | A | B |\n| {separator} | {separator} |\n| {first} | {second} |\n| C | D |\n"
-    );
+    let source =
+        format!("---\ndefault_master: bullets\ntitle: Table\nlang: en\n---\n# Widths\n\n{rows}");
     sivi::publish::publish(
         &mut sivi::publish::Disk::default(),
         &directory.path().join("deck.md"),
@@ -266,6 +270,35 @@ fn a_wide_table_entry_points_to_its_row_in_the_deck() {
         .and_then(|diagnostic| diagnostic.primary.as_ref())
         .map(|label| label.span);
     assert_eq!(span.map(|s| (s.start.line, s.end.line)), Some((10, 10)));
+}
+
+#[test]
+fn the_widest_overflow_identifies_a_table_cell_in_the_header_or_body() {
+    let short = "W".repeat(26);
+    let long = "W".repeat(32);
+    let neighbor = "N".repeat(24);
+    for (head, last, line) in [(&long, &short, 8), (&short, &long, 11)] {
+        let directory = table_with_rows(&format!(
+            "| {head} | B |\n| --- | --- |\n| {short} | {neighbor} |\n| {last} | D |\n"
+        ))
+        .unwrap();
+        let outcome = run(&Request {
+            deck: &directory.path().join("deck.md"),
+            theme: Some("plain"),
+            sink: Sink::Nothing,
+            timestamp: None,
+            fonts_dir: None,
+        });
+        let mut errors = outcome
+            .diagnostics
+            .iter()
+            .filter(|item| item.code == Code::HorizontalOverflow);
+        let error = errors.next().unwrap();
+        assert!(errors.next().is_none());
+        assert_eq!(error.primary.as_ref().unwrap().span.start.line, line);
+        assert!(error.message.starts_with("a table cell in slot "));
+        assert!(error.helps.iter().all(|help| !help.contains("image")));
+    }
 }
 
 #[test]

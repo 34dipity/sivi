@@ -815,18 +815,27 @@ impl<'a> Reporter<'a> {
                 _ => block.span,
             },
         );
+        let (subject, help) = if row.is_some() {
+            (
+                "a table cell",
+                "shorten the entry or use a master with a wider slot",
+            )
+        } else {
+            (
+                "content",
+                "shorten the text, resize the image, or use a master with a wider slot",
+            )
+        };
         self.diagnostics.push(
             Diagnostic::new(
                 Code::HorizontalOverflow,
                 format!(
-                    "content in slot `{}` exceeds its available width by {by}",
+                    "{subject} in slot `{}` exceeds its available width by {by}",
                     site.slot.name
                 ),
             )
             .at(span, String::from("the content is too wide here"))
-            .help(String::from(
-                "shorten the text, resize the image, or use a master with a wider slot",
-            ))
+            .help(String::from(help))
             .on_slide(site.reference()),
         );
     }
