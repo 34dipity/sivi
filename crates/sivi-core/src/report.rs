@@ -83,6 +83,7 @@ struct Site<'a> {
 #[derive(Clone, Copy)]
 enum BlockContent<'a> {
     Whole,
+    Quote,
     ListItem(&'a Span),
     TableCell(usize),
     CodeLine(usize),
@@ -165,9 +166,10 @@ impl Site<'_> {
             let drawn = Leaf::excess(&item.items, item.frame, bleed);
             let content = item.content;
             let by = match content {
-                BlockContent::Whole | BlockContent::TableCell(_) | BlockContent::ListItem(_) => {
-                    drawn
-                }
+                BlockContent::Whole
+                | BlockContent::Quote
+                | BlockContent::TableCell(_)
+                | BlockContent::ListItem(_) => drawn,
                 BlockContent::CodeLine(_) => drawn.max(item.frame.size.width.saturating_sub(room)),
             };
             if fit(by, Length::ZERO, EPSILON) != Fit::Fits {
@@ -326,6 +328,7 @@ impl<'a> Reporter<'a> {
         let boxes = drawn.filter_map(|(position, (held, drawn))| {
             let (around, part, content) = match held.holds {
                 Held::Block(indexed, part) => (indexed, part, BlockContent::Whole),
+                Held::Quote(indexed, part) => (indexed, part, BlockContent::Quote),
                 Held::ListItem(indexed, part, ref span) => {
                     (indexed, part, BlockContent::ListItem(span))
                 }
@@ -519,9 +522,10 @@ impl<'a> Reporter<'a> {
             .filter(|item| item.part == part)
             .filter_map(|item| match item.content {
                 BlockContent::CodeLine(line) => Some((line, item.frame.size.width)),
-                BlockContent::Whole | BlockContent::TableCell(_) | BlockContent::ListItem(_) => {
-                    None
-                }
+                BlockContent::Whole
+                | BlockContent::Quote
+                | BlockContent::TableCell(_)
+                | BlockContent::ListItem(_) => None,
             });
         if let Some((line, width)) = lines.max_by_key(|(_, width)| *width) {
             let room = site.code_room(self.theme.code.padding);
@@ -756,7 +760,11 @@ impl<'a> Reporter<'a> {
                     .resolution_warning(path)?
                     .note(String::from("the theme names the image"))
             }
-            Held::Region(_) | Held::Cell(..) | Held::CodeLine(..) | Held::ListItem(..) => {
+            Held::Region(_)
+            | Held::Quote(..)
+            | Held::Cell(..)
+            | Held::CodeLine(..)
+            | Held::ListItem(..) => {
                 return None;
             }
         };
@@ -793,6 +801,7 @@ impl<'a> Reporter<'a> {
                 Held::Region(_)
                 | Held::Block(..)
                 | Held::Cell(..)
+                | Held::Quote(..)
                 | Held::CodeLine(..)
                 | Held::ListItem(..) => continue,
                 Held::Backdrop(_) => None,
@@ -948,7 +957,7 @@ impl<'a> Reporter<'a> {
                 "a table cell",
                 "shorten the entry or use a master with a wider slot",
             ),
-            BlockContent::Whole | BlockContent::CodeLine(_) => (
+            BlockContent::Whole | BlockContent::Quote | BlockContent::CodeLine(_) => (
                 "content",
                 "shorten the text, resize the image, or use a master with a wider slot",
             ),

@@ -34,6 +34,8 @@ pub enum Held {
     Region(RegionIndex),
     /// The block at a position of that content.
     Block(RegionIndex, usize),
+    /// The paragraph inside a quotation, which has its own width.
+    Quote(RegionIndex, usize),
     /// The paragraph of a list item by region, block, and source span.
     ListItem(RegionIndex, usize, Span),
     /// A table cell by region, block, and row, with the header at row zero.

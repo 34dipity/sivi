@@ -745,7 +745,15 @@ impl Emitter<'_> {
         let outset = Length::ZERO.saturating_sub(half(width));
         let bar = self.rgb(&quotes.bar);
         let inner = self.paragraph(paragraph);
-        let inner = self.held(outer, &inner);
+        let Held::Block(region, part) = outer.holds else {
+            self.internal(String::from("a quotation has no enclosing block"));
+            return String::new();
+        };
+        let inset = ExpectedBox {
+            holds: Held::Quote(region, part),
+            ..outer
+        };
+        let inner = self.held(inset, &inner);
         self.styled(
             style,
             align,
@@ -1966,8 +1974,8 @@ mod tests {
         );
     }
 
-    /// The Typst source of one slide of the master `page` that holds `body` alone.
-    fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
+    /// The labels and source of a single block.
+    fn emit_block(body: BlockBody) -> Result<super::Emitted, Vec<Diagnostic>> {
         let mut theme = theme();
         for slot in theme.masters.iter_mut().flat_map(|page| &mut page.slots) {
             slot.accepts = slot.accepts.with(body.kind());
@@ -1977,8 +1985,25 @@ mod tests {
             slides: vec![slide(1, None, vec![block(body)])],
         };
         let bound = bind(&deck, &theme)?;
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default())?;
-        Ok(String::from(emitted.source.as_str()))
+        typst_source(&theme, &deck, &bound, &LineBoxes::default())
+    }
+
+    fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
+        Ok(String::from(emit_block(body)?.source.as_str()))
+    }
+
+    #[test]
+    fn an_indented_quotation_contributes_one_block_to_the_split() {
+        let emitted = emit_block(BlockBody::Quote(Paragraph {
+            inlines: vec![Inline::Text(String::from("Words"))],
+        }))
+        .unwrap();
+        let boxes = &emitted.expected.boxes;
+        let count = boxes
+            .iter()
+            .filter(|item| matches!(item.holds, Held::Block(_, 0)))
+            .count();
+        assert_eq!(count, 1, "{boxes:?}");
     }
 
     #[test]
