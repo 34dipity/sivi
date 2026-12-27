@@ -107,13 +107,48 @@ mod proofs {
     use crate::fit_rules::{Fit, fit};
     use crate::length::Length;
 
+    pub(super) fn spec_step(
+        index: usize,
+        bottom: i64,
+        available: i64,
+        epsilon: i64,
+    ) -> Option<SplitVerdict> {
+        let length = Length::from_millipoints;
+        let verdict = super::split_step(index, length(bottom), length(available), length(epsilon));
+        let excess = i128::from(bottom).wrapping_sub(i128::from(available));
+        assert_eq!(verdict.is_none(), excess <= i128::from(epsilon));
+        if let Some(stop) = verdict {
+            if index == 0 {
+                assert_eq!(stop, SplitVerdict::NothingFits);
+            } else {
+                assert!(
+                    matches!(stop, SplitVerdict::SplitAfter(last) if last.checked_add(1) == Some(index))
+                );
+            }
+        }
+        verdict
+    }
+
+    #[cfg(kani)]
+    #[kani::proof]
+    fn each_bottom_stops_the_iterator_exactly_beyond_the_tolerance() {
+        let epsilon: i64 = kani::any();
+        kani::assume(epsilon >= 0);
+        let decision = spec_step(kani::any(), kani::any(), kani::any(), epsilon);
+        kani::cover!(decision.is_none());
+        kani::cover!(decision == Some(SplitVerdict::NothingFits));
+        kani::cover!(matches!(decision, Some(SplitVerdict::SplitAfter(_))));
+    }
+
     pub(super) fn spec_split(prefixes: &[Length], available: Length, epsilon: Length) {
         let fits = |index: usize| {
             prefixes
                 .get(index)
                 .is_some_and(|prefix| fit(*prefix, available, epsilon) == Fit::Fits)
         };
-        match split_point(prefixes, available, epsilon) {
+        let found = super::split_by_bottoms(prefixes.iter().copied(), available, epsilon);
+        assert_eq!(found, split_point(prefixes, available, epsilon));
+        match found {
             SplitVerdict::AllFit => {
                 assert!(
                     prefixes
@@ -200,6 +235,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_split_step_distinguishes_a_full_tolerance_from_a_larger_excess() {
+        let step = proofs::spec_step;
+        assert_eq!(step(0, -1, i64::MIN, i64::MAX), None);
+        assert_eq!(
+            step(0, 0, i64::MIN, i64::MAX),
+            Some(SplitVerdict::NothingFits)
+        );
+        assert_eq!(step(1, i64::MIN, i64::MAX, 0), None);
+        assert_eq!(
+            step(usize::MAX, i64::MAX, -1, i64::MAX),
+            Some(SplitVerdict::SplitAfter(usize::MAX - 1))
+        );
     }
 
     #[test]
