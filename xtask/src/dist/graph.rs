@@ -1,5 +1,6 @@
 //! Cargo's target-specific tree supplies the active normal and build edges.
 
+use super::build::{BINARY, Products, Role};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,7 +80,7 @@ impl Package {
 /// # Errors
 ///
 /// Rejects incomplete metadata and ambiguous package identities.
-pub fn catalog(metadata: &str) -> Result<BTreeMap<String, Package>> {
+fn catalog(metadata: &str) -> Result<BTreeMap<String, Package>> {
     #[derive(Deserialize)]
     struct Packages {
         packages: Vec<Package>,
@@ -160,7 +161,7 @@ fn active(deps: &[Dependency], child: &Package, parent: &Package) -> Result<bool
 /// # Errors
 ///
 /// Rejects a tree edge missing from Cargo's resolution.
-pub fn active_edges(
+fn active_edges(
     source: &str,
     packages: &BTreeMap<String, Package>,
     mut tree: Edges,
@@ -188,10 +189,112 @@ pub fn active_edges(
     Ok(tree)
 }
 
+/// Packages and edges reachable from the executable, checked against the build.
+#[derive(Debug)]
+pub struct Build {
+    products: Products,
+    packages: BTreeMap<String, Package>,
+    edges: Edges,
+}
+
+impl Build {
+    #[must_use]
+    pub const fn products(&self) -> &Products {
+        &self.products
+    }
+
+    #[must_use]
+    pub const fn packages(&self) -> &BTreeMap<String, Package> {
+        &self.packages
+    }
+
+    #[must_use]
+    pub const fn edges(&self) -> &Edges {
+        &self.edges
+    }
+}
+
+/// Matches the entire active tree to the packages that Cargo compiled.
+///
+/// # Errors
+///
+/// Rejects an unknown executable or a discrepancy between the three Cargo reports.
+pub fn reconcile(products: Products, source: &str, tree: &str) -> Result<Build> {
+    let mut packages = catalog(source)?;
+    let (id, _) = products.executable();
+    let root = packages
+        .values()
+        .find(|package| package.id == id && package.name == BINARY && package.source.is_none())
+        .context("unrecognized executable package")?
+        .key();
+    let mut active = active_edges(source, &packages, dependency_tree(&root, tree)?)?;
+    let mut edges = Edges::new();
+    let mut pending = vec![root];
+    while let Some(key) = pending.pop() {
+        if let Some(children) = active.remove(&key) {
+            pending.extend(children.iter().cloned());
+            edges.insert(key, children);
+        }
+    }
+    packages.retain(|key, _| edges.contains_key(key));
+    let units = products.roles();
+    for package in packages.values() {
+        let roles = units
+            .get(&package.id)
+            .with_context(|| format!("missing artifact for {}", package.id))?;
+        ensure!(
+            package.has_build_script() == roles.contains(&Role::BuildScript),
+            "build script mismatch for {}",
+            package.id
+        );
+    }
+    ensure!(
+        units.len() == packages.len(),
+        "unexpected compiled packages"
+    );
+    Ok(Build {
+        products,
+        packages,
+        edges,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::catalog;
     use serde_json::json;
+
+    #[test]
+    fn the_tree_must_match_the_compiled_package_ids() {
+        let output = "target/test/release/sivi";
+        let binary = json!({
+            "reason": "compiler-artifact", "package_id": "binary",
+            "target": {"kind": ["bin"], "name": "sivi"},
+            "executable": output, "filenames": [output]
+        });
+        let log = format!(
+            "{binary}\n{}",
+            json!({"reason":"build-finished","success":true})
+        );
+        let check = |id, tree| {
+            let metadata = json!({
+                "packages": [
+                    {"name":"sivi","id":id,"version":"1","manifest_path":"Cargo.toml","targets":[{"kind":["bin"]}]},
+                    {"name":"extra","id":"extra","version":"1","manifest_path":"other","targets":[{"kind":["lib"]}]}
+                ],
+                "resolve":{"nodes":[
+                    {"id":id,"deps":[{"pkg":"extra","dep_kinds":[{"kind":null}]}]},
+                    {"id":"extra","deps":[]}
+                ]}
+            });
+            let products = crate::dist::products(&log).unwrap();
+            super::reconcile(products, &metadata.to_string(), tree)
+        };
+        check("binary", "0|sivi v1").unwrap();
+        check("other", "0|sivi v1").unwrap_err();
+        check("binary", "0|sivi v1\n1|extra v1").unwrap_err();
+        check("binary", "0|sivi v1\n1|unknown v1").unwrap_err();
+    }
 
     #[test]
     fn a_build_dependency_needs_an_active_build_script() {

@@ -5,7 +5,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const BINARY: &str = "sivi";
+pub(super) const BINARY: &str = "sivi";
 const PROFILE: &str = "release";
 
 #[derive(Debug, Deserialize)]
