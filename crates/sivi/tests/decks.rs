@@ -26,6 +26,49 @@ fn check(name: &str) -> sivi::build::Outcome {
     })
 }
 
+fn check_flow(master: &str, body: &str) -> anyhow::Result<sivi::build::Outcome> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("deck.md");
+    let heading = if master == "blank" {
+        ""
+    } else {
+        "# Section\n\n"
+    };
+    let source =
+        format!("---\ndefault_master: {master}\ntitle: Fit\nlang: en\n---\n{heading}{body}");
+    sivi::publish::publish(
+        &mut sivi::publish::Disk::default(),
+        &path,
+        source.as_bytes(),
+    )?;
+    Ok(run(&Request {
+        deck: &path,
+        theme: Some("plain"),
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    }))
+}
+
+#[test]
+fn a_trailing_blank_code_line_takes_the_same_space_as_a_printed_line() {
+    for count in [11, 12] {
+        for last in ["", "x"] {
+            let lines = "let n = 1;\n".repeat(count);
+            let outcome = check_flow("code", &format!("~~~rust\n{lines}{last}\n~~~\n")).unwrap();
+            let error = outcome
+                .diagnostics
+                .iter()
+                .find(|item| item.code == Code::VerticalOverflow);
+            assert_eq!(error.is_some(), count == 12, "{count} before {last:?}");
+            assert_eq!(outcome.product.is_some(), count == 11);
+            if let Some(diagnostic) = error {
+                assert!(diagnostic.message.contains("15.360pt"), "{diagnostic:?}");
+            }
+        }
+    }
+}
+
 fn tagged_pdf(deck: &Path, theme: Option<&str>) -> Option<String> {
     let outcome = run(&Request {
         deck,
