@@ -472,11 +472,7 @@ impl<'a> Reporter<'a> {
             }
         }
         let blocks = site.region.blocks.len();
-        match split_point(
-            site.measure.prefixes.as_slice(),
-            bounds.size.height,
-            EPSILON,
-        ) {
+        match split_point(site.measure.prefixes.bottoms(), bounds.size.height, EPSILON) {
             SplitVerdict::AllFit => {}
             SplitVerdict::SplitAfter(last) => {
                 let moved = blocks.saturating_sub(last.saturating_add(1));

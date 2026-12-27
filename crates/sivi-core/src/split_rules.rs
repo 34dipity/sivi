@@ -4,12 +4,9 @@
 
 use crate::fit_rules::{Fit, fit};
 use crate::length::Length;
-
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use core::borrow::Borrow;
 
 /// Where the content can be split.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum SplitVerdict {
     /// Every part fits, so nothing needs to move.
@@ -20,59 +17,21 @@ pub enum SplitVerdict {
     NothingFits,
 }
 
-/// The split that keeps the most parts in place: the last prefix that fits within `available`.
-///
-/// Verus proves for prefixes of any length that the verdict names the longest fitting prefix.
-#[must_use]
-#[cfg_attr(verus_keep_ghost, verus_spec(verdict =>
-    requires
-        forall|i: int| 0 <= i < prefixes.len() ==> crate::fit_rules::admits(#[trigger] prefixes[i], available),
-    ensures
-        match verdict {
-            SplitVerdict::AllFit => forall|i: int| 0 <= i < prefixes.len() ==> crate::fit_rules::fits(#[trigger] prefixes[i], available, epsilon),
-            SplitVerdict::SplitAfter(last) => last + 1 < prefixes.len()
-                && (forall|i: int| 0 <= i <= last ==> crate::fit_rules::fits(#[trigger] prefixes[i], available, epsilon))
-                && !crate::fit_rules::fits(prefixes[last + 1], available, epsilon),
-            SplitVerdict::NothingFits => prefixes.len() > 0 && !crate::fit_rules::fits(prefixes[0], available, epsilon),
-        },
-))]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "Verus proves the index below the length from the loop condition, and the proof runs in `cargo xtask proofs`"
-)]
-pub const fn split_point(prefixes: &[Length], available: Length, epsilon: Length) -> SplitVerdict {
-    let mut index: usize = 0;
-    let mut end = prefixes.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            index <= prefixes.len(),
-            end <= prefixes.len(),
-            forall|i: int| 0 <= i < prefixes.len() ==> crate::fit_rules::admits(#[trigger] prefixes[i], available),
-            forall|i: int| 0 <= i < index && i < end ==> crate::fit_rules::fits(#[trigger] prefixes[i], available, epsilon),
-            end < prefixes.len() ==> !crate::fit_rules::fits(prefixes[end as int], available, epsilon),
-        decreases prefixes.len() - index,
-    ))]
-    while index < end {
-        if let Fit::Overflows { .. } = fit(prefixes[index], available, epsilon) {
-            end = index;
-        }
-        index = index.wrapping_add(1);
-    }
-    if end == prefixes.len() {
-        SplitVerdict::AllFit
-    } else if end == 0 {
-        SplitVerdict::NothingFits
-    } else {
-        SplitVerdict::SplitAfter(end.wrapping_sub(1))
-    }
-}
-
 /// Stop at the first overflowing unit and leave the remaining heights unread.
 ///
 /// Each bottom edge is relative to the start of the region.
 /// The edges must never decrease.
 #[must_use]
-pub fn split_by_bottoms(
+pub fn split_point(
+    bottoms: impl IntoIterator<Item: Borrow<Length>, IntoIter: ExactSizeIterator>,
+    available: Length,
+    epsilon: Length,
+) -> SplitVerdict {
+    let edges = bottoms.into_iter().map(|edge| *edge.borrow());
+    split_by_bottoms(edges, available, epsilon)
+}
+
+fn split_by_bottoms(
     bottoms: impl ExactSizeIterator<Item = Length>,
     available: Length,
     epsilon: Length,
@@ -140,14 +99,17 @@ mod proofs {
         kani::cover!(matches!(decision, Some(SplitVerdict::SplitAfter(_))));
     }
 
-    pub(super) fn spec_split(prefixes: &[Length], available: Length, epsilon: Length) {
+    pub(super) fn spec_split(
+        prefixes: &[Length],
+        available: Length,
+        epsilon: Length,
+    ) -> SplitVerdict {
         let fits = |index: usize| {
             prefixes
                 .get(index)
                 .is_some_and(|prefix| fit(*prefix, available, epsilon) == Fit::Fits)
         };
-        let found = super::split_by_bottoms(prefixes.iter().copied(), available, epsilon);
-        assert_eq!(found, split_point(prefixes, available, epsilon));
+        let found = split_point(prefixes.iter().copied(), available, epsilon);
         match found {
             SplitVerdict::AllFit => {
                 assert!(
@@ -166,6 +128,7 @@ mod proofs {
                 assert!(!fits(0));
             }
         }
+        found
     }
 
     #[cfg(kani)]
@@ -192,8 +155,7 @@ mod proofs {
         let epsilon: i64 = kani::any();
         kani::assume(epsilon >= 0);
         let epsilon = Length::from_millipoints(epsilon);
-        let verdict = split_point(&prefixes[..count], available, epsilon);
-        spec_split(&prefixes[..count], available, epsilon);
+        let verdict = spec_split(&prefixes[..count], available, epsilon);
         kani::cover!(verdict == SplitVerdict::AllFit);
         kani::cover!(verdict == SplitVerdict::NothingFits);
         kani::cover!(matches!(verdict, SplitVerdict::SplitAfter(_)));
@@ -271,7 +233,7 @@ mod tests {
                     Length::ZERO
                 }
             });
-            let verdict = super::split_by_bottoms(&mut bottoms, available, tolerance);
+            let verdict = split_point(&mut bottoms, available, tolerance);
             assert_eq!(verdict, expected);
             assert_eq!(bottoms.len(), COUNT.saturating_sub(first.saturating_add(1)));
         }
@@ -297,7 +259,8 @@ mod tests {
             split_point(&prefixes, unit(100), EPSILON),
             SplitVerdict::SplitAfter(0)
         );
-        assert_eq!(split_point(&[], unit(0), EPSILON), SplitVerdict::AllFit);
+        let empty: &[Length] = &[];
+        assert_eq!(split_point(empty, unit(0), EPSILON), SplitVerdict::AllFit);
     }
 
     #[test]
