@@ -43,3 +43,32 @@ fn a_build_needs_complete_and_well_formed_pins() {
         }
     }
 }
+
+#[test]
+fn the_recipes_consume_their_pins_without_defaults() {
+    for (recipe, arguments) in [
+        (
+            include_str!("../proofs/rust/Dockerfile"),
+            env!("SIVI_RUST_ARGS"),
+        ),
+        (
+            include_str!("../proofs/quint/Dockerfile"),
+            env!("SIVI_QUINT_ARGS"),
+        ),
+    ] {
+        let mut declared = recipe
+            .lines()
+            .filter_map(|line| line.strip_prefix("ARG "))
+            .collect::<Vec<_>>();
+        declared.sort_unstable();
+        let supplied = arguments
+            .split_ascii_whitespace()
+            .map(|pin| pin.split_once('=').unwrap().0)
+            .collect::<Vec<_>>();
+        assert_eq!(declared, supplied);
+        for key in supplied {
+            let (_, after) = recipe.split_once(&format!("ARG {key}\n")).unwrap();
+            assert!(after.contains(&format!("${{{key}}}")), "{key}");
+        }
+    }
+}
