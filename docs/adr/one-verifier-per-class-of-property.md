@@ -16,7 +16,8 @@ Use `cargo-fuzz` for parser inputs and `cargo-mutants` for test strength.
 
 Before retiring models, test publication interruptions, rounding limits, and nested and duplicate labels.
 Replace Prolog after replaying binding traces across masters and required slots.
-Keep Verus until Kani checks iterator steps and fit over all lengths, with long sequences in tests.
+Replace [Verus](verus-for-unbounded-algorithmic-properties.md) with Kani checks for `fit` and one iterator step across all signed lengths and nonnegative tolerances.
+Check sequences through six units with Kani and test longer sequences on the host.
 
 Select verifiers by name.
 The [path rule](bounded-container-verification.md) selects every verifier for any Rust change.
@@ -28,7 +29,8 @@ Separate models preserve independent specifications but leave correspondence to 
 ## Consequences
 
 Examples can miss rounding errors between limits.
-Review must check termination.
+The sequence proof ends at six units.
+Reviewers must check termination.
 
 ## Confirmation
 

@@ -15,7 +15,7 @@ Check each expected result in a native `rejects_*` test.
 Keep the symbolic harnesses and their covers.
 Require the [Kani fixture](../../xtask/proofs/kani-negative/src/lib.rs) to fail on its named assertion.
 
-Replace only the per-module controls in the [bounds decision](verus-for-unbounded-algorithmic-properties.md) and the [opacity check](marks-as-translucent-decorations.md).
+Replace only the per-module controls in the [original bounds decision](https://github.com/34dipity/sivi/blob/e245fcf07e92f7766ee244f5bc9942429664bbf8/docs/adr/verus-for-unbounded-algorithmic-properties.md) and the [opacity check](marks-as-translucent-decorations.md).
 Keep the [verification portfolio](one-verifier-per-class-of-property.md).
 
 ## Alternatives
