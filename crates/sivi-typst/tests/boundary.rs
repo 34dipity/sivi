@@ -1072,6 +1072,48 @@ fn a_table_stroke_that_names_one_side_keeps_the_default_line_on_the_others() {
 }
 
 #[test]
+fn a_table_labels_its_cells_and_rules_only_the_data_columns() {
+    const HALF_STROKE: Length = Length::from_millipoints(250);
+    for width in [212, 260] {
+        let source = format!(
+            r#"{PAGE}
+#set text(size: 20pt, top-edge: 0.88em, bottom-edge: -0.12em, overhang: false)
+#let cell(i, word) = [#block(text(word))#label("sivi-b-" + str(i))]
+#let rule = table.hline(stroke: 0.5pt + black)
+#let tab = table(columns: (auto, auto), stroke: none, column-gutter: 12pt,
+  inset: (x: 0pt, y: 6pt), table.header(cell(0, "A"), cell(1, "B")), rule,
+  cell(2, "国国国国国"), cell(3, "国国国国国"), rule,
+  cell(4, ""), cell(5, ""), rule)
+#place(top + left, dx: 20pt, block(width: {width}pt, grid(columns: (auto, 1fr), tab, [])))
+"#
+        );
+        let result = measure(&build(&source).unwrap().document, &boxes(6)).unwrap();
+        let frames = &result.boxes;
+        assert_eq!(frames[2].frame, rect(20, 38, 100, 20));
+        assert_eq!(frames[3].frame, rect(132, 38, 100, 20));
+        assert_eq!(frames[4].frame, rect(20, 70, 0, 20));
+        assert_eq!(frames[5].frame, rect(132, 70, 0, 20));
+
+        let mut lines = Vec::new();
+        let mut owners = Vec::new();
+        for item in &result.leaves {
+            if item.kind == ItemKind::Shape {
+                assert_eq!(item.bounds.origin.x, pt(20).saturating_sub(HALF_STROKE));
+                assert_eq!(
+                    item.bounds.right(),
+                    Some(pt(232).saturating_add(HALF_STROKE))
+                );
+                lines.push(item.bounds.origin.y.saturating_add(HALF_STROKE));
+            } else {
+                owners.push(item.owner.unwrap().0);
+            }
+        }
+        assert_eq!(owners, [0, 1, 2, 3]);
+        assert_eq!(lines, [pt(32), pt(64), pt(96)]);
+    }
+}
+
+#[test]
 fn an_item_painted_with_a_repeated_pattern_is_an_error_and_never_a_leaf_without_paint() {
     let source = format!(
         "{PAGE}#place(rect(width: 10pt, height: 10pt, fill: tiling(size: (4pt, 4pt), line(end: (4pt, 4pt)))))\n"
