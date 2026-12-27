@@ -18,7 +18,7 @@ const REQUIRED: [(&str, &str); 3] = [
     ),
     (
         "quint",
-        "APALACHE_SHA256 APALACHE_VERSION JAVA_IMAGE NODE_IMAGE",
+        "APALACHE_SHA256 APALACHE_VERSION JAVA_IMAGE LOCK_SHA256 NODE_IMAGE",
     ),
 ];
 

@@ -26,7 +26,8 @@ pub const QUINT_HOME: &str = "/opt/quint";
 pub const IMAGE_DIRECTORY: &str = "xtask/proofs/quint";
 
 /// The files whose bytes name the image, so a changed pin builds a new one.
-const IMAGE_INPUTS: [&str; 3] = ["Dockerfile", "package.json", "package-lock.json"];
+const IMAGE_INPUTS: [&str; 3] = ["Dockerfile", "package.json", LOCKFILE];
+const LOCKFILE: &str = "package-lock.json";
 
 /// Where the container mounts the read-only checkout and the writable output directory.
 pub const SOURCE: &str = "/source";
@@ -54,7 +55,7 @@ pub const TRACES: &str = "specs/traces";
 ///
 /// # Errors
 ///
-/// Returns an error when a definition file cannot be read.
+/// Reports an unreadable input or a mismatched npm lockfile.
 pub fn image(root: &Path) -> Result<String> {
     image_with_pins(root, env!("SIVI_QUINT_ARGS"))
 }
@@ -64,6 +65,12 @@ fn image_with_pins(root: &Path, pins: &str) -> Result<String> {
     bytes.push(0);
     for input in IMAGE_INPUTS {
         let data = fs::read(&root.join(IMAGE_DIRECTORY).join(input))?;
+        if input == LOCKFILE {
+            ensure!(
+                crate::fonts::digest(&data) == env!("SIVI_QUINT_LOCK_SHA256"),
+                "{LOCKFILE} differs from the checksum in verification/tools.toml"
+            );
+        }
         bytes.extend(data.len().to_le_bytes());
         bytes.extend(data);
     }
@@ -518,6 +525,28 @@ mod tests {
         witnessed,
     };
     use std::path::Path;
+
+    #[test]
+    fn the_offline_image_rejects_a_changed_lockfile() {
+        let root = crate::root().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        let source = root.join(super::IMAGE_DIRECTORY);
+        let target = copy.path().join(super::IMAGE_DIRECTORY);
+        for input in super::IMAGE_INPUTS {
+            let bytes = crate::fs::read(&source.join(input)).unwrap();
+            crate::fs::write(&target.join(input), &bytes).unwrap();
+        }
+        assert_eq!(
+            super::image(copy.path()).unwrap(),
+            super::image(&root).unwrap()
+        );
+        let lock = target.join("package-lock.json");
+        let mut bytes = crate::fs::read(&lock).unwrap();
+        bytes.push(b'\n');
+        crate::fs::write(&lock, &bytes).unwrap();
+        let changed = super::image(copy.path());
+        assert!(matches!(changed, Err(error) if error.to_string().contains("package-lock.json")));
+    }
 
     #[test]
     fn the_offline_image_uses_the_declared_tool_versions() {

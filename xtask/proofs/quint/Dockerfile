@@ -10,6 +10,8 @@ ENV QUINT_HOME=/opt/quint
 
 # The lockfile pins Quint and every package it loads by integrity hash.
 COPY package.json package-lock.json /opt/quint/
+ARG LOCK_SHA256
+RUN test "$(sha256sum /opt/quint/package-lock.json)" = "${LOCK_SHA256}  /opt/quint/package-lock.json"
 RUN npm --prefix /opt/quint ci --ignore-scripts --no-audit --no-fund
 
 # Quint compiles a model through Apalache and runs the model checker that Apalache bundles, with the modules the compiled model extends.
