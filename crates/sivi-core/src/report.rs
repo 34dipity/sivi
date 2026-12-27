@@ -1161,16 +1161,13 @@ mod tests {
         }
     }
 
-    fn region(required: i64, prefixes: &[i64], widths: &[(u32, i64)]) -> RegionMeasure {
+    fn region(required: i64, prefixes: &[i64]) -> RegionMeasure {
         RegionMeasure {
             slide: SlideIndex(0),
             region: RegionIndex(0),
             required: mp(required),
             prefixes: Prefixes::new(prefixes.iter().map(|height| mp(*height)).collect()).unwrap(),
-            natural_widths: widths
-                .iter()
-                .map(|(part, width)| (*part, mp(*width)))
-                .collect(),
+            natural_widths: Vec::new(),
         }
     }
 
@@ -1211,7 +1208,7 @@ mod tests {
     fn repeated(slides: u32, leaves: Vec<Leaf>) -> Measurement {
         let records = (0..slides).map(|index| RegionMeasure {
             slide: SlideIndex(index),
-            ..region(40_000, &[40_000], &[])
+            ..region(40_000, &[40_000])
         });
         let pages =
             (0..slides).map(|index| (SlideIndex(index), PageNumber(index.saturating_add(1))));
@@ -1297,11 +1294,11 @@ mod tests {
     fn content_that_fits_earns_nothing_and_a_nearly_full_region_a_warning() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
         let fits = measurement(
-            vec![region(50_000, &[20_000, 50_000], &[])],
+            vec![region(50_000, &[20_000, 50_000])],
             vec![leaf((0, 25_000), (100_000, 20_000))],
         );
         assert_eq!(report(&deck, &fits), Vec::new());
-        let nearly = measurement(vec![region(96_000, &[50_000, 96_000], &[])], Vec::new());
+        let nearly = measurement(vec![region(96_000, &[50_000, 96_000])], Vec::new());
         let found = report(&deck, &nearly);
         assert_eq!(found[0].code, Code::NearlyFull);
         assert!(found[0].message.contains("96%"), "{}", found[0].message);
@@ -1315,7 +1312,7 @@ mod tests {
             paragraph(5, "c"),
         ]);
         let tall = measurement(
-            vec![region(182_800, &[60_000, 120_000, 182_800], &[])],
+            vec![region(182_800, &[60_000, 120_000, 182_800])],
             Vec::new(),
         );
         let found = report(&deck, &tall);
@@ -1374,7 +1371,7 @@ mod tests {
     }
 
     fn code_frames(theme: &Theme, deck: &Deck, widths: &[i64]) -> Measurement {
-        let initial = measurement(vec![region(50_000, &[50_000], &[])], Vec::new());
+        let initial = measurement(vec![region(50_000, &[50_000])], Vec::new());
         let (_, expected, mut measured) = layout(theme, deck, &initial);
         for (item, placed) in expected.boxes.iter().zip(&mut measured.boxes) {
             if let Held::CodeLine(_, _, line) = item.holds {
@@ -1447,7 +1444,7 @@ mod tests {
     fn each_block_answers_for_the_widest_item_of_its_own_box() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
         let found = |items: Vec<Leaf>| {
-            let content = region(50_000, &[20_000, 50_000], &[]);
+            let content = region(50_000, &[20_000, 50_000]);
             let found = report(&deck, &measurement(vec![content], items));
             let seen = found.iter().map(|found| {
                 assert_eq!(found.code, Code::HorizontalOverflow);
@@ -1493,7 +1490,7 @@ mod tests {
                 bounds: leaf((left, top), (30_000, 500)).bounds,
                 ..leaf((0, 0), (30_000, 0))
             };
-            let content = region(20_000, &[20_000], &[]);
+            let content = region(20_000, &[20_000]);
             report(&deck, &measurement(vec![content], vec![mark]))
         };
         assert_eq!(found(-10, -10), Vec::new());
@@ -1524,7 +1521,7 @@ mod tests {
             ..leaf((left, top), (30_000, 0))
         };
         let found = |items: Vec<Leaf>| {
-            let content = region(50_000, &[20_000, 50_000], &[]);
+            let content = region(50_000, &[20_000, 50_000]);
             report_on(&theme, &deck, &measurement(vec![content], items))
         };
         let low = mark(0, PAGE_HEIGHT - 1_000, PAGE_HEIGHT + 2_000);
@@ -1549,7 +1546,7 @@ mod tests {
     #[test]
     fn a_centered_line_counts_both_ends_even_when_different_runs_draw_them() {
         let deck = deck(vec![paragraph(1, "ab")]);
-        let content = region(40_000, &[40_000], &[]);
+        let content = region(40_000, &[40_000]);
         let runs = vec![
             leaf((-7_000, 0), (207_000, 0)),
             leaf((200_000, 0), (207_000, 0)),
@@ -1579,7 +1576,7 @@ mod tests {
     fn a_frame_must_match_both_sides_of_the_declared_box() {
         let deck = deck(vec![paragraph(1, "a")]);
         let found = |x, width| {
-            let mut measured = measurement(vec![region(40_000, &[40_000], &[])], Vec::new());
+            let mut measured = measurement(vec![region(40_000, &[40_000])], Vec::new());
             let frame = leaf((x, 30_000), (width, 40_000)).bounds;
             let page = PageNumber(1);
             measured.boxes = vec![PlacedBox { page, frame }; 2];
@@ -1621,7 +1618,7 @@ mod tests {
             slot.valign = align;
             slot.region.origin.y = mp(17_000);
             for delta in [-11_i64, -10, 0, 10, 11] {
-                let mut actual = measurement(vec![region(height, &[height], &[])], Vec::new());
+                let mut actual = measurement(vec![region(height, &[height])], Vec::new());
                 let frame = leaf((0, 17_000 + shift + delta), (REGION_WIDTH, height)).bounds;
                 actual.boxes = vec![
                     PlacedBox {
@@ -1654,7 +1651,7 @@ mod tests {
     fn a_frame_apart_from_the_measure_is_a_defect() {
         let deck = deck(vec![paragraph(1, "a")]);
         let codes = |required: i64, top: i64, height: i64| {
-            let content = region(required, &[required], &[]);
+            let content = region(required, &[required]);
             let mut measured = measurement(vec![content], Vec::new());
             let frame = leaf((0, top), (REGION_WIDTH, height)).bounds;
             let page = PageNumber(1);
@@ -1684,7 +1681,7 @@ mod tests {
         let deck = deck_of(shown.to_vec());
         let contents = [0, 1].map(|index| RegionMeasure {
             slide: SlideIndex(index),
-            ..region(40_000, &[40_000], &[])
+            ..region(40_000, &[40_000])
         });
         let (whole_region, unknown) = (Some(BoxIndex(3)), Some(BoxIndex(4)));
         for (owner, x, y) in [
@@ -1719,7 +1716,7 @@ mod tests {
             owner: None,
             ..wide.clone()
         };
-        let measured = measurement(vec![region(120_000, &[120_000], &[])], vec![wide, stray]);
+        let measured = measurement(vec![region(120_000, &[120_000])], vec![wide, stray]);
         let found = report(&deck, &measured);
         assert_eq!(
             found.iter().map(|found| found.code).collect::<Vec<_>>(),
@@ -1883,7 +1880,7 @@ mod tests {
             found
         };
         let report = |leaves: Vec<Leaf>| {
-            let measured = measurement(vec![region(40_000, &[40_000], &[])], leaves);
+            let measured = measurement(vec![region(40_000, &[40_000])], leaves);
             report_on(&theme, &hero_deck, &measured)
         };
         // The backdrop's image starts inside the body's region and reaches far below it, as the walker reads it.
@@ -1912,7 +1909,7 @@ mod tests {
     #[test]
     fn extra_pages_missing_glyphs_and_too_many_lines_are_reported() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b🦀")]);
-        let mut spilled = measurement(vec![region(50_000, &[20_000, 50_000], &[])], Vec::new());
+        let mut spilled = measurement(vec![region(50_000, &[20_000, 50_000])], Vec::new());
         spilled.pages = PageCount(2);
         let spilled_found = report(&deck, &spilled);
         assert_eq!(spilled_found[0].code, Code::MultiplePages);
@@ -1924,7 +1921,7 @@ mod tests {
                 .map(Identifier::as_str),
             Some("page")
         );
-        let mut glyph = measurement(vec![region(50_000, &[20_000, 50_000], &[])], Vec::new());
+        let mut glyph = measurement(vec![region(50_000, &[20_000, 50_000])], Vec::new());
         glyph.missing_glyphs = vec![
             MissingGlyph {
                 page: PageNumber(1),
@@ -1947,7 +1944,7 @@ mod tests {
             glyph_found[0].notes,
             vec!["the fonts tried: `BIZ UDPGothic`"]
         );
-        let lines = measurement(vec![region(80_000, &[40_000, 80_000], &[])], Vec::new());
+        let lines = measurement(vec![region(80_000, &[40_000, 80_000])], Vec::new());
         let lines_found = report(&deck, &lines);
         assert_eq!(lines_found[0].code, Code::TooManyLines);
         assert!(
@@ -1960,7 +1957,7 @@ mod tests {
     #[test]
     fn a_single_block_overflow_has_no_end_label_and_a_small_excess_no_line_help() {
         let deck = deck(vec![paragraph(1, "a")]);
-        let barely = measurement(vec![region(101_000, &[101_000], &[])], Vec::new());
+        let barely = measurement(vec![region(101_000, &[101_000])], Vec::new());
         let found = report(&deck, &barely);
         assert_eq!(found[0].code, Code::VerticalOverflow);
         assert_eq!(found[0].secondary, Vec::new());
@@ -1988,7 +1985,7 @@ mod tests {
     #[test]
     fn suggestions_name_only_masters_whose_slot_binds_accepts_and_holds_the_content() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
-        let tall = measurement(vec![region(400_000, &[200_000, 400_000], &[])], Vec::new());
+        let tall = measurement(vec![region(400_000, &[200_000, 400_000])], Vec::new());
         let found = report(&deck, &tall);
         assert_eq!(found[0].code, Code::VerticalOverflow);
         assert_eq!(masters_suggested(&found[0].helps), vec!["wide"]);
@@ -2048,7 +2045,7 @@ mod tests {
         ]);
         let bound = bind(&deck, &theme).unwrap();
         let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
-        let first = region(20_000, &[20_000], &[]);
+        let first = region(20_000, &[20_000]);
         let mut second = first.clone();
         second.slide = SlideIndex(1);
         let mut measured = measurement(vec![first, second], Vec::new());
@@ -2094,7 +2091,7 @@ mod tests {
             ),
             (vec![side, corner, small], Code::HorizontalOverflow),
         ] {
-            let content = region(20_000, &[20_000], &[]);
+            let content = region(20_000, &[20_000]);
             let found = report(&deck, &measurement(vec![content], items));
             assert_eq!(found.len(), 1);
             assert_eq!(found[0].code, code);
@@ -2232,7 +2229,7 @@ mod tests {
         master.slots.push(second);
         let deck = deck(vec![paragraph(1, "a"), paragraph(2, "b")]);
         let mut input = repeated(1, Vec::new());
-        let mut right = region(30_000, &[30_000], &[]);
+        let mut right = region(30_000, &[30_000]);
         right.region = RegionIndex(1);
         input.regions.insert(0, right.clone());
         let (_, _, mut complete) = layout(&theme, &deck, &input);
@@ -2270,9 +2267,9 @@ mod tests {
             slide_of(1, "page", vec![paragraph(1, "a")]),
             slide_of(2, "wide", vec![paragraph(1, "b")]),
         ]);
-        let mut second = region(400_000, &[400_000], &[]);
+        let mut second = region(400_000, &[400_000]);
         second.slide = SlideIndex(1);
-        let mut fits = measurement(vec![region(50_000, &[50_000], &[]), second], Vec::new());
+        let mut fits = measurement(vec![region(50_000, &[50_000]), second], Vec::new());
         fits.pages = PageCount(2);
         fits.slide_pages = vec![
             (SlideIndex(0), PageNumber(1)),
