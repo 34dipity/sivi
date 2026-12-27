@@ -795,6 +795,7 @@ impl<'a> Reporter<'a> {
         let mut past = overrun(frame, bounds);
         if let Some(items) = self.items.get(&Some(BoxIndex(index))) {
             past.width = past.width.max(Leaf::excess(items, bounds, Length::ZERO));
+            past.height = past.height.max(Leaf::ink_height(items, bounds));
         }
         past
     }
@@ -1259,6 +1260,7 @@ mod tests {
             owner: Some(BoxIndex(0)),
             kind: ItemKind::Text,
             raster: None,
+            sample: None,
             bounds,
             extent: bounds,
             text: None,

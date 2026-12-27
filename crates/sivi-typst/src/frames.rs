@@ -8,16 +8,16 @@ use crate::introspect::ReadBackError;
 use sivi_core::image::Pixels;
 use sivi_core::length::Rect;
 use sivi_core::measure::{
-    ItemKind, Leaf, MissingGlyph, PageNumber, Paint, PlacedBox, PrintedRaster, Tint,
+    ItemKind, LINE_SAMPLE, Leaf, MissingGlyph, PageNumber, Paint, PlacedBox, PrintedRaster, Tint,
 };
 use sivi_core::protocol::{BoxIndex, BoxLabel};
 use sivi_core::theme::Color;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use typst::foundations::Label;
 use typst::layout::{
     Frame, FrameItem, GroupItem, Point as TypstPoint, Rect as TypstRect, Transform,
 };
-use typst::text::TextItem;
+use typst::text::{FontInstance, TextItem};
 use typst::visualize::{
     Color as TypstColor, FixedStroke, ImageKind, Paint as TypstPaint, ProcessColor,
 };
@@ -74,7 +74,7 @@ impl Found {
 ///
 /// Returns an error when two frames carry the label of one box, or when a page count, a box, or a paint cannot be represented by the core.
 pub fn read(document: &PagedDocument) -> Result<Found, ReadBackError> {
-    let mut found = Found::default();
+    let mut found = Scan::default();
     for (index, page) in document.pages().iter().enumerate() {
         let number = u32::try_from(index.saturating_add(1)).map_err(|_overflow| {
             ReadBackError::TooManyPages {
@@ -88,7 +88,7 @@ pub fn read(document: &PagedDocument) -> Result<Found, ReadBackError> {
             &mut found,
         )?;
     }
-    Ok(found)
+    Ok(found.items)
 }
 
 /// The box `local` lands in on the page under `transform`, as its least and greatest corners.
@@ -190,17 +190,41 @@ fn printed_raster(
     }))
 }
 
+#[derive(Default)]
+struct Scan {
+    items: Found,
+    samples: Samples,
+}
+
+/// The outlines depend on the face and its variations, but the scale depends on the run.
+#[derive(Default)]
+struct Samples(HashMap<FontInstance, (i16, i16)>);
+
+impl Samples {
+    fn bounds(&mut self, text: &TextItem) -> TypstRect {
+        let (low, high) = *self.0.entry(text.font.clone()).or_insert_with(|| {
+            let face = text.font.ttf();
+            LINE_SAMPLE
+                .into_iter()
+                .filter_map(|c| face.glyph_bounding_box(face.glyph_index(c)?))
+                .fold((0, 0), |(lo, hi), r| (lo.min(r.y_min), hi.max(r.y_max)))
+        });
+        let y = |h| TypstPoint::with_y(text.font.to_em(i32::from(h).wrapping_neg()).at(text.size));
+        TypstRect::new(y(high), y(low))
+    }
+}
+
 fn walk(
     frame: &Frame,
     place: Place,
     page: PageNumber,
-    found: &mut Found,
+    scan: &mut Scan,
 ) -> Result<(), ReadBackError> {
     for (position, item) in frame.items() {
+        let found = &mut scan.items;
+        let shift = Transform::translate(position.x, position.y);
         let placed = Place {
-            transform: place
-                .transform
-                .pre_concat(Transform::translate(position.x, position.y)),
+            transform: place.transform.pre_concat(shift),
             ..place
         };
         match item {
@@ -215,7 +239,7 @@ fn walk(
                     clip,
                     owner,
                 };
-                walk(&group.frame, inside, page, found)?;
+                walk(&group.frame, inside, page, scan)?;
             }
             FrameItem::Text(text) => {
                 missing_glyphs(text, page, &mut found.missing);
@@ -229,6 +253,7 @@ fn walk(
                     owner: placed.owner,
                     kind: ItemKind::Text,
                     raster: None,
+                    sample: Some(bounds(scan.samples.bounds(text), whole, page)?),
                     bounds: bounds(text.bbox(), placed, page)?,
                     extent: bounds(pen, whole, page)?,
                     text: Some(text.text.to_string()),
@@ -242,6 +267,7 @@ fn walk(
                     owner: placed.owner,
                     kind: ItemKind::Shape,
                     raster: None,
+                    sample: None,
                     bounds: bounds(shape.bbox(true), placed, page)?,
                     extent: bounds(shape.bbox(false), placed, page)?,
                     text: None,
@@ -262,6 +288,7 @@ fn walk(
                     owner: placed.owner,
                     kind: ItemKind::Image,
                     raster,
+                    sample: None,
                     bounds: visible,
                     extent: visible,
                     text: None,

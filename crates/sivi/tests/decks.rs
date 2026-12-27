@@ -96,18 +96,27 @@ fn reading_order(pdf: &str) -> Option<Vec<&str>> {
         .collect()
 }
 
-fn picture_deck(body: &str, theme: &str) -> anyhow::Result<tempfile::TempDir> {
+fn themed_deck(source: &str, theme: &str) -> anyhow::Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
     let mut disk = sivi::publish::Disk::default();
-    let source = format!("---\ndefault_master: blank\ntitle: Tide\nlang: en\n---\n{body}\n");
-    let png = include_bytes!("../../../fixtures/decks/warn-low-resolution/assets/coarse.png");
-    sivi::publish::publish(&mut disk, &dir.path().join("tide.png"), png)?;
     sivi::publish::publish(&mut disk, &dir.path().join("deck.md"), source.as_bytes())?;
     sivi::publish::publish(&mut disk, &dir.path().join("theme.toml"), theme.as_bytes())?;
     Ok(dir)
 }
 
-fn check_pictures(dir: &Path) -> sivi::build::Outcome {
+fn picture_deck(body: &str, theme: &str) -> anyhow::Result<tempfile::TempDir> {
+    let source = format!("---\ndefault_master: blank\ntitle: Tide\nlang: en\n---\n{body}\n");
+    let dir = themed_deck(&source, theme)?;
+    let png = include_bytes!("../../../fixtures/decks/warn-low-resolution/assets/coarse.png");
+    sivi::publish::publish(
+        &mut sivi::publish::Disk::default(),
+        &dir.path().join("tide.png"),
+        png,
+    )?;
+    Ok(dir)
+}
+
+fn check_deck(dir: &Path) -> sivi::build::Outcome {
     run(&Request {
         deck: &dir.join("deck.md"),
         theme: dir.to_str(),
@@ -115,6 +124,27 @@ fn check_pictures(dir: &Path) -> sivi::build::Outcome {
         timestamp: None,
         fonts_dir: None,
     })
+}
+
+#[test]
+fn the_author_accent_can_cross_the_decor_box_on_two_slides() {
+    let source =
+        "---\ndefault_master: title\ntitle: Ink\nauthor: Ǻ\nlang: en\n---\n# Ç\n\n---\n# Ç\n";
+    for (height, errors) in [("28pt", 0), ("22pt", 1)] {
+        let theme = sivi_theme::STUDIO.replacen(
+            "width = \"600pt\", height = \"28pt\"",
+            &format!("width = \"600pt\", height = \"{height}\""),
+            1,
+        );
+        let dir = themed_deck(source, &theme).unwrap();
+        let outcome = check_deck(dir.path());
+        assert_eq!(outcome.diagnostics.len(), errors, "{height}");
+        for d in outcome.diagnostics {
+            assert_eq!(d.code, Code::DecorOverflow);
+            assert!(d.message.contains("author"), "{d:?}");
+        }
+        assert_eq!(outcome.product.is_some(), errors == 0);
+    }
 }
 
 #[test]
@@ -141,7 +171,7 @@ fn layout_counts_the_items_and_code_lines_that_fit() {
 #[test]
 fn a_picture_that_fills_its_box_does_not_count_as_lines_of_text() {
     let dir = picture_deck("![Day](tide.png)", sivi_theme::PLAIN).unwrap();
-    let outcome = check_pictures(dir.path());
+    let outcome = check_deck(dir.path());
     let codes: Vec<_> = outcome.diagnostics.iter().map(|d| d.code).collect();
     assert_eq!(codes, [Code::LowResolution]);
     assert!(outcome.product.is_some());
@@ -170,7 +200,7 @@ fn pictures_share_space_on_either_side_of_a_caption() {
         ),
     ] {
         let dir = picture_deck(&body, sivi_theme::PLAIN).unwrap();
-        let outcome = check_pictures(dir.path());
+        let outcome = check_deck(dir.path());
         let images = body.matches("](tide.png)").count();
         assert_eq!(outcome.diagnostics.len(), images, "{outcome:#?}");
         for warning in outcome.diagnostics {
@@ -199,7 +229,7 @@ fn a_split_keeps_each_picture_whole_at_the_limit_of_the_reserve() {
         let theme =
             sivi_theme::PLAIN.replace("height = \"440pt\"", &format!("height = \"{room}\""));
         let dir = picture_deck(body, &theme).unwrap();
-        let outcome = check_pictures(dir.path());
+        let outcome = check_deck(dir.path());
         let mut other = outcome
             .diagnostics
             .iter()
