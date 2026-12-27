@@ -118,6 +118,7 @@ pub fn dependency_licenses(packages: &BTreeMap<String, Package>, json: &str) -> 
 
 const POLICY: &str = "deny.toml";
 const CONFIG: &str = "about.toml";
+const REPORT: &str = "about.json";
 const MANIFEST: &str = "crates/sivi/Cargo.toml";
 
 #[derive(Deserialize)]
@@ -163,6 +164,9 @@ fn configured(root: &Path, config: &Path) -> Result<std::process::Command> {
     for target in Target::ALL {
         command.arg("--target").arg(target.triple());
     }
+    command
+        .arg("--output-file")
+        .arg(config.with_file_name(REPORT));
     Ok(command)
 }
 
@@ -174,7 +178,8 @@ fn configured(root: &Path, config: &Path) -> Result<std::process::Command> {
 pub(super) fn resolved_licenses(root: &Path, build: &Build) -> Result<String> {
     let directory = tempfile::tempdir()?;
     let mut command = configured(root, &directory.path().join(CONFIG))?;
-    let source = tool::capture(&mut command, "cargo about")?;
+    tool::succeed(&mut command, "cargo about")?;
+    let source = fs::read_to_string(&directory.path().join(REPORT))?;
     dependency_licenses(build.packages(), &source)
 }
 
@@ -187,7 +192,9 @@ mod tests {
     fn notice_generation_uses_the_existing_license_policy() {
         let checkout = tempfile::tempdir().unwrap();
         let root = checkout.path();
-        let config = root.join("about.toml");
+        let temporary = tempfile::tempdir().unwrap();
+        let config = temporary.path().join("about.toml");
+        let report = temporary.path().join("about.json");
         let policy = b"[licenses]\nallow=['Zlib','ISC']\nconfidence-threshold=0.75";
         fs::write(&root.join("deny.toml"), policy).unwrap();
         let command = configured(root, &config).unwrap();
@@ -216,6 +223,26 @@ mod tests {
             assert_eq!(args.next(), Some("--target"));
             assert_eq!(args.next(), Some(target.triple()));
         }
+        assert_eq!(args.next(), Some("--output-file"));
+        assert_eq!(args.next(), report.to_str());
         assert_eq!(args.next(), None);
+    }
+
+    #[test]
+    fn the_output_path_with_spaces_is_a_single_argument() {
+        let checkout = tempfile::tempdir().unwrap();
+        let root = checkout.path();
+        let directory = root.join("temporary files");
+        fs::create_dir_all(&directory).unwrap();
+        let policy = b"[licenses]\nallow=['MIT']\nconfidence-threshold=0.9";
+        fs::write(&root.join("deny.toml"), policy).unwrap();
+        let command = configured(root, &directory.join("about.toml")).unwrap();
+        let args: Vec<_> = command.get_args().collect();
+        let report = directory.join("about.json");
+        assert_eq!(args.last().copied(), Some(report.as_os_str()));
+        assert_eq!(
+            args.iter().filter(|arg| **arg == "--output-file").count(),
+            1
+        );
     }
 }
