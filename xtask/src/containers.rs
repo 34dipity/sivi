@@ -877,7 +877,7 @@ fn timed_arguments(image: &str, arguments: &[OsString], deadline: &str) -> Resul
 /// Reports missing image inputs.
 pub fn source_digest(root: &Path) -> Result<String> {
     let listing = tool::capture(
-        Tool::Git.command(root).args([
+        tool::repository(root).args([
             "ls-files",
             "--cached",
             "--others",
@@ -909,13 +909,22 @@ pub fn source_digest(root: &Path) -> Result<String> {
     Ok(text)
 }
 
-/// The image includes the exact checkout and pinned tools.
+const TOOL_MANIFEST: &str = "verification/tools.toml";
+
+/// Bind the Rust image to the checkout and the build arguments embedded in the builder.
 ///
 /// # Errors
 ///
-/// Reports missing source inputs.
+/// Reports missing source inputs or a builder compiled from a different tool manifest.
 pub fn rust_image(root: &Path) -> Result<String> {
-    Ok(format!("sivi-proofs:{}", source_digest(root)?))
+    let source = source_digest(root)?;
+    ensure!(
+        fs::read(&root.join(TOOL_MANIFEST))? == include_bytes!("../../verification/tools.toml"),
+        "{TOOL_MANIFEST} changed since the builder was compiled"
+    );
+    let pins = env!("SIVI_RUST_ARGS");
+    let digest = crate::fonts::digest(format!("{source}\0{pins}").as_bytes());
+    Ok(format!("sivi-proofs:{digest}"))
 }
 
 /// Refuses the internal worker outside the bounded Linux container.
@@ -1263,6 +1272,30 @@ pub fn boundary(root: &Path, probe: &str) -> Result<u8> {
 mod tests {
     use super::{finish, timed_arguments};
     use std::ffi::OsString;
+
+    #[test]
+    fn the_rust_image_rejects_a_stale_builder() {
+        let source = tempfile::tempdir().unwrap();
+        let root = source.path();
+        crate::tool::succeed(
+            crate::tool::repository(root).args(["init", "--quiet"]),
+            "git",
+        )
+        .unwrap();
+        let manifest = root.join("verification/tools.toml");
+        let current = include_str!("../../verification/tools.toml");
+        crate::fs::write(&manifest, current.as_bytes()).unwrap();
+        let original = super::rust_image(root).unwrap();
+        let changed = current.replace(env!("SIVI_RUST_NEXTEST_VERSION"), "0.0.0");
+        assert_ne!(changed, current);
+        crate::fs::write(&manifest, changed.as_bytes()).unwrap();
+        let stale = super::rust_image(root);
+        assert!(
+            matches!(stale, Err(error) if error.to_string().contains("verification/tools.toml"))
+        );
+        crate::fs::write(&manifest, current.as_bytes()).unwrap();
+        assert_eq!(super::rust_image(root).unwrap(), original);
+    }
 
     #[test]
     fn the_builder_passes_only_the_selected_recipe_pins() {
