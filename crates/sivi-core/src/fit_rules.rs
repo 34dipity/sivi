@@ -131,15 +131,16 @@ mod proofs {
 
     pub(super) fn spec_fit(measured: Length, limit: Length, epsilon: Length) {
         let verdict = fit(measured, limit, epsilon);
-        let excess = measured
-            .millipoints()
-            .checked_sub(limit.millipoints())
-            .unwrap_or(i64::MAX);
-        let overflows = excess > epsilon.millipoints();
-        assert_eq!(verdict == Fit::Fits, !overflows);
+        let excess =
+            i128::from(measured.millipoints()).wrapping_sub(i128::from(limit.millipoints()));
+        assert_eq!(
+            verdict == Fit::Fits,
+            excess <= i128::from(epsilon.millipoints())
+        );
         if let Fit::Overflows { by } = verdict {
-            assert_eq!(by.millipoints(), excess);
-            assert!(by.millipoints() > epsilon.millipoints());
+            let amount = excess.min(i128::from(i64::MAX));
+            assert_eq!(i128::from(by.millipoints()), amount);
+            assert!(by > epsilon || epsilon.millipoints() == i64::MAX);
         }
     }
 
@@ -195,23 +196,27 @@ mod proofs {
     #[cfg(kani)]
     #[kani::proof]
     fn content_overflows_exactly_when_its_excess_passes_the_tolerance() {
-        let measured = any_admitted();
-        let limit = any_admitted();
-        let epsilon = any_admitted();
+        let measured = Length::from_millipoints(kani::any());
+        let limit = Length::from_millipoints(kani::any());
+        let epsilon = Length::from_millipoints(kani::any());
         kani::assume(epsilon.millipoints() >= 0);
         spec_fit(measured, limit, epsilon);
         let verdict = fit(measured, limit, epsilon);
-        kani::cover!(verdict == Fit::Fits);
-        kani::cover!(matches!(verdict, Fit::Overflows { .. }));
+        let wide = measured
+            .millipoints()
+            .checked_sub(limit.millipoints())
+            .is_none();
+        kani::cover!(wide && verdict == Fit::Fits);
+        kani::cover!(wide && matches!(verdict, Fit::Overflows { by } if by == epsilon));
     }
 
     #[cfg(kani)]
     #[kani::proof]
     fn less_content_never_overflows_where_more_content_fits() {
-        let smaller = any_admitted();
-        let larger = any_admitted();
-        let limit = any_admitted();
-        let epsilon = any_admitted();
+        let smaller = Length::from_millipoints(kani::any());
+        let larger = Length::from_millipoints(kani::any());
+        let limit = Length::from_millipoints(kani::any());
+        let epsilon = Length::from_millipoints(kani::any());
         kani::assume(epsilon.millipoints() >= 0);
         spec_monotone(smaller, larger, limit, epsilon);
         kani::cover!(smaller < larger && fit(larger, limit, epsilon) == Fit::Fits);
@@ -287,6 +292,23 @@ mod tests {
                             limit,
                             epsilon,
                         );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_fit_specification_includes_signed_limits() {
+        let lengths = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX]
+            .map(Length::from_millipoints);
+        for limit in lengths {
+            for tolerance in [0, 1, 10, i64::MAX - 1, i64::MAX] {
+                let epsilon = Length::from_millipoints(tolerance);
+                for measured in lengths {
+                    proofs::spec_fit(measured, limit, epsilon);
+                    for larger in lengths {
+                        proofs::spec_monotone(measured, larger, limit, epsilon);
                     }
                 }
             }
