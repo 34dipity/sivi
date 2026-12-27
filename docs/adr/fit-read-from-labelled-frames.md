@@ -13,11 +13,12 @@ Typst 0.15.1 can limit frame heights.
 
 Label regions, blocks, list bodies, code lines, table cells, quotations, backdrops, and `decor`.
 Assign items to the innermost labelled frame.
-Measure each requested region once per slide.
+Measure each region once per slide.
 Compare required and available heights.
 Check frame height and vertical alignment within [tolerance](fixed-point-lengths-in-millipoints.md).
 Align taller content to the top.
-Split advice uses outer block bottoms relative to the stack.
+Suggest breaks at block bottoms in the stack.
+Use measured edges to count items, rows, and lines.
 
 Use automatic table columns and fixed gutters.
 Let an outer [grid](https://typst.app/docs/reference/layout/grid/) absorb spare width.
@@ -41,5 +42,5 @@ Row rules end at the last data column.
 
 ## Confirmation
 
-Tests reject wide lines in every alignment, count tagged cells, and accept trailing spaces.
+Tests check overflow, split counts, table tags, and trailing spaces.
 Reconsider if Typst drops labels.
