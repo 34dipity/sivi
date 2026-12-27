@@ -5,7 +5,7 @@ use anyhow::{Result, ensure};
 use std::path::Path;
 
 const MANIFEST: &str = "Cargo.toml";
-const LOCKFILE: &str = "Cargo.lock";
+pub(super) const LOCKFILE: &str = "Cargo.lock";
 const WORKSPACE_FILES: [&str; 3] = [MANIFEST, LOCKFILE, ".cargo/config.toml"];
 const PACKAGE_FILES: [&str; 4] = [MANIFEST, "src/lib.rs", "src/main.rs", "build.rs"];
 const CRATES: &str = "crates";

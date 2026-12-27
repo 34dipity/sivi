@@ -41,7 +41,7 @@ fn portable_fields(report: &Value) -> bool {
 /// # Errors
 ///
 /// Rejects a missing component, an unknown asset owner, or a broken reference.
-pub fn compose(
+pub(super) fn compose(
     target: Target,
     edges: &Edges,
     mut compiled: BTreeMap<String, Value>,

@@ -9,18 +9,37 @@ use components::package_component;
 pub use components::verify_checksums;
 use generate::inventory_workspace;
 pub use generate::validate_schema;
-pub use graph::compose;
 use graph::verify_dependencies;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+/// Produces a validated software bill of materials for one compiled executable.
+///
+/// # Errors
+///
+/// Reports a different target, a missing asset, or an incomplete or invalid inventory.
+pub fn archive_inventory(
+    root: &Path,
+    build: &super::Build,
+    target: super::Target,
+) -> Result<String> {
+    build.products().for_target(target)?;
+    let lockfile = crate::fs::read_to_string(&root.join(generate::LOCKFILE))?;
+    let source = cargo_inventory(root)?;
+    let packages = selected_packages(build, &source, &lockfile)?;
+    let assets = super::asset_components(root)?;
+    let document = graph::compose(target, build.edges(), packages, assets)?;
+    validate_schema(&document)?;
+    Ok(document)
+}
 
 /// Generates the Cargo inventory in a separate workspace.
 ///
 /// # Errors
 ///
 /// Refuses generation without the commit time or with a change to the lockfile.
-pub fn cargo_inventory(root: &Path) -> Result<String> {
+fn cargo_inventory(root: &Path) -> Result<String> {
     let workspace = inventory_workspace(root)?;
     generate::report(root, workspace.path())
 }
@@ -40,7 +59,7 @@ struct Generated {
 /// # Errors
 ///
 /// Rejects the wrong format, a missing package or edge, and inconsistent package data.
-pub fn selected_packages(
+fn selected_packages(
     build: &super::Build,
     document: &str,
     lockfile: &str,
@@ -211,6 +230,13 @@ mod tests {
             "resolve":{"nodes":[{"id":"root","deps":[]}]}
         });
         let build = reconcile(compiled, &metadata.to_string(), "0|sivi v1").unwrap();
+
+        let other = super::archive_inventory(
+            std::path::Path::new("."),
+            &build,
+            crate::dist::Target::WindowsX64,
+        );
+        assert!(matches!(other, Err(e) if e.to_string().contains("expected a release executable")));
         let lock = "[[package]]\nname='sivi'\nversion='1'\n[[package]]\nname='extra'\nversion='2'";
         let app = "path+file:///tmp/sivi#1";
         let extra = "path+file:///tmp/extra#2";
