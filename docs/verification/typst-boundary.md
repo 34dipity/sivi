@@ -73,6 +73,14 @@ The check applies even when the record count matches the request.
 The core reports `E0001` once for each unexpected combination of slide and region, including repeated entries.
 A misplaced frame produces `E0903` and names the expected vertical position.
 
+The emitter calls [`measure`](https://typst.app/docs/reference/layout/measure/) once for the complete [stack](https://typst.app/docs/reference/layout/stack/) in each region.
+The adapter reads the height from [metadata](https://typst.app/docs/reference/introspection/metadata/) and the positions from the labelled frames.
+The core subtracts the top of the stack from each outer block's bottom edge.
+The difference includes the gaps between blocks and excludes the offset for vertical alignment.
+A missing or repeated block number or a decrease in height produces `E0903`.
+Equal heights let an empty block share an edge with its predecessor.
+A quotation has a separate label on its paragraph, so the width check includes the indentation and the split counts the quotation once.
+
 Spare height equals available height minus measured height, or zero if the content overflows.
 Top, middle, and bottom alignment leave none, half, and all the spare height before the content.
 The core rounds a half millipoint down when it computes the offset.
