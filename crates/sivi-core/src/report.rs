@@ -12,7 +12,7 @@ use crate::measure::{Expected, Held, ItemKind, Leaf, Measurement, PageNumber, Re
 use crate::protocol::{BoxIndex, MeasureLabel, RegionIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
-use crate::theme::{Binding, Decor, Master, Slot, Theme};
+use crate::theme::{Binding, Decor, Master, Slot, Theme, VerticalAlign};
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
@@ -58,16 +58,39 @@ impl Site<'_> {
         }
     }
 
-    /// Whether the frame contradicts the measure: another height, or an edge past a region that has room for the content.
+    /// Align the frame within the spare height and start taller content at the top.
+    const fn expected_top(&self) -> Length {
+        let spare = self
+            .bounds
+            .size
+            .height
+            .saturating_sub(self.measure.required)
+            .max(Length::ZERO);
+        let shift = match self.slot.valign {
+            VerticalAlign::Top => Length::ZERO,
+            VerticalAlign::Middle => Length::from_millipoints(spare.millipoints().midpoint(0)),
+            VerticalAlign::Bottom => spare,
+        };
+        self.bounds.origin.y.saturating_add(shift)
+    }
+
+    /// Check placement as well as size, even when the frame stays inside its region.
     fn astray(&self) -> bool {
         let required = self.measure.required;
         let height = self.frame.size.height;
         let apart = height.max(required).saturating_sub(height.min(required));
+        let expected = self.expected_top();
+        let actual = self.frame.origin.y;
+        let offset = expected.max(actual).saturating_sub(expected.min(actual));
         let mut room = self.bounds;
         room.size.height = room.size.height.max(required);
         let past = overrun(self.frame, room);
         let sides = past.width.max(overrun(room, self.frame).width);
-        fit(apart.max(past.height).max(sides), Length::ZERO, EPSILON) != Fit::Fits
+        fit(
+            apart.max(offset).max(past.height).max(sides),
+            Length::ZERO,
+            EPSILON,
+        ) != Fit::Fits
     }
 
     /// How much of the slot remains for code after the two horizontal insets.
@@ -752,6 +775,7 @@ impl<'a> Reporter<'a> {
                 site.bounds.size.height,
                 site.bounds.origin.y
             ))
+            .note(format!("expected y = {} for the slot's vertical alignment", site.expected_top()))
             .help(String::from(DEFECT))
             .on_slide(site.reference()),
         );
@@ -1428,6 +1452,57 @@ mod tests {
             assert_eq!(result.len(), 1);
             assert_eq!(result[0].code, Code::OracleDisagreement);
             assert!(result[0].notes[0].contains("400.000pt wide"));
+        }
+    }
+
+    #[test]
+    fn a_frame_uses_the_vertical_alignment_of_its_slot() {
+        let deck = deck(vec![paragraph(1, "a")]);
+        for (align, height, shift) in [
+            (VerticalAlign::Middle, 40_000, 30_000),
+            (VerticalAlign::Middle, 40_001, 29_999),
+            (VerticalAlign::Bottom, 40_001, 59_999),
+            (VerticalAlign::Top, 40_000, 0),
+            (VerticalAlign::Top, 120_000, 0),
+            (VerticalAlign::Middle, 120_000, 0),
+            (VerticalAlign::Bottom, 120_000, 0),
+        ] {
+            let mut theme = theme();
+            let master = theme
+                .masters
+                .iter_mut()
+                .find(|m| m.name.as_str() == "page")
+                .unwrap();
+            let slot = &mut master.slots[0];
+            slot.valign = align;
+            slot.region.origin.y = mp(17_000);
+            for delta in [-11_i64, -10, 0, 10, 11] {
+                let mut actual = measurement(vec![region(height, &[height], &[])], Vec::new());
+                let frame = leaf((0, 17_000 + shift + delta), (REGION_WIDTH, height)).bounds;
+                actual.boxes = vec![
+                    PlacedBox {
+                        page: PageNumber(1),
+                        frame
+                    };
+                    2
+                ];
+                let found = report_on(&theme, &deck, &actual);
+                if delta.abs() > 10 {
+                    assert_eq!(
+                        found.first().map(|d| d.code),
+                        Some(Code::OracleDisagreement)
+                    );
+                    assert!(found[0].message.contains("slot `body`"));
+                    assert_eq!(found[0].slide.as_ref().unwrap().number, 1);
+                    assert!(found[0].notes.iter().any(|note| {
+                        note.contains(&format!("expected y = {}", mp(17_000 + shift)))
+                    }));
+                } else if height > REGION_HEIGHT {
+                    assert_eq!(found[0].code, Code::VerticalOverflow);
+                } else {
+                    assert_eq!(found, Vec::new());
+                }
+            }
         }
     }
 
