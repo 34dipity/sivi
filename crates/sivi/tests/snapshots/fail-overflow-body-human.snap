@@ -20,6 +20,6 @@ error[E0401]: content bound to slot `body` is 483.600pt taller than its region
    = note: sivi never shrinks or splits content; see docs/diagnostics.md#e0401
    = help: remove 14 lines
    = help: shorten the first block, which alone overflows the region
-   = help: no master in theme `plain` has a slot of 807.600pt or more for this content; split the slide
+   = help: shorten the content or split the slide
 
 error: aborting due to 1 errors
