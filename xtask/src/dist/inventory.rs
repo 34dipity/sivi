@@ -54,6 +54,31 @@ struct Generated {
     components: Vec<serde_json::Value>,
 }
 
+/// Checks that the downloaded inventory identifies this compiler and target.
+///
+/// # Errors
+///
+/// Rejects a different target, compiler, or inventory format, or a broken reference.
+pub fn verify_inventory_target(target: super::Target, document: &str) -> Result<()> {
+    let report: Generated = serde_json::from_str(document)?;
+    let app = &report.metadata.component;
+    let version = env!("CARGO_PKG_VERSION");
+    let expected = serde_json::json!({"name":graph::TARGET_PROPERTY, "value":target.triple()});
+    ensure!(
+        report.bom_format == "CycloneDX"
+            && report.spec_version == graph::SPEC_VERSION
+            && report.version == 1
+            && report.metadata.properties == [expected]
+            && app["name"] == super::BINARY
+            && app["type"] == "application"
+            && app["scope"] == "required"
+            && app["version"] == version
+            && app["bom-ref"] == format!("workspace:{}@{version}", super::BINARY),
+        "unexpected inventory for {target}"
+    );
+    verify_references(document)
+}
+
 /// Selects the components that produced the executable and its build tools.
 ///
 /// # Errors
@@ -111,6 +136,8 @@ struct Document<T> {
 #[derive(Deserialize)]
 struct Metadata<T> {
     component: T,
+    #[serde(default)]
+    properties: Vec<serde_json::Value>,
 }
 
 #[derive(Deserialize)]

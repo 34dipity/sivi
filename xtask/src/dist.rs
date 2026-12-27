@@ -16,13 +16,17 @@ pub use assets::{asset_components, licenses};
 use build::BINARY;
 pub use build::{Products, Role, products};
 pub use graph::{Build, Edges, Package, dependency_tree, reconcile};
-pub use inventory::{archive_inventory, validate_schema, verify_checksums, verify_references};
+pub use inventory::{
+    archive_inventory, validate_schema, verify_checksums, verify_inventory_target,
+    verify_references,
+};
 pub use notices::{dependency_licenses, source_notices, third_party_notices};
 use std::{fmt, path::Path};
 
 pub use archive::{
-    archive_files, check_executable, destination, encode, fixture_digest, member_mode, unpack,
-    verify_elf, verify_embedded, verify_linkage, write_outputs,
+    archive_files, check_executable, compare_archives, destination, encode, fixture_digest,
+    member_mode, read_fixture_digest, unpack, verify_elf, verify_embedded, verify_linkage,
+    write_outputs,
 };
 
 /// A platform covered by the archive checks.

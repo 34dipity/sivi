@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 const USAGE_EXIT_CODE: u8 = 2;
 
-const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | advisories | dist | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER] [--plan] | proofs --only mutants [--package PACKAGE] [--base COMMIT] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check | --traces] | ci check|test";
+const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | advisories | dist [compare DIRECTORY] | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER] [--plan] | proofs --only mutants [--package PACKAGE] [--base COMMIT] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check | --traces] | ci check|test";
 
 fn report(task: &str, result: anyhow::Result<()>) -> ExitCode {
     match result {
@@ -30,6 +30,11 @@ fn dispatch(root: &Path, words: &[&str]) -> ExitCode {
         ["push-check"] => report("push-check", xtask::check::push_check(root)),
         ["advisories"] => report("advisories", xtask::check::newest_advisories(root)),
         ["dist"] => report("dist", xtask::dist::run(root)),
+        ["dist", "compare", directory] => report(
+            "dist compare",
+            xtask::dist::compare_archives(Path::new(directory))
+                .map(|digest| eprintln!("All native builds produced PDF digest {digest}")),
+        ),
         ["structure"] => report("structure", xtask::structure::check(root)),
         ["fonts", "verify"] => report("fonts", xtask::fonts::verify(root)),
         ["fonts", "catalog"] => report("fonts", xtask::font_catalog::generate(root)),
@@ -108,6 +113,20 @@ mod tests {
             assert_eq!(dispatch(root, &words), ExitCode::from(USAGE_EXIT_CODE));
         }
         assert_eq!(xtask::fs::read(&occupied).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn the_archive_comparison_requires_one_download_directory() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let path = root.to_str().unwrap();
+        let usage = ExitCode::from(USAGE_EXIT_CODE);
+        assert_eq!(dispatch(root, &["dist", "compare"]), usage);
+        assert_eq!(dispatch(root, &["dist", "compare", path, path]), usage);
+        assert_eq!(
+            dispatch(root, &["dist", "compare", path]),
+            ExitCode::FAILURE
+        );
     }
 
     #[test]

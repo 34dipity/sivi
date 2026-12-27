@@ -20,7 +20,7 @@ Dispatch the same workflow with `native_tests` enabled to investigate macOS and 
 
 Keep harnesses, models, fuzz targets, corpora, and obligation declarations with the changes they describe.
 The fast structure and assurance shape checks still require them.
-A heavy check that has not run is unverified.
+Treat any heavy check you skip as unverified.
 
 ## Release gate
 
@@ -31,10 +31,38 @@ The verifier jobs finish even when another verifier fails.
 The workflow also runs native tests on `macos-26` and `windows-2025`.
 `release-success` requires every candidate job to succeed.
 The workflow publishes nothing, and a failed or inconclusive check blocks release acceptance.
-There is no existing release-tag or release-PR workflow to extend, so the trigger is `workflow_dispatch`.
+Use `workflow_dispatch` to run the release checks independently of tags and pull requests.
 
 The [proof inventory](docs/verification/proofs.md) lists Kani, Verus, model checks, Miri, fuzz corpus replays, mutation testing, and each negative control.
 The project prepares and runs the tools and their Rust toolchains in pinned containers with resource limits.
+
+## Native archives
+
+To check one commit on all four targets, run `mise x -- gh workflow run package.yml --ref BRANCH` and verify the commit ID in the run.
+The [Package workflow](.github/workflows/package.yml) builds for macOS on Arm64, Linux on Arm64 and x86-64, and Windows on x86-64.
+Other workflows can call the same jobs with read access to repository contents and Actions.
+The jobs create temporary artifacts without creating a tag or release.
+The [release gate](#release-gate) still applies.
+
+Each runner checks the ZIP entries and extracts the archive into an empty directory.
+The executable builds the [fixture](fixtures/decks/pass-basic/deck.md) twice in separate directories with `SOURCE_DATE_EPOCH=0`.
+The PDFs must match byte for byte.
+The comparison job downloads all four artifacts from one attempt and requires matching PDF digests across targets.
+To retry a run, rerun all jobs together.
+
+To check a single target, use a trusted checkout on the corresponding host.
+On Linux, install GCC, G++, Binutils, and `musl-tools`.
+Add the native musl target with `mise x -- rustup target add TARGET`.
+Export the compiler and linker variables for your target from the [build step](.github/workflows/package.yml).
+Run `mise x -- cargo xtask dist`.
+The task writes to `target/dist/TARGET`, where `TARGET` is the Rust target triple.
+Move an existing directory aside before retrying, even if the previous build left only part of the output.
+
+Each target directory contains a ZIP archive, a CycloneDX inventory, `SHA256SUMS` for both files, and `fixture.sha256` for the PDF.
+To repeat the comparison, place the four target directories under an empty directory and run `mise x -- cargo xtask dist compare DIRECTORY`.
+The command verifies the archive and inventory checksums.
+Each inventory must identify the expected target and compiler version.
+Use artifacts from a trusted run because matching checksums alone can't establish their origin.
 
 ## On-demand heavy checks
 
@@ -60,10 +88,10 @@ gh workflow run release-check.yml --ref BRANCH -f verifier=mutants -f package=si
 
 Use `just proofs`, `just proofs --only STEP`, `just mutants`, and `just fuzz TARGET RUNS` when their results guide development.
 These commands are outside the push and pull-request gates.
-`just proofs-ci` remains a reduced on-demand inventory without mutation testing; it is not the release gate.
+`just proofs-ci` omits mutation testing and can't replace the release gate.
 
 The project commands prepare and run their pinned Linux containers through `xtask::containers`.
-Install a Docker engine with cgroup v2 controls, such as OrbStack on macOS.
+Install a Docker engine with `cgroup v2` controls, such as OrbStack on macOS.
 The commands need no prebuilt image and no other tool.
 
 ```sh
@@ -77,7 +105,8 @@ The runner reserves one campaign per Docker engine.
 It limits builds and workers to two CPUs, four GiB of memory, no swap, and 256 processes and threads.
 The campaign records each refusal and runs the remaining verifiers.
 An incomplete worker stops the campaign.
-The source stays read-only, the verification network is disabled, and each job owns its writable output.
+Workers read immutable sources without network access.
+Each job writes its results to a separate directory.
 A resource stop is inconclusive and supplies no passing evidence.
 On a personal development machine, run the verifiers through the project commands.
 The [container runner](docs/adr/bounded-container-verification.md) limits memory use during verification.
