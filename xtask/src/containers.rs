@@ -1006,7 +1006,9 @@ pub fn require_worker() -> Result<()> {
 ///
 /// Reports incomplete or failed verification and preserves the job's outputs.
 pub fn rust_worker(campaign: &Campaign<'_>, words: &[&str], patch: Option<&str>) -> Result<()> {
-    let output = rust_output(campaign, words, RustStage::Proofs, patch)?;
+    let (verifier, _) = campaign.pending.get().context("missing Rust verifier")?;
+    ensure!(verifier != Verifier::Quint, "Quint needs its own worker");
+    let output = rust_output(campaign, words, RustStage::Proofs(verifier), patch)?;
     ensure!(
         output.status.success(),
         worker::refusal(format!(
@@ -1130,14 +1132,14 @@ pub(crate) fn job(root: &Path, prefix: &str) -> Result<PathBuf> {
 #[derive(Clone, Copy, Debug)]
 enum RustStage {
     Boundary,
-    Proofs,
+    Proofs(Verifier),
 }
 
 impl RustStage {
     const fn name(self) -> &'static str {
         match self {
             Self::Boundary => "boundary",
-            Self::Proofs => "proofs",
+            Self::Proofs(verifier) => verifier.name(),
         }
     }
 }
@@ -1149,10 +1151,7 @@ fn rust_output(
     patch: Option<&str>,
 ) -> Result<Output> {
     let root = campaign.root;
-    let image = match stage {
-        RustStage::Proofs => rust_image(root)?,
-        RustStage::Boundary => format!("sivi-proof-boundary:{}", source_digest(root)?),
-    };
+    let image = format!("{}-{}", rust_image(root)?, stage.name());
     campaign.build_stage(
         &image,
         Recipe {
@@ -1525,7 +1524,31 @@ mod tests {
             assert!(!worker.contains(expensive), "{expensive}");
         }
         assert_eq!(super::RustStage::Boundary.name(), "boundary");
-        assert_eq!(super::RustStage::Proofs.name(), "proofs");
+    }
+
+    #[test]
+    fn each_rust_verifier_has_an_independent_build_target() {
+        let recipe = include_str!("../proofs/rust/Dockerfile");
+        assert!(!recipe.contains("FROM tools AS proofs"));
+        let targets = [
+            ("tools", "kani", "KANI_VERSION"),
+            ("nightly", "miri", "NEXTEST_VERSION"),
+            ("nightly", "fuzz", "FUZZ_VERSION"),
+            ("tools", "mutants", "MUTANTS_VERSION"),
+            ("tools", "verus", "VERUS_VERSION"),
+        ];
+        for (base, target, tool) in targets {
+            let marker = format!("FROM {base} AS {target}\n");
+            let (_, tail) = recipe.split_once(&marker).unwrap();
+            let stage = tail.split("\nFROM ").next().unwrap();
+            for (_, _, pin) in targets {
+                assert_eq!(stage.contains(pin), pin == tool);
+            }
+            assert!(stage.contains("COPY --from=worker /opt/sivi/registry "));
+            assert!(stage.contains("COPY --from=worker /usr/local/bin/sivi-proof-worker "));
+            assert!(stage.contains("ENV CARGO_NET_OFFLINE=true"));
+            assert!(!stage.contains("COPY --from=worker /source "));
+        }
     }
 
     #[test]
