@@ -982,7 +982,6 @@ fn verify_native(root: &Path, step: Step, packages: &[&str], changed: bool) -> R
     containers::require_worker()?;
     match step {
         Step::Kani => verify_kani(root)?,
-        Step::Verus => verus::verify(root)?,
         Step::Quint => bail!("Quint runs through the campaign controller"),
         Step::Miri => verify_miri(root)?,
         Step::Fuzz => verify_fuzz(root)?,
@@ -1026,7 +1025,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         campaign.prepare(step);
         let verified = match step {
             Step::Quint => crate::quint::verify(root, &campaign),
-            Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => {
+            Step::Kani | Step::Miri | Step::Fuzz | Step::Mutants => {
                 containers::rust_worker(&campaign, &plan.worker_words(step), plan.patch.as_deref())
             }
         };
@@ -1443,7 +1442,7 @@ path = "fuzz_targets/sample.rs"
     #[test]
     fn refusals_accumulate_but_incomplete_results_stop_the_campaign() {
         let mut ran = Vec::new();
-        let steps = [Step::Quint, Step::Verus, Step::Fuzz, Step::Miri];
+        let steps = [Step::Quint, Step::Kani, Step::Fuzz, Step::Miri];
         let error = super::check_all(&steps, |step| {
             ran.push(step);
             if matches!(step, Step::Quint | Step::Fuzz) {
@@ -1459,14 +1458,16 @@ path = "fuzz_targets/sample.rs"
         ran.clear();
         let incomplete = super::check_all(&steps, |step| {
             ran.push(step);
-            match step {
-                Step::Quint => Err(crate::worker::refusal("property".into())),
-                Step::Verus => Err(anyhow::anyhow!("engine offline")),
-                Step::Miri | Step::Fuzz | Step::Kani | Step::Mutants => Ok(()),
+            if step == Step::Quint {
+                Err(crate::worker::refusal("property".into()))
+            } else if step == Step::Kani {
+                Err(anyhow::anyhow!("engine offline"))
+            } else {
+                Ok(())
             }
         })
         .unwrap_err();
-        assert_eq!(ran, [Step::Quint, Step::Verus]);
+        assert_eq!(ran, [Step::Quint, Step::Kani]);
         let stopped = format!("{incomplete:#}");
         assert!(stopped.contains("quint") && stopped.contains("engine offline"));
         super::check_all(&steps, |_| Ok(())).unwrap();
@@ -1734,7 +1735,7 @@ path = "fuzz_targets/sample.rs"
                 ..Options::default()
             }
             .selected(),
-            [Step::Kani, Step::Verus, Step::Quint, Step::Miri, Step::Fuzz]
+            [Step::Kani, Step::Quint, Step::Miri, Step::Fuzz]
         );
         assert_eq!(
             Options {
