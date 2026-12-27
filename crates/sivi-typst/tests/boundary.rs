@@ -242,6 +242,37 @@ fn text_leaves_land_inside_the_region_that_placed_them() {
 }
 
 #[test]
+fn the_parent_paragraph_stops_before_the_nested_list() {
+    let body = r#"#set text(font: "BIZ UDPGothic", size: 10pt, top-edge: 8pt, bottom-edge: -2pt)
+#set par(leading: 5pt, spacing: 0pt)
+#block(width: 200pt, list(spacing: 7pt, tight: true,
+  list.item([#box(width: 100%, text("A") + linebreak() + text("B")) <sivi-b-1>] +
+    enum(spacing: 7pt, tight: true,
+      enum.item([#block(width: 100%, [C]) <sivi-b-2>]),
+      enum.item([#block(width: 100%, [D]) <sivi-b-3>]),
+    )),
+  list.item([#block(width: 100%, [E]) <sivi-b-4>]),
+)) <sivi-b-0>"#;
+    let compiled = build(&format!("{PAGE}{body}")).unwrap();
+    let found = sivi_typst::frames::read(&compiled.document).unwrap();
+    let positions: Vec<_> = found
+        .boxes
+        .values()
+        .map(|placed| (placed.frame.origin.y, placed.frame.size.height))
+        .collect();
+    assert_eq!(
+        positions,
+        vec![
+            (pt(0), pt(76)),
+            (pt(0), pt(25)),
+            (pt(32), pt(10)),
+            (pt(49), pt(10)),
+            (pt(66), pt(10)),
+        ]
+    );
+}
+
+#[test]
 fn raw_line_labels_follow_typst_line_breaks() {
     let breaks = [
         r"\u{a}",
