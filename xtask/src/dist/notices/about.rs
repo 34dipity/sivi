@@ -1,8 +1,10 @@
 //! Use only the package labels, license identifiers, and original texts from cargo-about.
 
-use super::super::Package;
+use super::super::{Build, Package, Target};
+use crate::{fs, tool};
 use anyhow::{Result, ensure};
 use serde::Deserialize;
+use std::path::Path;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -112,4 +114,108 @@ pub fn dependency_licenses(packages: &BTreeMap<String, Package>, json: &str) -> 
         }
     }
     Ok(result)
+}
+
+const POLICY: &str = "deny.toml";
+const CONFIG: &str = "about.toml";
+const MANIFEST: &str = "crates/sivi/Cargo.toml";
+
+#[derive(Deserialize)]
+struct Policy {
+    licenses: Licenses,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct Licenses {
+    allow: Vec<String>,
+    confidence_threshold: f64,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+struct Config {
+    accepted: Vec<String>,
+    ignore_dev_dependencies: bool,
+}
+
+fn configured(root: &Path, config: &Path) -> Result<std::process::Command> {
+    let policy: Policy = toml::from_str(&fs::read_to_string(&root.join(POLICY))?)?;
+    let settings = Config {
+        accepted: policy.licenses.allow,
+        ignore_dev_dependencies: true,
+    };
+    fs::write(config, toml::to_string(&settings)?.as_bytes())?;
+    let mut command = tool::Tool::Cargo.command(root);
+    command
+        .args([
+            "about",
+            "generate",
+            "--frozen",
+            "--fail",
+            "--format",
+            "json",
+            "--threshold",
+        ])
+        .arg(policy.licenses.confidence_threshold.to_string())
+        .args(["-m", MANIFEST, "-c"])
+        .arg(config);
+    for target in Target::ALL {
+        command.arg("--target").arg(target.triple());
+    }
+    Ok(command)
+}
+
+/// Generates the license text for one build using the repository's policy.
+///
+/// # Errors
+///
+/// Reports an unreadable policy, a failed generator, or an incomplete report.
+pub fn resolved_licenses(root: &Path, build: &Build) -> Result<String> {
+    let directory = tempfile::tempdir()?;
+    let mut command = configured(root, &directory.path().join(CONFIG))?;
+    let source = tool::capture(&mut command, "cargo about")?;
+    dependency_licenses(build.packages(), &source)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::configured;
+    use crate::{dist::Target, fs};
+
+    #[test]
+    fn notice_generation_uses_the_existing_license_policy() {
+        let checkout = tempfile::tempdir().unwrap();
+        let root = checkout.path();
+        let config = root.join("about.toml");
+        let policy = b"[licenses]\nallow=['Zlib','ISC']\nconfidence-threshold=0.75";
+        fs::write(&root.join("deny.toml"), policy).unwrap();
+        let command = configured(root, &config).unwrap();
+        let actual: toml::Table = toml::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+        let expected: toml::Table =
+            toml::from_str("accepted=['Zlib','ISC']\nignore-dev-dependencies=true").unwrap();
+        assert_eq!(actual, expected);
+        let mut args = command.get_args().map(|arg| arg.to_str().unwrap());
+        for arg in [
+            "about",
+            "generate",
+            "--frozen",
+            "--fail",
+            "--format",
+            "json",
+            "--threshold",
+            "0.75",
+            "-m",
+            "crates/sivi/Cargo.toml",
+            "-c",
+            config.to_str().unwrap(),
+        ] {
+            assert_eq!(args.next(), Some(arg));
+        }
+        for target in Target::ALL {
+            assert_eq!(args.next(), Some("--target"));
+            assert_eq!(args.next(), Some(target.triple()));
+        }
+        assert_eq!(args.next(), None);
+    }
 }
