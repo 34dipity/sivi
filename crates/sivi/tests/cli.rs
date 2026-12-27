@@ -173,3 +173,40 @@ fn a_theme_check_judges_the_built_in_theme_a_directory_and_a_broken_one() {
     let stderr = String::from_utf8_lossy(&refused.get_output().stderr);
     assert!(stderr.contains("error[E0505]"), "{stderr}");
 }
+
+#[test]
+fn the_schema_and_theme_check_agree_on_the_range_of_slot_limits() {
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let slot = &schema["definitions"]["slot"];
+    let properties = &slot["properties"];
+    assert_eq!(slot["additionalProperties"], false);
+    for key in ["max_lines", "max_items", "max_rows", "max_columns"] {
+        assert_eq!(properties.get(key), None, "{key}");
+    }
+    let template = include_str!("../../../themes/plain/theme.toml");
+    let header = "[masters.blank.slots.body]";
+    let last = i64::from(u32::MAX);
+    for key in ["max_depth", "max_blocks"] {
+        let limit = &properties[key];
+        assert_eq!(limit["type"], "integer", "{key}");
+        assert_eq!(limit["minimum"], 0, "{key}");
+        assert_eq!(limit["maximum"], last, "{key}");
+        for value in [-1, 0, last, last + 1, i64::MAX] {
+            let theme = template.replace(header, &format!("{header}\n{key} = {value}"));
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("theme.toml");
+            let mut disk = sivi::publish::Disk::default();
+            sivi::publish::publish(&mut disk, &file, theme.as_bytes()).unwrap();
+            let mut check = sivi();
+            check.args(["theme", "check"]).arg(dir.path());
+            if (0..=last).contains(&value) {
+                check.assert().code(SUCCESS);
+            } else {
+                let error = check.assert().code(DIAGNOSTIC);
+                let text = String::from_utf8_lossy(&error.get_output().stderr);
+                assert!(text.contains("error[E0502]"), "{key} = {value}\n{text}");
+            }
+        }
+    }
+}
