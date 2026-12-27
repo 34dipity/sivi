@@ -2,7 +2,8 @@
 //!
 //! Every number in a diagnostic comes from the adapter's measurement; the report never guesses a layout.
 
-use crate::bind::{BoundDeck, BoundRegion};
+use crate::bind::{self, BoundDeck, BoundRegion};
+use crate::binder::{self, BindState, Step};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
@@ -15,7 +16,7 @@ use crate::measure::{
 use crate::protocol::{BoxIndex, MeasureLabel, RegionIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
-use crate::theme::{Binding, Decor, Master, Slot, Theme, VerticalAlign};
+use crate::theme::{Decor, Master, Slot, Theme, VerticalAlign};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
@@ -227,18 +228,33 @@ impl Site<'_> {
         Some((rendered, fit))
     }
 
-    /// The kinds of the region's blocks that a slot must accept, which leaves out the headings every slot takes.
-    fn kinds(&self) -> Vec<BlockKind> {
-        let mut kinds = Vec::new();
-        for part in 0..self.region.blocks.len() {
-            if let Some(block) = self.block(part) {
-                let kind = block.body.kind();
-                if kind != BlockKind::Heading && !kinds.contains(&kind) {
-                    kinds.push(kind);
-                }
+    /// Replay the blocks as a slide and keep their measurement only if they stay together.
+    fn alternative<'a>(&self, master: &'a Master) -> Option<&'a Slot> {
+        let slots = bind::grammar(master);
+        let mut state = BindState::default();
+        for &index in &self.region.blocks {
+            let block = self.slide.blocks.get(index)?;
+            if matches!(block.body, BlockBody::Image(_)) {
+                return None;
             }
+            let Step::Bound { slot, state: next } =
+                binder::step(&slots, state, bind::input(block).ok()?)
+            else {
+                return None;
+            };
+            if state.last.is_some_and(|last| last != slot) {
+                return None;
+            }
+            state = next;
         }
-        kinds
+        let slot = master.slots.get(state.last?)?;
+        (binder::unfilled(&slots, state).is_none()
+            && slot.binds == self.slot.binds
+            && slot.layer == self.slot.layer
+            && slot.text == self.slot.text
+            && slot.align == self.slot.align
+            && slot.region.size.width == self.bounds.size.width)
+            .then_some(slot)
     }
 }
 
@@ -394,40 +410,32 @@ impl<'a> Reporter<'a> {
         }
     }
 
-    /// The masters whose slot of the same binding would hold `site`'s content.
+    /// Suggest a master for the blocks in the measured slot.
     fn roomier(&self, site: &Site<'_>, required: Length) -> Vec<String> {
-        let kinds = site.kinds();
+        let destination = if site.region.blocks.len() == site.slide.blocks.len() {
+            String::new()
+        } else {
+            format!(
+                " on a separate slide for the blocks in `{}`",
+                site.slot.name
+            )
+        };
         let mut found = Vec::new();
         for master in &self.theme.masters {
-            if master.name == site.master.name {
-                continue;
-            }
-            for slot in &master.slots {
-                let same_binding = match (slot.binds, site.slot.binds) {
-                    (Binding::Flow, Binding::Flow)
-                    | (Binding::Title, Binding::Title)
-                    | (Binding::Subtitle, Binding::Subtitle) => true,
-                    (Binding::Section(left), Binding::Section(right)) => left == right,
-                    (
-                        Binding::Flow | Binding::Section(_) | Binding::Title | Binding::Subtitle,
-                        Binding::Flow | Binding::Section(_) | Binding::Title | Binding::Subtitle,
-                    ) => false,
-                };
-                if same_binding
-                    && kinds.iter().all(|kind| slot.accepts.contains(*kind))
-                    && slot.region.size.height >= required
-                {
-                    found.push(format!(
-                        "master `{}` has the slot `{}` of {} that holds it",
-                        master.name, slot.name, slot.region.size.height
-                    ));
-                }
+            if master.name != site.master.name
+                && let Some(slot) = site.alternative(master)
+                && slot.region.size.height >= required
+            {
+                found.push(format!(
+                    "try master `{}` with slot `{}` ({} high){destination}",
+                    master.name, slot.name, slot.region.size.height
+                ));
             }
         }
         found
     }
 
-    fn vertical_overflow(&mut self, site: &Site<'_>, by: Length) {
+    fn vertical_overflow(&mut self, site: &Site<'_>, by: Length, roomier: Vec<String>) {
         let required = site.measure.required;
         let bounds = site.bounds;
         let mut diagnostic = Diagnostic::new(
@@ -482,12 +490,8 @@ impl<'a> Reporter<'a> {
                 ));
             }
         }
-        let roomier = self.roomier(site, required);
         if roomier.is_empty() {
-            diagnostic = diagnostic.help(format!(
-                "no master in theme `{}` has a slot of {required} or more for this content; split the slide",
-                self.theme.name
-            ));
+            diagnostic = diagnostic.help(String::from("shorten the content or split the slide"));
         }
         for line in roomier {
             diagnostic = diagnostic.help(line);
@@ -623,7 +627,14 @@ impl<'a> Reporter<'a> {
         }
         let excesses = site.excesses(bleed(self.theme), self.theme.code.padding);
         match fit(measure.required, site.bounds.size.height, EPSILON) {
-            Fit::Overflows { by } => self.vertical_overflow(&site, by),
+            Fit::Overflows { by } => {
+                let roomier = if excesses.is_empty() {
+                    self.roomier(&site, measure.required)
+                } else {
+                    Vec::new()
+                };
+                self.vertical_overflow(&site, by, roomier);
+            }
             Fit::Fits => {
                 self.page_edges(&site, &excesses);
                 let images_only = (0..site.region.blocks.len()).all(|part| {
@@ -1402,7 +1413,7 @@ mod tests {
             overflow
                 .helps
                 .iter()
-                .any(|help| help.contains("master `wide` has the slot `body` of 540.000pt")),
+                .any(|help| help == "try master `wide` with slot `body` (540.000pt high)"),
             "{:?}",
             overflow.helps
         );
@@ -2069,11 +2080,55 @@ mod tests {
         helps
             .iter()
             .filter_map(|help| {
-                help.strip_prefix("master `")
+                help.strip_prefix("try master `")
                     .and_then(|rest| rest.split_once('`'))
                     .map(|(name, _)| String::from(name))
             })
             .collect()
+    }
+
+    #[test]
+    fn only_suggest_a_slot_that_takes_all_blocks_without_reflow() {
+        let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
+        let tall = measurement(vec![region(400_000, &[200_000, 400_000])], Vec::new());
+        let suggested = |change: fn(&mut Vec<Slot>)| {
+            let mut theme = theme();
+            let wide = theme
+                .masters
+                .iter_mut()
+                .find(|m| m.name.as_str() == "wide")
+                .unwrap();
+            change(&mut wide.slots);
+            masters_suggested(&report_on(&theme, &deck, &tall)[0].helps)
+        };
+        let none = Vec::<String>::new();
+        assert_eq!(suggested(|s| s[0].capacity.blocks = Some(1)), none);
+        assert_eq!(
+            suggested(|s| s[0].region.size.width = mp(REGION_WIDTH / 2)),
+            none
+        );
+        assert_eq!(
+            suggested(|s| s[0].text = StyleName::new("meta").unwrap()),
+            none
+        );
+        assert_eq!(suggested(|s| s[0].align = Some(Align::Right)), none);
+        assert_eq!(
+            suggested(|s| s.push(Slot {
+                required: true,
+                ..slot("second")
+            })),
+            none
+        );
+        assert_eq!(suggested(|s| s.insert(0, slot("first"))), none);
+        assert_eq!(
+            suggested(|s| {
+                let mut first = slot("first");
+                first.capacity.blocks = Some(1);
+                first.region = s[0].region;
+                s.insert(0, first);
+            }),
+            none
+        );
     }
 
     #[test]

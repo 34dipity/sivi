@@ -206,7 +206,7 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
         overflow
             .helps
             .iter()
-            .any(|help| help.contains("no master in theme `plain` has a slot of")),
+            .any(|help| help == "shorten the content or split the slide"),
         "{:#?}",
         overflow.helps
     );
@@ -214,15 +214,50 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
 }
 
 fn table_deck(separator: &str, first: &str, second: &str) -> anyhow::Result<tempfile::TempDir> {
-    table_with_rows(&format!(
+    titled_slide(&format!(
         "| A | B |\n| {separator} | {separator} |\n| {first} | {second} |\n| C | D |\n"
     ))
 }
 
-fn table_with_rows(rows: &str) -> anyhow::Result<tempfile::TempDir> {
+#[test]
+fn master_advice_covers_only_the_blocks_that_fit_a_separate_slide() {
+    fn advice(outcome: &sivi::build::Outcome) -> &[String] {
+        &outcome
+            .diagnostics
+            .iter()
+            .find(|d| d.code == Code::VerticalOverflow)
+            .unwrap()
+            .helps
+    }
+    let check = |body: &str| {
+        let directory = titled_slide(body).unwrap();
+        run(&Request {
+            deck: &directory.path().join("deck.md"),
+            theme: Some("plain"),
+            sink: Sink::Nothing,
+            timestamp: None,
+            fonts_dir: None,
+        })
+    };
+    let tall = "Word ".repeat(101);
+    let first = check(&tall);
+    let wide = check(&format!("{} {}", "W".repeat(96), "Word ".repeat(90)));
+    let fallback = "shorten the content or split the slide";
+    let offer = "try master `blank` with slot `body` (440.000pt high) on a separate slide for the blocks in `body`";
+    assert!(advice(&first).iter().any(|help| help == offer));
+    assert!(
+        wide.diagnostics
+            .iter()
+            .any(|d| d.code == Code::HorizontalOverflow)
+    );
+    assert!(advice(&wide).iter().any(|help| help == fallback));
+    assert!(advice(&wide).iter().all(|help| !help.contains("master")));
+}
+
+fn titled_slide(body: &str) -> anyhow::Result<tempfile::TempDir> {
     let directory = tempfile::tempdir()?;
     let source =
-        format!("---\ndefault_master: bullets\ntitle: Table\nlang: en\n---\n# Widths\n\n{rows}");
+        format!("---\ndefault_master: bullets\ntitle: Table\nlang: en\n---\n# Widths\n\n{body}");
     sivi::publish::publish(
         &mut sivi::publish::Disk::default(),
         &directory.path().join("deck.md"),
@@ -345,7 +380,7 @@ fn the_widest_overflow_identifies_a_table_cell_in_the_header_or_body() {
     let long = "W".repeat(32);
     let neighbor = "N".repeat(24);
     for (head, last, line) in [(&long, &short, 8), (&short, &long, 11)] {
-        let directory = table_with_rows(&format!(
+        let directory = titled_slide(&format!(
             "| {head} | B |\n| --- | --- |\n| {short} | {neighbor} |\n| {last} | D |\n"
         ))
         .unwrap();
