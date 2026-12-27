@@ -1,9 +1,11 @@
 //! A complete inventory describes dependencies even for components with no children.
 
 mod components;
+mod graph;
 
 use anyhow::{Result, ensure};
 pub use components::verify_checksums;
+pub use graph::verify_dependencies;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -72,4 +74,36 @@ pub fn verify_references(document: &str) -> Result<()> {
     }
     ensure!(edges.is_empty(), "unreachable inventory component");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::verify_dependencies;
+    use crate::dist::dependency_tree;
+    use serde_json::json;
+
+    #[test]
+    fn compiled_dependencies_are_a_subset_of_the_all_target_inventory() {
+        let graph = dependency_tree("sivi@1", "0|sivi v1\n1|first v2\n1|second v3").unwrap();
+        let document = json!({
+            "metadata":{"component":{"name":"sivi", "version":"1", "bom-ref":"root"}},
+            "components":[
+                {"name":"first","version":"2","bom-ref":"a"},
+                {"name":"second","version":"3","bom-ref":"b"}
+            ],
+            "dependencies":[
+                {"ref":"root","dependsOn":["a","b"]},
+                {"ref":"a","dependsOn":["b"]},
+                {"ref":"b"}
+            ]
+        });
+        verify_dependencies(&document.to_string(), &graph).unwrap();
+        let mut missing = document.clone();
+        missing["dependencies"][0]["dependsOn"] = json!(["a"]);
+        let result = verify_dependencies(&missing.to_string(), &graph);
+        assert!(matches!(result, Err(e) if e.to_string().contains("sivi@1")));
+        let mut wrong = document;
+        wrong["components"][1]["version"] = json!("4");
+        verify_dependencies(&wrong.to_string(), &graph).unwrap_err();
+    }
 }

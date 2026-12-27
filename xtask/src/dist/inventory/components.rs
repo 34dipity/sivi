@@ -12,11 +12,11 @@ struct Digest {
 }
 
 #[derive(Deserialize)]
-struct Component {
-    name: String,
-    version: String,
+pub(super) struct Component {
+    pub(super) name: String,
+    pub(super) version: String,
     #[serde(rename = "bom-ref")]
-    id: String,
+    pub(super) id: String,
     #[serde(default)]
     hashes: Vec<Digest>,
 }
