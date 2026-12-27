@@ -26,10 +26,6 @@ use alloc::vec::Vec;
 pub const DIAGNOSTICS_DOC: &str = "docs/diagnostics.md";
 /// What a person does about a layout that no deck and no theme explains.
 const DEFECT: &str = "this is a defect of sivi or of the pinned Typst; report it with the deck";
-/// The fill beyond which a region is nearly full, in percent.
-const NEARLY_FULL_PERCENT: i64 = 95;
-const PERCENT: i64 = 100;
-
 /// What the adapter measured and what it was asked to measure.
 #[derive(Clone, Copy, Debug)]
 pub struct Measured<'a> {
@@ -335,14 +331,6 @@ impl Site<'_> {
             && slot.region.size.width == self.bounds.size.width)
             .then_some(slot)
     }
-}
-
-/// The percent of `whole` that `part` is, saturated.
-fn percent(part: Length, whole: Length) -> i64 {
-    part.0
-        .saturating_mul(PERCENT)
-        .checked_div(whole.0)
-        .unwrap_or(0)
 }
 
 struct Reporter<'a> {
@@ -689,36 +677,7 @@ impl<'a> Reporter<'a> {
                 };
                 self.vertical_overflow(&site, &bottoms, by, roomier);
             }
-            Fit::Fits => {
-                self.page_edges(&site, &excesses);
-                let has_picture = (0..site.region.blocks.len()).any(|part| {
-                    site.block(part)
-                        .is_some_and(|block| matches!(block.body, BlockBody::Image(_)))
-                });
-                if !has_picture
-                    && percent(measure.required, site.bounds.size.height) >= NEARLY_FULL_PERCENT
-                {
-                    self.diagnostics.push(
-                        Diagnostic::new(
-                            Code::NearlyFull,
-                            format!(
-                                "slot `{}` is {}% full",
-                                site.slot.name,
-                                percent(measure.required, site.bounds.size.height)
-                            ),
-                        )
-                        .at(
-                            site.first_span(),
-                            String::from("this content nearly fills its region"),
-                        )
-                        .note(format!(
-                            "content needs {} of {}",
-                            measure.required, site.bounds.size.height
-                        ))
-                        .on_slide(site.reference()),
-                    );
-                }
-            }
+            Fit::Fits => self.page_edges(&site, &excesses),
         }
         for (part, Excess { by, content }) in excesses {
             match site.block(part).map(|block| block.body.kind()) {
@@ -1145,7 +1104,6 @@ mod tests {
     const REGION_HEIGHT: i64 = 100_000;
     const REGION_WIDTH: i64 = 400_000;
     const SHORT_HEIGHT: i64 = 50_000;
-    const MAX_LINES: u32 = 2;
 
     const fn mp(millipoints: i64) -> Length {
         Length::from_millipoints(millipoints)
@@ -1171,10 +1129,6 @@ mod tests {
                 .with(BlockKind::Code),
             region,
             valign: VerticalAlign::Middle,
-            capacity: Capacity {
-                lines: Some(MAX_LINES),
-                ..Capacity::default()
-            },
             ..slot("body")
         }];
         theme.masters.push(page);
@@ -1441,17 +1395,22 @@ mod tests {
     }
 
     #[test]
-    fn content_that_fits_earns_nothing_and_a_nearly_full_region_a_warning() {
+    fn a_leaf_that_fits_has_no_diagnostic() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
         let fits = measurement(
             vec![region(50_000)],
             vec![leaf((0, 25_000), (100_000, 20_000))],
         );
         assert_eq!(report(&deck, &fits), Vec::new());
-        let nearly = measurement(vec![region(96_000)], Vec::new());
-        let found = report(&deck, &nearly);
-        assert_eq!(found[0].code, Code::NearlyFull);
-        assert!(found[0].message.contains("96%"), "{}", found[0].message);
+    }
+
+    #[test]
+    fn a_region_can_fill_its_slot_without_warning() {
+        let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
+        for height in [95_000, 96_000, 100_000] {
+            let near_edge = measurement(vec![region(height)], Vec::new());
+            assert_eq!(report(&deck, &near_edge), Vec::new());
+        }
     }
 
     fn three_blocks_with_bottoms(bottoms: [i64; 3], middle: Held) -> Vec<Diagnostic> {
