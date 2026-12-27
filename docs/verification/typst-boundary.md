@@ -81,6 +81,13 @@ A missing or repeated block number or a decrease in height produces `E0903`.
 Equal heights let an empty block share an edge with its predecessor.
 A quotation has a separate label on its paragraph, so the width check includes the indentation and the split counts the quotation once.
 
+[E0401](../diagnostics.md#e0401) counts the units that fit in the first block that overflows.
+A list item includes all its children.
+Table rows start below the header, and the tallest cell sets the bottom edge of each row.
+The report adds the bottom inset to the lowest cell or code line before comparing heights.
+The comparison includes earlier blocks, gaps, and the tolerance of 0.010 pt.
+An image has no line count.
+
 Spare height equals available height minus measured height, or zero if the content overflows.
 Top, middle, and bottom alignment leave none, half, and all the spare height before the content.
 The core rounds a half millipoint down when it computes the offset.
@@ -150,9 +157,13 @@ It gives the block room beyond the slot to keep a long line intact even at a spa
 It keeps indentation and trims spaces and tabs before a line feed and at the end of the block.
 Inline code follows the line breaks of its paragraph.
 
+Typst can omit the height of a final empty line in highlighted code.
+A [hidden](https://typst.app/docs/reference/layout/hide/) nonbreaking space in a box of zero width preserves the height of the current font.
+The space adds no ink or width to the line.
+
 The test `raw_line_labels_follow_typst_line_breaks` checks the breaks that [`split_newlines`](https://docs.rs/typst-syntax/0.15.1/typst_syntax/fn.split_newlines.html) recognizes.
 A carriage return followed by a line feed counts as one break.
-The test `a_raw_block_reports_each_highlighted_line_including_blank_lines` checks the widths in source order and rejects a missing or duplicate label on the last blank line.
+The test `a_raw_block_reports_each_highlighted_line_including_blank_lines` checks the widths and heights in source order and rejects a missing or duplicate label on the last blank line.
 
 The report reads the printed widths from the labelled boxes and subtracts both insets from the slot width.
 E0402 identifies the widest line and gives its width and the available width.

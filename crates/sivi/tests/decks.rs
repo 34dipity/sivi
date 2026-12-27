@@ -26,6 +26,49 @@ fn check(name: &str) -> sivi::build::Outcome {
     })
 }
 
+fn check_flow(master: &str, body: &str) -> anyhow::Result<sivi::build::Outcome> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("deck.md");
+    let heading = if master == "blank" {
+        ""
+    } else {
+        "# Section\n\n"
+    };
+    let source =
+        format!("---\ndefault_master: {master}\ntitle: Fit\nlang: en\n---\n{heading}{body}");
+    sivi::publish::publish(
+        &mut sivi::publish::Disk::default(),
+        &path,
+        source.as_bytes(),
+    )?;
+    Ok(run(&Request {
+        deck: &path,
+        theme: Some("plain"),
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    }))
+}
+
+#[test]
+fn a_trailing_blank_code_line_takes_the_same_space_as_a_printed_line() {
+    for count in [11, 12] {
+        for last in ["", "x"] {
+            let lines = "let n = 1;\n".repeat(count);
+            let outcome = check_flow("code", &format!("~~~rust\n{lines}{last}\n~~~\n")).unwrap();
+            let error = outcome
+                .diagnostics
+                .iter()
+                .find(|item| item.code == Code::VerticalOverflow);
+            assert_eq!(error.is_some(), count == 12, "{count} before {last:?}");
+            assert_eq!(outcome.product.is_some(), count == 11);
+            if let Some(diagnostic) = error {
+                assert!(diagnostic.message.contains("15.360pt"), "{diagnostic:?}");
+            }
+        }
+    }
+}
+
 fn tagged_pdf(deck: &Path, theme: Option<&str>) -> Option<String> {
     let outcome = run(&Request {
         deck,
@@ -186,21 +229,12 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
         "{:#?}",
         overflow.notes
     );
-    assert!(
-        overflow
-            .notes
-            .iter()
-            .any(|note| note.contains("rendered lines at 24.000pt × 1.450 = 34.800pt pitch;")),
-        "{:#?}",
-        overflow.notes
-    );
+    assert_eq!(overflow.notes[1], "3 of 8 list items fit");
     assert!(
         overflow
             .helps
             .iter()
-            .any(|help| help.starts_with("remove ")),
-        "{:#?}",
-        overflow.helps
+            .all(|help| !help.starts_with("remove "))
     );
     assert!(
         overflow
@@ -211,6 +245,79 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
         overflow.helps
     );
     assert_eq!(outcome.product, None);
+}
+
+#[test]
+fn the_count_includes_wrapped_items_and_their_children() {
+    let item = format!("- {} {}\n", "W".repeat(24), "N".repeat(23));
+    for (master, body, note) in [
+        ("bullets", item.repeat(5), "4 of 5 list items fit"),
+        (
+            "blank",
+            "- First\n  - Child\n".repeat(7),
+            "6 of 7 list items fit",
+        ),
+    ] {
+        let result = check_flow(master, &body).unwrap();
+        let error = result
+            .diagnostics
+            .iter()
+            .find(|entry| entry.code == Code::VerticalOverflow)
+            .unwrap();
+        assert_eq!(error.notes[1], note, "{master}");
+        assert_eq!(result.product, None);
+    }
+}
+
+#[test]
+fn code_lines_share_the_remaining_height_after_the_previous_block() {
+    let mut lines = ["fn f() {}"; 13];
+    for blank in [4, 8, 11] {
+        lines[blank - 1] = "";
+    }
+    let plain = format!("~~~rust\n{}\n~~~\n", lines.join("\n"));
+    let after_text = format!(
+        "A brief introduction.\n\n~~~rust\n{}~~~\n",
+        "fn f() {}\n".repeat(18)
+    );
+    for (master, body, note) in [
+        ("code", plain, "12 of 13 code lines fit"),
+        ("blank", after_text, "15 of 18 code lines fit"),
+    ] {
+        let result = check_flow(master, &body).unwrap();
+        let error = result
+            .diagnostics
+            .iter()
+            .find(|entry| entry.code == Code::VerticalOverflow)
+            .unwrap();
+        assert_eq!(error.notes[1], note, "{master}");
+        assert_eq!(result.product, None);
+    }
+}
+
+#[test]
+fn only_complete_data_rows_count_below_the_header() {
+    let row = format!("| {}| value |\n", "words ".repeat(16));
+    let data = format!("| Source | Target |\n|---|---|\n{}", row.repeat(8));
+    let tall = |count| {
+        format!(
+            "| {}| Name |\n|---|---|\n| A | B |\n| C | D |\n",
+            "words ".repeat(count)
+        )
+    };
+    for (body, note) in [
+        (data, "7 of 8 table rows fit below the header"),
+        (tall(145), "1 of 2 table rows fits below the header"),
+        (tall(190), "0 of 2 table rows fit below the header"),
+    ] {
+        let result = check_flow("blank", &body).unwrap();
+        let error = result
+            .diagnostics
+            .iter()
+            .find(|entry| entry.code == Code::VerticalOverflow)
+            .unwrap();
+        assert_eq!(error.notes[1], note);
+    }
 }
 
 fn table_deck(separator: &str, first: &str, second: &str) -> anyhow::Result<tempfile::TempDir> {

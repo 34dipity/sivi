@@ -805,7 +805,10 @@ impl Emitter<'_> {
         // The raw element sets its own font, so only a show-set rule reaches it.
         let first = self.expected.boxes.len();
         let rules = format!(
-            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw.line: it => [#box(it)#label(\"{BOX_PREFIX}\" + str({first} + it.number - 1))];{scheme_rule}",
+            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); \
+             show raw.line: it => {{ \
+             let part = if it.text == \"\" {{ box(width: 0pt, hide(sym.space.nobreak)) }} else {{ box(it) }}; \
+             [#part#label(\"{BOX_PREFIX}\" + str({first} + it.number - 1))] }};{scheme_rule}",
             self.families(&theme.code.font),
             theme.code.size
         );
