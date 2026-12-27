@@ -15,7 +15,7 @@ pub use assets::licenses;
 use build::BINARY;
 pub use build::{Products, Role, products};
 pub use graph::{Build, Edges, Package, dependency_tree, reconcile};
-pub use inventory::{verify_checksums, verify_dependencies, verify_references};
+pub use inventory::{package_component, verify_checksums, verify_dependencies, verify_references};
 pub use notices::{dependency_licenses, source_notices, third_party_notices};
 use std::{fmt, path::Path};
 

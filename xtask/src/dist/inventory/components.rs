@@ -1,9 +1,65 @@
 //! Match the package identities in a Cargo inventory to the lockfile.
 
 use super::Document;
+use crate::dist::{Package, Role, build::BINARY};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Selects portable component fields for a compiled workspace package.
+///
+/// # Errors
+///
+/// Rejects a mismatched package identity or an invalid license expression.
+pub fn package_component(package: &Package, raw: &Value, roles: &BTreeSet<Role>) -> Result<Value> {
+    let key = package.key();
+    let kind = if package.name == BINARY {
+        "application"
+    } else {
+        "library"
+    };
+    ensure!(
+        raw["name"] == package.name
+            && raw["version"] == package.version
+            && raw["type"] == kind
+            && roles.contains(&Role::Target)
+            && package.source.is_none()
+            && raw["bom-ref"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("path+file:"))
+            && package
+                .name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+            && package
+                .version
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b".-+".contains(&c)),
+        "invalid identity for {key}"
+    );
+    let [license] = raw["licenses"]
+        .as_array()
+        .context("component licenses")?
+        .as_slice()
+    else {
+        anyhow::bail!("expected one license expression for {key}");
+    };
+    let expression = license["expression"]
+        .as_str()
+        .context("license expression")?;
+    ensure!(
+        !expression.trim().is_empty()
+            && expression
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b" -.()+".contains(&c)),
+        "invalid license expression for {key}"
+    );
+    Ok(json!({
+        "type":kind, "name":package.name, "version":package.version, "scope":"required",
+        "bom-ref":format!("workspace:{key}"),"licenses":[{"expression":expression}]
+    }))
+}
 
 #[derive(Deserialize)]
 struct Digest {
@@ -77,4 +133,42 @@ pub fn verify_checksums(document: &str, lockfile: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::package_component;
+    use crate::dist::{Package, Role};
+    use serde_json::json;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn workspace_references_omit_local_paths_including_package_urls() {
+        let package: Package = serde_json::from_value(json!({
+            "name":"sivi","version":"1","id":"workspace","source":null,
+            "manifest_path":"Cargo.toml","targets":[{"kind":["bin"]}]
+        }))
+        .unwrap();
+        for path in ["file:///Users/user/repo", "file:///C:/build%20dir/repo"] {
+            let raw = json!({
+                "type":"application","name":"sivi","version":"1",
+                "bom-ref": format!("path+{path}#1"),
+                "purl":format!("pkg:cargo/sivi@1?download_url={path}"),
+                "licenses":[{"expression":"MIT OR Apache-2.0"}],
+                "description":path
+            });
+            let roles = BTreeSet::from([Role::Target]);
+            let entry = package_component(&package, &raw, &roles).unwrap();
+            assert_eq!(
+                entry,
+                json!({
+                    "type":"application","name":"sivi","version":"1","scope":"required",
+                    "bom-ref":"workspace:sivi@1","licenses":[{"expression":"MIT OR Apache-2.0"}]
+                })
+            );
+            let mut leaked = raw;
+            leaked["licenses"][0]["expression"] = json!(path);
+            package_component(&package, &leaked, &roles).unwrap_err();
+        }
+    }
 }

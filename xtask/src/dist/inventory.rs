@@ -4,7 +4,7 @@ mod components;
 mod graph;
 
 use anyhow::{Result, ensure};
-pub use components::verify_checksums;
+pub use components::{package_component, verify_checksums};
 pub use graph::verify_dependencies;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
