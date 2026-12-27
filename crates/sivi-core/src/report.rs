@@ -41,7 +41,7 @@ pub struct Measured<'a> {
 impl PrintedRaster {
     /// The warning for an image that prints below the resolution threshold.
     #[must_use]
-    pub fn resolution_warning(self, shown: &str) -> Option<Diagnostic> {
+    fn resolution_warning(self, shown: &str) -> Option<Diagnostic> {
         let Self { pixels, width } = self;
         let per_inch = image::pixels_per_inch(pixels.width, width)?;
         if !image::is_coarse(per_inch) {
@@ -710,15 +710,30 @@ impl<'a> Reporter<'a> {
     fn image_warning(&self, leaf: &Leaf) -> Option<Diagnostic> {
         let raster = leaf.raster?;
         let held = self.measured.expected.boxes.get(leaf.owner?.0)?;
-        let Held::Decor(order) = held.holds else {
-            return None;
+        let source = |region, part: usize| {
+            let (_, bound, _) = self.binding(held.slide, region)?;
+            let position = *bound.blocks.get(part)?;
+            let block = self.slide_of(held.slide)?.blocks.get(position)?;
+            let BlockBody::Image(image) = &block.body else {
+                return None;
+            };
+            raster
+                .resolution_warning(image.path.as_str())
+                .map(|warning| warning.at(block.span, String::from("this image names the file")))
         };
-        let Decor::Image { path, .. } = self.decor_of(held.slide, order)? else {
-            return None;
+        let warning = match held.holds {
+            Held::Block(region, part) => source(region, part)?,
+            Held::Backdrop(region) => source(region, 0)?,
+            Held::Decor(order) => {
+                let Decor::Image { path, .. } = self.decor_of(held.slide, order)? else {
+                    return None;
+                };
+                raster
+                    .resolution_warning(path)?
+                    .note(String::from("the theme names the image"))
+            }
+            Held::Region(_) | Held::Cell(..) => return None,
         };
-        let warning = raster
-            .resolution_warning(path)?
-            .note(String::from("the theme names the image"));
         Some(warning.on_slide(self.reference(held.slide)?))
     }
 

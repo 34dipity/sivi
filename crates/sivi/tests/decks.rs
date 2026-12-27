@@ -54,6 +54,42 @@ fn reading_order(pdf: &str) -> Option<Vec<&str>> {
 }
 
 #[test]
+fn a_reused_raster_reports_both_printed_widths() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("deck.md");
+    let mut disk = sivi::publish::Disk::default();
+    let png = include_bytes!("../../../fixtures/decks/warn-low-resolution/assets/coarse.png");
+    sivi::publish::publish(&mut disk, &dir.path().join("tide.png"), png).unwrap();
+    let first =
+        "---\ndefault_master: figure\ntitle: Tide\nlang: en\n---\n# Coast\n\n![Day](tide.png)";
+    let second = "---\nmaster: image-full\n---\n![Night](tide.png)";
+    sivi::publish::publish(
+        &mut disk,
+        &path,
+        format!("{first}\n\n{second}\n").as_bytes(),
+    )
+    .unwrap();
+    let outcome = run(&Request {
+        deck: &path,
+        theme: Some("plain"),
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    });
+    assert_eq!(outcome.diagnostics.len(), 2);
+    for (warning, (page, line, width)) in outcome
+        .diagnostics
+        .iter()
+        .zip([(1, 8, "552.000pt"), (2, 13, "1080.000pt")])
+    {
+        assert_eq!(warning.code, Code::LowResolution);
+        assert_eq!(warning.slide.as_ref().unwrap().number, page);
+        assert_eq!(warning.primary.as_ref().unwrap().span.start.line, line);
+        assert!(warning.notes[0].contains(width));
+    }
+}
+
+#[test]
 fn the_pdf_identifies_the_quotation_before_its_speaker() {
     let pdf = tagged_pdf(&fixture("pass-basic"), None).unwrap();
     let order = reading_order(&pdf).unwrap();

@@ -1,12 +1,9 @@
-//! Reading the images a deck and its theme name, each checked against the kind its extension claims and the resolution it prints at.
+//! Read the files that the deck and theme name and check each deck image against its extension.
 
 use crate::io::{self, ReadErrorKind};
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
 use sivi_core::emit::{AssetOrigin, AssetUse};
-use sivi_core::image;
 use sivi_core::ir::{AssetRef, BlockBody, Deck};
-use sivi_core::length::Length;
-use sivi_core::measure::PrintedRaster;
 use sivi_core::span::Span;
 use sivi_typst::Asset;
 use std::path::Path;
@@ -99,18 +96,7 @@ fn read_error(error: &io::ReadError, path: &Path, shown: &str) -> Diagnostic {
     }
 }
 
-fn coarse(shown: &str, bytes: &[u8], width: Length) -> Option<Diagnostic> {
-    let pixels = image::dimensions(bytes)?;
-    PrintedRaster { pixels, width }.resolution_warning(shown)
-}
-
-/// The bytes of a deck image, with the warning its resolution earns.
-fn deck_image(
-    deck: &Deck,
-    dir: &Path,
-    used: &AssetUse,
-    reference: &AssetRef,
-) -> Result<(Vec<u8>, Option<Diagnostic>), Box<Diagnostic>> {
+fn deck_image(deck: &Deck, dir: &Path, reference: &AssetRef) -> Result<Vec<u8>, Box<Diagnostic>> {
     let site = site(deck, reference);
     let path = dir.join(reference.as_str());
     let bytes = io::read(&path)
@@ -131,9 +117,7 @@ fn deck_image(
             site,
         ));
     }
-    let warning =
-        coarse(reference.as_str(), &bytes, used.width).map(|warning| *located(warning, site));
-    Ok((bytes, warning))
+    Ok(bytes)
 }
 
 fn theme_image(theme_dir: Option<&Path>, path: &str) -> Result<Vec<u8>, Box<Diagnostic>> {
@@ -149,34 +133,24 @@ fn theme_image(theme_dir: Option<&Path>, path: &str) -> Result<Vec<u8>, Box<Diag
     })
 }
 
-fn load_one(
-    deck: &Deck,
-    dirs: Dirs<'_>,
-    used: &AssetUse,
-) -> Result<(Asset, Option<Diagnostic>), Box<Diagnostic>> {
-    let (bytes, warning) = match &used.origin {
-        AssetOrigin::Deck(reference) => deck_image(deck, dirs.deck, used, reference)?,
-        AssetOrigin::Theme(path) => (theme_image(dirs.theme, path)?, None),
+fn load_one(deck: &Deck, dirs: Dirs<'_>, used: &AssetUse) -> Result<Asset, Box<Diagnostic>> {
+    let bytes = match &used.origin {
+        AssetOrigin::Deck(reference) => deck_image(deck, dirs.deck, reference)?,
+        AssetOrigin::Theme(path) => theme_image(dirs.theme, path)?,
     };
-    Ok((
-        Asset {
-            path: used.path.clone(),
-            bytes,
-        },
-        warning,
-    ))
+    Ok(Asset {
+        path: used.path.clone(),
+        bytes,
+    })
 }
 
-/// Reads every file the source names, with a diagnostic for each that is missing, unreadable, too large, not of its claimed kind, or too coarse.
+/// Report missing or unreadable files, size limits, and mismatched image types.
 #[must_use]
 pub fn load(uses: &[AssetUse], deck: &Deck, dirs: Dirs<'_>) -> Loaded {
     let mut loaded = Loaded::default();
     for used in uses {
         match load_one(deck, dirs, used) {
-            Ok((asset, warning)) => {
-                loaded.assets.push(asset);
-                loaded.diagnostics.extend(warning);
-            }
+            Ok(asset) => loaded.assets.push(asset),
             Err(diagnostic) => loaded.diagnostics.push(*diagnostic),
         }
     }
