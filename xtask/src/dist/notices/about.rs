@@ -171,7 +171,7 @@ fn configured(root: &Path, config: &Path) -> Result<std::process::Command> {
 /// # Errors
 ///
 /// Reports an unreadable policy, a failed generator, or an incomplete report.
-pub fn resolved_licenses(root: &Path, build: &Build) -> Result<String> {
+pub(super) fn resolved_licenses(root: &Path, build: &Build) -> Result<String> {
     let directory = tempfile::tempdir()?;
     let mut command = configured(root, &directory.path().join(CONFIG))?;
     let source = tool::capture(&mut command, "cargo about")?;
