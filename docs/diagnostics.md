@@ -47,10 +47,10 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0306](#e0306) | error | `CapacityExceeded` | content beyond a slot's capacity |
 | [E0307](#e0307) | error | `TitlePosition` | a title heading away from the start of its slide |
 | [E0308](#e0308) | error | `UnknownSlideId` | a link to a slide id no slide carries |
-| [E0401](#e0401) | error | `VerticalOverflow` | content taller than its region or a mark above or below the page |
+| [E0401](#e0401) | error | `VerticalOverflow` | content past the top or bottom of its region or a mark past the top or bottom of the page |
 | [E0402](#e0402) | error | `HorizontalOverflow` | content wider than its available space or a mark beyond either side of the page |
 | [E0403](#e0403) | error | `MultiplePages` | a slide that spilled onto a second page |
-| [E0404](#e0404) | error | `DecorOverflow` | a text of the decor that passes its box |
+| [E0404](#e0404) | error | `DecorOverflow` | text that extends beyond its decor box |
 | [E0501](#e0501) | error | `ThemeToml` | a theme file that is not TOML |
 | [E0502](#e0502) | error | `ThemeSchema` | a theme with an unknown schema or key |
 | [E0503](#e0503) | error | `ThemeValue` | a theme value outside its grammar |
@@ -285,7 +285,7 @@ A link to a slide id no slide carries.
 ## E0401
 
 `VerticalOverflow`, an error.
-Content taller than its region or a mark above or below the page.
+Content past the top or bottom of its region or a mark past the top or bottom of the page.
 
 ## E0402
 
@@ -300,7 +300,7 @@ A slide that spilled onto a second page.
 ## E0404
 
 `DecorOverflow`, an error.
-A text of the decor that passes its box.
+Text that extends beyond its decor box.
 
 ## E0501
 
