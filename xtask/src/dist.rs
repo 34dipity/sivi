@@ -1,6 +1,9 @@
 //! Inputs to the native archive checks.
 
+mod build;
+
 use anyhow::{Context, Result};
+pub use build::{Products, products};
 use std::fmt;
 
 /// A platform covered by the archive checks.
