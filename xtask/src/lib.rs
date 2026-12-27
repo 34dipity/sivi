@@ -11,6 +11,7 @@ pub mod color_tables;
 pub mod commit_msg;
 pub mod containers;
 pub mod diagnostics;
+pub mod dist;
 pub mod font_catalog;
 pub mod fonts;
 pub mod fs;
@@ -25,6 +26,7 @@ pub mod verus;
 pub mod worker;
 
 use anyhow::{Context, Result};
+pub use dist::target as distribution_target;
 use std::path::{Path, PathBuf};
 
 /// The checkout that holds this task crate.
