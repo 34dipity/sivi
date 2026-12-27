@@ -97,13 +97,13 @@ pub enum Code {
     TitlePosition,
     /// E0308: a link to a slide id no slide carries.
     UnknownSlideId,
-    /// E0401: content taller than its region or a mark above or below the page.
+    /// E0401: content past the top or bottom of its region or a mark past the top or bottom of the page.
     VerticalOverflow,
     /// E0402: content wider than its available space or a mark beyond either side of the page.
     HorizontalOverflow,
     /// E0403: a slide that spilled onto a second page.
     MultiplePages,
-    /// E0404: a text of the decor that passes its box.
+    /// E0404: text that extends beyond its decor box.
     DecorOverflow,
     /// E0501: a theme file that is not TOML.
     ThemeToml,

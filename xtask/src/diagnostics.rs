@@ -210,7 +210,11 @@ mod tests {
         };
         assert_eq!(
             meaning(Code::VerticalOverflow),
-            "content taller than its region or a mark above or below the page."
+            "content past the top or bottom of its region or a mark past the top or bottom of the page."
+        );
+        assert_eq!(
+            meaning(Code::DecorOverflow),
+            "text that extends beyond its decor box."
         );
         assert_eq!(
             meaning(Code::HorizontalOverflow),
