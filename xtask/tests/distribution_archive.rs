@@ -100,6 +100,55 @@ fn zip_entries_have_fixed_order_timestamps_and_native_permissions() {
 }
 
 #[test]
+fn extraction_requires_the_exact_paths_permissions_and_bytes() {
+    use std::io::{Cursor, Write};
+    use xtask::{
+        dist::{encode, member_mode, unpack},
+        fs,
+    };
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    let target = Target::MacArm;
+    let expected = sample_entries(target).unwrap();
+    let bytes = encode(target, &expected).unwrap();
+    let extracted = unpack(target, &bytes, &expected).unwrap();
+    for (name, data) in &expected {
+        let file = extracted.path().join(name);
+        assert_eq!(&fs::read(&file).unwrap(), data);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = file.metadata().unwrap().permissions().mode();
+            assert_eq!(mode, 0o100_000 | member_mode(target, name).unwrap());
+        }
+    }
+
+    let mut missing = expected.clone();
+    missing.insert("fonts/Other-OFL.txt".to_owned(), vec![b'!']);
+    unpack(target, &bytes, &missing).unwrap_err();
+    let mut changed = expected.clone();
+    changed.insert("sivi".to_owned(), vec![0, 3, 9]);
+    unpack(target, &bytes, &changed).unwrap_err();
+    for (path, permissions) in [("../escape", 0o755), ("sivi", 0o644)] {
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in &expected {
+            let (entry, mode) = if name == "sivi" {
+                (path, permissions)
+            } else {
+                (name.as_str(), member_mode(target, name).unwrap())
+            };
+            let options = SimpleFileOptions::DEFAULT
+                .system(zip::System::Unix)
+                .unix_permissions(mode);
+            writer.start_file(entry, options).unwrap();
+            writer.write_all(data).unwrap();
+        }
+        let bad = writer.finish().unwrap().into_inner();
+        let result = unpack(target, &bad, &expected);
+        assert!(matches!(result, Err(e) if e.to_string().contains("sivi")));
+    }
+}
+
+#[test]
 fn archive_entries_require_the_executable_and_each_kind_of_license() {
     use std::collections::BTreeMap;
     use xtask::dist::archive_files;
