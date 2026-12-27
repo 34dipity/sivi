@@ -30,6 +30,17 @@ The `fonts` array lists the `family`, `path`, and `sha256` of each font file bes
 Each master under `masters` has a `slots` table.
 Define slots in `masters.<name>.slots.<slot>` and decorations in the `masters.<name>.decor` array.
 
+### Letters near the edge of a slot
+
+The compiler [compares each run of text with a sample](../adr/ink-crosses-both-sample-and-slot.md).
+The sample uses `ÉÅÇgj国` at the same baseline, size, and weight in the same face.
+Only letters available in the face contribute to the sample.
+
+An accent or a descender can reach past the sample if the slot has room.
+Ink that crosses both the sample and the slot on the same side triggers [E0401](../diagnostics.md#e0401) when it extends more than 0.010 pt past the slot.
+A field in `decor` uses its own box and [E0404](../diagnostics.md#e0404).
+The compiler reports the largest excess of a repeated field once per deck.
+
 ### Marks
 
 A mark can set `style` to `italic` or `color` and `font` to a font list.
