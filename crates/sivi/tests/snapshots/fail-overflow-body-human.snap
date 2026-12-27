@@ -16,9 +16,8 @@ error[E0401]: content bound to slot `body` is 483.600pt taller than its region
    |
    = note: slide 1, master `bullets`
    = note: region 840.000pt × 324.000pt at (60.000pt, 156.000pt); content needs 807.600pt
-   = note: 23 rendered lines at 24.000pt × 1.450 = 34.800pt pitch; 9 lines fit
+   = note: 3 of 8 list items fit
    = note: sivi never shrinks or splits content; see docs/diagnostics.md#e0401
-   = help: remove 14 lines
    = help: shorten the first block, which alone overflows the region
    = help: shorten the content or split the slide
 
