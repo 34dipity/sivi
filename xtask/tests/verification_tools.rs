@@ -1,0 +1,24 @@
+//! The image builder and the offline worker must use the same versions.
+
+use std::collections::BTreeMap;
+
+#[test]
+fn the_builder_and_worker_share_the_tool_manifest() {
+    let rust = option_env!("SIVI_RUST_ARGS");
+    let quint = option_env!("SIVI_QUINT_ARGS");
+    assert!(rust.is_some() && quint.is_some());
+    let path = xtask::root().unwrap().join("verification/tools.toml");
+    let text = xtask::fs::read_to_string(&path).unwrap();
+    let manifest: BTreeMap<String, BTreeMap<String, String>> = toml::from_str(&text).unwrap();
+    for (name, args) in [("rust", rust), ("quint", quint)] {
+        let expected = manifest.get(name).unwrap();
+        assert!(!expected.is_empty());
+        let actual: BTreeMap<_, _> = args
+            .unwrap()
+            .split_ascii_whitespace()
+            .map(|arg| arg.split_once('=').unwrap())
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect();
+        assert_eq!(actual, *expected);
+    }
+}
