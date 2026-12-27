@@ -34,6 +34,10 @@ mod raw {
         std::fs::copy(source, destination)
     }
 
+    pub(super) fn create_dir(path: &Path) -> std::io::Result<()> {
+        std::fs::DirBuilder::new().recursive(false).create(path)
+    }
+
     pub(super) fn create_dir_all(path: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(path)
     }
@@ -108,6 +112,15 @@ pub fn create(path: &Path) -> Result<std::fs::File> {
         create_dir_all(parent)?;
     }
     raw::create(path).with_context(|| format!("create {}", path.display()))
+}
+
+/// Reserves a new directory without replacing an existing entry.
+///
+/// # Errors
+///
+/// Rejects an occupied path, a missing parent, or a failed directory creation.
+pub fn create_fresh(path: &Path) -> Result<()> {
+    raw::create_dir(path).with_context(|| format!("create a fresh directory at {}", path.display()))
 }
 
 /// Creates a directory and its parents.
@@ -249,6 +262,29 @@ fn collect(directory: &Path, suffix: &str, found: &mut Vec<PathBuf>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::{Kind, entries, files_with_suffix, kind, read_to_string, remove_dir_all, write};
+
+    #[test]
+    fn archive_outputs_do_not_replace_existing_files_or_directories() {
+        let workspace = tempfile::tempdir().unwrap();
+        let output = workspace.path().join("archive");
+        super::create_fresh(&output).unwrap();
+        assert_eq!(
+            entries(workspace.path()).unwrap(),
+            std::slice::from_ref(&output)
+        );
+        super::create_fresh(&output).unwrap_err();
+        let preserved = output.join("existing");
+        write(&preserved, b"preserve").unwrap();
+        super::create_fresh(&output).unwrap_err();
+        super::create_fresh(&preserved).unwrap_err();
+        assert_eq!(read_to_string(&preserved).unwrap(), "preserve");
+        #[cfg(unix)]
+        {
+            let alias = workspace.path().join("alias");
+            std::os::unix::fs::symlink(&output, &alias).unwrap();
+            super::create_fresh(&alias).unwrap_err();
+        }
+    }
 
     #[test]
     fn notice_sources_must_be_real_files_or_directories() {
