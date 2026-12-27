@@ -221,6 +221,25 @@ mod tests {
     }
 
     #[test]
+    fn the_theme_refuses_the_four_layout_estimates() {
+        let header = "[masters.only.slots.body]";
+        let with = |key: &str| SMALL.replace(header, &format!("{header}\n{key} = 2"));
+        for key in ["max_items", "max_lines", "max_rows", "max_columns"] {
+            let found = parse(&with(key)).err();
+            let first = found.as_ref().and_then(|errors| errors.first());
+            assert_eq!(first.map(|d| d.code), Some(Code::ThemeSchema), "{key}");
+            let error = first.unwrap();
+            assert!(error.message.contains("unknown field"), "{error:?}");
+            assert!(error.message.contains(key), "{error:?}");
+            assert_eq!(error.notes, ["at `masters.only.slots.body` in the theme"]);
+            assert_eq!(error.helps.len(), 1);
+        }
+        for key in ["max_depth", "max_blocks"] {
+            parse(&with(key)).unwrap();
+        }
+    }
+
+    #[test]
     #[cfg_attr(miri, ignore = "the plain theme loads in minutes under Miri")]
     fn the_plain_theme_reads_into_its_masters_in_order() {
         assert_eq!(master_names(PLAIN), MASTER_NAMES);
