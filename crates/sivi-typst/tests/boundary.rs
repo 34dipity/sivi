@@ -673,6 +673,36 @@ fn a_text_baseline_can_fall_outside_its_labelled_frame() {
 }
 
 #[test]
+fn the_sample_tracks_each_weight_size_and_baseline_even_inside_a_clip() {
+    let source = format!(
+        "{PAGE}#set text(font: \"Montserrat\", fallback: false, top-edge: 0.88em, bottom-edge: -0.12em)\n\
+        #place(top + left, dy: 10pt)[#text(size: 10pt, weight: 400)[A]]\n\
+        #place(top + left, dy: 50pt)[#text(size: 10pt, weight: 900)[A]]\n\
+        #place(top + left, dy: 90pt)[#text(size: 20pt, weight: 400)[A]]\n\
+        #place(top + left, dy: 130pt, block(height: 12pt, clip: true)[#text(size: 20pt, weight: 900)[A]])\n\
+        #place(top + left, dy: 160pt, block(height: 2pt, clip: true)[#text(size: 20pt, weight: 900)[A]])"
+    );
+    let measured = measure(&build(&source).unwrap().document, &Expected::default()).unwrap();
+    let rows = [
+        (18_800, 9_290, 21_000),
+        (58_800, 48_770, 61_200),
+        (107_600, 88_580, 112_000),
+        (147_600, 127_540, 152_400),
+        (177_600, 157_540, 182_400),
+    ];
+    let text = &measured.leaves;
+    assert_eq!(text.len(), rows.len());
+    for (item, (pen, top, bottom)) in text.iter().zip(rows) {
+        assert_eq!(item.extent.origin.y.millipoints(), pen);
+        let sample = item.sample.unwrap();
+        assert_eq!(sample.origin.y.millipoints(), top);
+        assert_eq!(sample.bottom().unwrap().millipoints(), bottom);
+    }
+    assert_eq!(text[3].bounds.bottom(), Some(pt(142)));
+    assert_eq!(text[4].bounds.size.height, Length::ZERO);
+}
+
+#[test]
 fn a_clip_limits_glyph_ink_but_preserves_the_advance_and_the_labelled_frame() {
     let body = "#block(width: 80pt)[WWWW] <sivi-b-0>";
     let read = |clip| {
