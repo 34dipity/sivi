@@ -52,3 +52,28 @@ fn cargo_must_finish_and_report_exactly_one_sivi_binary() {
         products(&invalid).unwrap_err();
     }
 }
+
+#[test]
+fn cargo_keeps_macro_and_script_outputs_on_the_build_host() {
+    use xtask::dist::products;
+    let app = "out/aarch64-apple-darwin/release/sivi";
+    let binary = serde_json::json!({
+        "reason": "compiler-artifact", "package_id": "app",
+        "target": {"kind": ["bin"], "name": "sivi"},
+        "executable": app, "filenames": [app]
+    });
+    let done = r#"{"reason":"build-finished","success":true}"#;
+    for kind in ["proc-macro", "custom-build"] {
+        let unit = serde_json::json!({
+            "reason": "compiler-artifact", "package_id": "helper",
+            "target": {"kind": [kind], "name": "helper"},
+            "filenames": ["out/release/helper"]
+        });
+        let log = format!("{unit}\n{binary}\n{done}");
+        products(&log).unwrap();
+        for bad in ["out/aarch64-apple-darwin/release", "elsewhere"] {
+            let result = products(&log.replace("out/release", bad));
+            assert!(matches!(result, Err(e) if e.to_string().contains("location for helper")));
+        }
+    }
+}

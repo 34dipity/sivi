@@ -3,7 +3,7 @@
 mod build;
 
 use anyhow::{Context, Result};
-pub use build::{Products, products};
+pub use build::{Products, Role, products};
 use std::fmt;
 
 /// A platform covered by the archive checks.
