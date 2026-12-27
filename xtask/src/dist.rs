@@ -3,6 +3,7 @@
 mod assets;
 mod build;
 mod graph;
+mod inventory;
 mod notices;
 
 use crate::{
@@ -10,10 +11,11 @@ use crate::{
     tool::{self, Tool},
 };
 use anyhow::{Context, Result};
-pub use assets::licenses;
+pub use assets::{asset_components, licenses};
 use build::BINARY;
 pub use build::{Products, Role, products};
 pub use graph::{Build, Edges, Package, dependency_tree, reconcile};
+pub use inventory::{archive_inventory, validate_schema, verify_checksums, verify_references};
 pub use notices::{dependency_licenses, source_notices, third_party_notices};
 use std::{fmt, path::Path};
 

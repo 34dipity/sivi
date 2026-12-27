@@ -33,6 +33,10 @@ fn font(root: &Path, name: &str) -> Result<String> {
 ///
 /// Rejects an invalid asset or a missing, unreadable, or empty license.
 pub fn licenses(root: &Path) -> Result<BTreeMap<String, String>> {
+    Ok(checked_assets(root)?.0)
+}
+
+fn checked_assets(root: &Path) -> Result<(BTreeMap<String, String>, fonts::Manifest)> {
     for directory in DIRECTORIES {
         ensure!(
             fs::entry_kind(&root.join(directory))? == fs::Kind::Directory,
@@ -74,5 +78,38 @@ pub fn licenses(root: &Path) -> Result<BTreeMap<String, String>> {
     }
     fonts::verify(root)?;
     code_themes::verify(root)?;
-    Ok(files)
+    Ok((files, assets))
+}
+
+const TYPESETTER: &str = "sivi-typst";
+const THEME: &str = "sivi-theme";
+const FONT_LICENSE: &str = "OFL-1.1";
+const SCHEME_LICENSE: &str = "MIT";
+
+fn asset(name: &str, digest: &str, license: &str) -> serde_json::Value {
+    serde_json::json!({
+        "type":"file", "name":name, "bom-ref":format!("asset:sha256:{digest}"),
+        "hashes":[{"alg":"SHA-256","content":digest}],
+        "licenses":[{"license":{"id":license}}]
+    })
+}
+
+/// Lists the bundled files by the package that embeds them.
+///
+/// # Errors
+///
+/// Reports an incomplete asset set, a missing license, or an unreadable file.
+pub fn asset_components(root: &Path) -> Result<BTreeMap<&'static str, Vec<serde_json::Value>>> {
+    let (_, manifest) = checked_assets(root)?;
+    let mut faces = Vec::new();
+    for face in manifest.font {
+        let path = format!("{}/{}", fonts::DIRECTORY, face.file);
+        faces.push(asset(&path, &face.sha256, FONT_LICENSE));
+    }
+    let schemes = code_themes::SCHEMES;
+    let digest = fonts::digest(&fs::read(&root.join(schemes))?);
+    Ok(BTreeMap::from([
+        (TYPESETTER, faces),
+        (THEME, vec![asset(schemes, &digest, SCHEME_LICENSE)]),
+    ]))
 }
