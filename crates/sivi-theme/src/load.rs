@@ -1041,7 +1041,6 @@ fn slot(loader: &mut Loader, path: &str, name: &str, section: &SlotSection) -> O
         capacity: Capacity {
             blocks: section.max_blocks,
             depth: section.max_depth,
-            ..Capacity::default()
         },
         region: region?,
         text: text?,

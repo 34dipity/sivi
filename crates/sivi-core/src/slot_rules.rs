@@ -18,33 +18,20 @@ pub struct SlotGrammar {
     pub capacity: Capacity,
 }
 
-/// What the binder knows about a block: its kind and the measures the capacities bound.
+/// The facts a slot needs to admit a block.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct BlockFacts {
     pub kind: BlockKind,
-    /// How many items a list holds, over every level.
-    pub items: u32,
     /// How deep a list nests.
     pub depth: u32,
-    pub rows: u32,
-    pub columns: u32,
-    /// How many lines a code block holds.
-    pub lines: u32,
 }
 
 impl BlockFacts {
     /// The block kind and the nesting depth of a list.
     #[must_use]
     pub const fn new(kind: BlockKind, depth: u32) -> Self {
-        Self {
-            kind,
-            depth,
-            items: 0,
-            rows: 0,
-            columns: 0,
-            lines: 0,
-        }
+        Self { kind, depth }
     }
 }
 
