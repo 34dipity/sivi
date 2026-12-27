@@ -7,7 +7,7 @@ mod verify;
 use super::Target;
 use crate::tool::{self, Tool};
 use anyhow::{Context, Result};
-pub use contents::member_mode;
+pub use contents::{archive_files, member_mode};
 pub use linux::verify_elf;
 use std::path::Path;
 pub use verify::{check_executable, fixture_digest};

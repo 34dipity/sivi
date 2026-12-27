@@ -58,6 +58,42 @@ fn linux_archives_require_native_static_executables() {
 }
 
 #[test]
+fn archive_entries_require_the_executable_and_each_kind_of_license() {
+    use std::collections::BTreeMap;
+    use xtask::dist::archive_files;
+    let licenses = BTreeMap::from([
+        ("LICENSE-APACHE".to_owned(), "Apache".to_owned()),
+        ("LICENSE-MIT".to_owned(), "MIT".to_owned()),
+        ("themes/code/LICENSE".to_owned(), "colors".to_owned()),
+        ("fonts/Face-OFL.txt".to_owned(), "font".to_owned()),
+    ]);
+    let target = Target::WindowsX64;
+    let check = |documents| archive_files(target, vec![1, 2], documents, "credits".to_owned());
+    let entries = check(licenses.clone()).unwrap();
+    assert_eq!(entries.len(), 6);
+    assert_eq!(entries["sivi.exe"], [1, 2]);
+    assert_eq!(entries["THIRD-PARTY-NOTICES.txt"], b"credits");
+    for (name, text) in &licenses {
+        assert_eq!(entries[name], text.as_bytes());
+        let mut missing = licenses.clone();
+        missing.remove(name);
+        check(missing).unwrap_err();
+    }
+    for name in [
+        "fonts/FACE-OFL.txt",
+        "sivi.exe",
+        "THIRD-PARTY-NOTICES.txt",
+        "../data",
+    ] {
+        let mut invalid = licenses.clone();
+        invalid.insert(name.to_owned(), "text".to_owned());
+        check(invalid).unwrap_err();
+    }
+    archive_files(target, Vec::new(), licenses.clone(), "credits".to_owned()).unwrap_err();
+    archive_files(target, vec![1], licenses, " ".to_owned()).unwrap_err();
+}
+
+#[test]
 fn only_linux_uses_readelf_and_rejects_the_dynamic_test_executable() {
     use xtask::dist::verify_linkage;
     let directory = tempfile::tempdir().unwrap();

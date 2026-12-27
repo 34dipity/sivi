@@ -2,6 +2,7 @@
 
 use crate::{code_themes, dist::Target, fonts, fs};
 use anyhow::{Result, ensure};
+use std::collections::{BTreeMap, BTreeSet};
 
 const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
 const PROJECT_LICENSES: [&str; 2] = ["LICENSE-APACHE", "LICENSE-MIT"];
@@ -36,4 +37,58 @@ pub fn member_mode(target: Target, name: &str) -> Result<u32> {
         "unsupported archive path {name:?}"
     );
     Ok(fs::DOCUMENT_MODE)
+}
+
+fn validate_files(target: Target, files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
+    let mut folded = BTreeSet::new();
+    for (name, data) in files {
+        let mode = member_mode(target, name)?;
+        ensure!(
+            folded.insert(name.to_ascii_lowercase()),
+            "duplicate path {name}"
+        );
+        if mode == fs::DOCUMENT_MODE {
+            let text = std::str::from_utf8(data)?;
+            ensure!(
+                !text.trim().is_empty() && !text.contains('\0'),
+                "invalid document {name}"
+            );
+        } else {
+            ensure!(!data.is_empty(), "empty executable");
+        }
+    }
+    let required = [target.executable_name(), NOTICES, code_themes::LICENSE];
+    for name in required.into_iter().chain(PROJECT_LICENSES) {
+        ensure!(files.contains_key(name), "missing archive entry {name}");
+    }
+    ensure!(
+        files.keys().any(|name| font_license(name)),
+        "missing font license"
+    );
+    Ok(())
+}
+
+/// Collects the original bytes of each archive entry in file name order.
+///
+/// # Errors
+///
+/// Rejects missing files, invalid documents, or conflicting paths.
+pub fn archive_files(
+    target: Target,
+    program: Vec<u8>,
+    licenses: BTreeMap<String, String>,
+    notices: String,
+) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut files = BTreeMap::from([
+        (target.executable_name().to_owned(), program),
+        (NOTICES.to_owned(), notices.into_bytes()),
+    ]);
+    for (name, text) in licenses {
+        ensure!(
+            files.insert(name, text.into_bytes()).is_none(),
+            "duplicate archive entry"
+        );
+    }
+    validate_files(target, &files)?;
+    Ok(files)
 }
