@@ -870,12 +870,16 @@ fn timed_arguments(image: &str, arguments: &[OsString], deadline: &str) -> Resul
     Ok(result)
 }
 
-/// The image tag binds its recipe and the dependency lockfiles it consumes.
+/// Detects changes anywhere in the source tree during verification.
 ///
 /// # Errors
 ///
-/// Reports missing image inputs.
+/// Reports unreadable verification inputs.
 pub fn source_digest(root: &Path) -> Result<String> {
+    digest_matching(root, |_| true)
+}
+
+fn digest_matching(root: &Path, include: impl Fn(&str) -> bool) -> Result<String> {
     let listing = tool::capture(
         tool::repository(root).args([
             "ls-files",
@@ -888,7 +892,7 @@ pub fn source_digest(root: &Path) -> Result<String> {
     )?;
     let mut paths: Vec<&str> = listing
         .split('\0')
-        .filter(|path| !path.is_empty())
+        .filter(|path| !path.is_empty() && include(path))
         .collect();
     paths.sort_unstable();
     paths.dedup();
@@ -910,14 +914,44 @@ pub fn source_digest(root: &Path) -> Result<String> {
 }
 
 const TOOL_MANIFEST: &str = "verification/tools.toml";
+const WORKER_INPUTS: [&str; 16] = [
+    "Cargo.toml",
+    "Cargo.lock",
+    ".cargo/config.toml",
+    "xtask/",
+    "crates/sivi-core/",
+    "crates/sivi-theme/",
+    "crates/sivi-markdown/",
+    "crates/sivi-typst/Cargo.toml",
+    "crates/sivi-typst/src/lib.rs",
+    "crates/sivi/Cargo.toml",
+    "crates/sivi/src/lib.rs",
+    "crates/sivi/src/main.rs",
+    "fuzz/",
+    "themes/",
+    "fonts/catalog.toml",
+    TOOL_MANIFEST,
+];
+const DOCKER_IGNORE: &str = ".dockerignore";
 
-/// Bind the Rust image to the checkout and the build arguments embedded in the builder.
+fn worker_input(path: &str) -> bool {
+    path == DOCKER_IGNORE
+        || WORKER_INPUTS.iter().any(|&input| {
+            if input.ends_with('/') {
+                path.starts_with(input)
+            } else {
+                path == input
+            }
+        })
+}
+
+/// Bind the Rust image to its build inputs and the pins in the builder.
 ///
 /// # Errors
 ///
 /// Reports missing source inputs or a builder compiled from a different tool manifest.
 pub fn rust_image(root: &Path) -> Result<String> {
-    let source = source_digest(root)?;
+    let source = digest_matching(root, worker_input)?;
     ensure!(
         fs::read(&root.join(TOOL_MANIFEST))? == include_bytes!("../../verification/tools.toml"),
         "{TOOL_MANIFEST} changed since the builder was compiled"
@@ -1272,6 +1306,61 @@ pub fn boundary(root: &Path, probe: &str) -> Result<u8> {
 mod tests {
     use super::{finish, timed_arguments};
     use std::ffi::OsString;
+
+    #[test]
+    fn only_worker_inputs_invalidate_the_rust_image() {
+        let source = tempfile::tempdir().unwrap();
+        let root = source.path();
+        crate::tool::succeed(
+            crate::tool::repository(root).args(["init", "--quiet"]),
+            "git",
+        )
+        .unwrap();
+        crate::fs::write(
+            &root.join("verification/tools.toml"),
+            include_bytes!("../../verification/tools.toml"),
+        )
+        .unwrap();
+
+        let original = super::rust_image(root).unwrap();
+        for unrelated in [
+            "docs/verification/proofs.md",
+            "fixtures/example/deck.pdf",
+            "xtask-copy/src/lib.rs",
+            "verification/tools.toml.bak",
+        ] {
+            let before = super::source_digest(root).unwrap();
+            crate::fs::write(&root.join(unrelated), b"guide").unwrap();
+            assert_eq!(super::rust_image(root).unwrap(), original);
+            assert_ne!(super::source_digest(root).unwrap(), before);
+        }
+
+        for input in [
+            "Cargo.toml",
+            "Cargo.lock",
+            ".cargo/config.toml",
+            ".dockerignore",
+            "xtask/src/containers.rs",
+            "xtask/proofs/rust/Dockerfile",
+            "xtask/proofs/fuzz-fixture/Cargo.lock",
+            "xtask/proofs/kani-negative/Cargo.lock",
+            "xtask/proofs/miri-fixture/Cargo.lock",
+            "xtask/proofs/mutants-fixture/Cargo.lock",
+            "fuzz/Cargo.lock",
+            "crates/sivi-core/src/lib.rs",
+            "crates/sivi-theme/src/lib.rs",
+            "crates/sivi-markdown/src/lib.rs",
+            "crates/sivi-typst/Cargo.toml",
+            "crates/sivi/Cargo.toml",
+            "fonts/catalog.toml",
+            "themes/code/schemes.toml",
+        ] {
+            crate::fs::write(&root.join(input), b"old").unwrap();
+            let before = super::rust_image(root).unwrap();
+            crate::fs::write(&root.join(input), b"new").unwrap();
+            assert_ne!(super::rust_image(root).unwrap(), before, "{input}");
+        }
+    }
 
     #[test]
     fn the_rust_image_rejects_a_stale_builder() {
