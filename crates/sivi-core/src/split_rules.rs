@@ -4,7 +4,6 @@
 
 use crate::fit_rules::{Fit, fit};
 use crate::length::Length;
-use core::borrow::Borrow;
 
 /// Where the content can be split.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -21,14 +20,14 @@ pub enum SplitVerdict {
 ///
 /// Each bottom edge is relative to the start of the region.
 /// The edges must never decrease.
+/// A slice iterator reads stored values without calling code from the adapter.
 #[must_use]
 pub fn split_point(
-    bottoms: impl IntoIterator<Item: Borrow<Length>, IntoIter: ExactSizeIterator>,
+    bottoms: core::slice::Iter<'_, Length>,
     available: Length,
     epsilon: Length,
 ) -> SplitVerdict {
-    let edges = bottoms.into_iter().map(|edge| *edge.borrow());
-    split_by_bottoms(edges, available, epsilon)
+    split_by_bottoms(bottoms.copied(), available, epsilon)
 }
 
 fn split_by_bottoms(
@@ -109,7 +108,7 @@ mod proofs {
                 .get(index)
                 .is_some_and(|prefix| fit(*prefix, available, epsilon) == Fit::Fits)
         };
-        let found = split_point(prefixes.iter().copied(), available, epsilon);
+        let found = split_point(prefixes.iter(), available, epsilon);
         match found {
             SplitVerdict::AllFit => {
                 assert!(
@@ -233,7 +232,7 @@ mod tests {
                     Length::ZERO
                 }
             });
-            let verdict = split_point(&mut bottoms, available, tolerance);
+            let verdict = super::split_by_bottoms(&mut bottoms, available, tolerance);
             assert_eq!(verdict, expected);
             assert_eq!(bottoms.len(), COUNT.saturating_sub(first.saturating_add(1)));
         }
@@ -244,23 +243,26 @@ mod tests {
         let prefixes = millipoints(&[100_000, 200_000, 300_000, 400_000]);
         let unit = |points: i64| Length::from_points(points).unwrap();
         assert_eq!(
-            split_point(&prefixes, unit(250), EPSILON),
+            split_point(prefixes.iter(), unit(250), EPSILON),
             SplitVerdict::SplitAfter(1)
         );
         assert_eq!(
-            split_point(&prefixes, unit(400), EPSILON),
+            split_point(prefixes.iter(), unit(400), EPSILON),
             SplitVerdict::AllFit
         );
         assert_eq!(
-            split_point(&prefixes, unit(50), EPSILON),
+            split_point(prefixes.iter(), unit(50), EPSILON),
             SplitVerdict::NothingFits
         );
         assert_eq!(
-            split_point(&prefixes, unit(100), EPSILON),
+            split_point(prefixes.iter(), unit(100), EPSILON),
             SplitVerdict::SplitAfter(0)
         );
         let empty: &[Length] = &[];
-        assert_eq!(split_point(empty, unit(0), EPSILON), SplitVerdict::AllFit);
+        assert_eq!(
+            split_point(empty.iter(), unit(0), EPSILON),
+            SplitVerdict::AllFit
+        );
     }
 
     #[test]
@@ -268,7 +270,7 @@ mod tests {
         let prefixes = millipoints(&[10, 20, 30]);
         let limit = Length::from_millipoints(25);
         assert_eq!(
-            split_point(&prefixes, limit, Length::ZERO),
+            split_point(prefixes.iter(), limit, Length::ZERO),
             SplitVerdict::SplitAfter(1)
         );
     }

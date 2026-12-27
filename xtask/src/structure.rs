@@ -511,6 +511,34 @@ mod tests {
     }
 
     #[test]
+    fn the_public_split_reads_a_slice_of_prepared_lengths() {
+        let source = include_str!("../../crates/sivi-core/src/split_rules.rs");
+        let file = syn::parse_file(source).unwrap();
+        let input = file.items.iter().find_map(|item| {
+            if let syn::Item::Fn(function) = item
+                && function.sig.ident == "split_point"
+                && function.sig.generics.params.is_empty()
+                && let Some(syn::FnArg::Typed(input)) = function.sig.inputs.first()
+                && let syn::Type::Path(ty) = input.ty.as_ref()
+            {
+                Some(&ty.path)
+            } else {
+                None
+            }
+        });
+        let path = input.map(|path| {
+            path.segments
+                .iter()
+                .map(|part| part.ident.to_string())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            path.as_deref(),
+            Some(["core", "slice", "Iter"].map(String::from).as_slice())
+        );
+    }
+
+    #[test]
     fn the_character_proof_keeps_the_string_writer_in_native_tests() {
         use syn::visit::Visit;
 

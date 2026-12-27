@@ -103,8 +103,8 @@ impl Prefixes {
         Ok(Self(heights))
     }
 
-    pub(crate) fn bottoms(&self) -> impl ExactSizeIterator<Item = Length> {
-        self.0.iter().copied()
+    pub(crate) fn bottoms(&self) -> core::slice::Iter<'_, Length> {
+        self.0.iter()
     }
 
     #[must_use]
@@ -281,7 +281,7 @@ mod tests {
         let mut bottoms = prefixes.bottoms();
         for (index, height) in heights.into_iter().enumerate() {
             assert_eq!(bottoms.len(), heights.len().saturating_sub(index));
-            assert_eq!(bottoms.next(), Some(height));
+            assert_eq!(bottoms.next(), Some(&height));
         }
         assert_eq!(bottoms.len(), 0);
         assert_eq!(bottoms.next(), None);
