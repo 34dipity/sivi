@@ -21,6 +21,7 @@ Z3_VERSION = "5.1.0"
 Z3_SHA256 = "f47be8d27d3230e823bf1eeede2fe0abaca55bb78d0b59974370e6689a92284a"
 
 [quint]
+LOCK_SHA256 = "b7b5692ece86096c357792a3d287c212858768a8ca5f6ba47e6f53c5770824a1"
 JAVA_IMAGE = "docker.io/library/eclipse-temurin:27-jre@sha256:8f8cfda6393f63a029dbe83ceda4c19a31d268184662e96d9641f57afdaf870b"
 NODE_IMAGE = "docker.io/library/node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530"
 APALACHE_VERSION = "0.62.4"
