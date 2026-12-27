@@ -26,7 +26,7 @@ A deadline per harness penalizes slower hosts.
 
 ## Consequences
 
-The [release gate](run-heavy-verification-at-the-release-gate.md) needs `cgroup v2` and trusts kernel accounting and [rootless BuildKit](https://github.com/moby/buildkit/blob/v0.34.1/docs/rootless.md).
+The [release gate](run-heavy-verification-at-the-release-gate.md) needs `cgroup v2` and trusts kernel accounting and [rootless BuildKit](https://github.com/moby/buildkit/blob/v0.35.2/docs/rootless.md).
 
 ## Confirmation
 

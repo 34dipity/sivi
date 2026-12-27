@@ -1,4 +1,6 @@
-FROM docker.io/library/rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS worker
+FROM docker.io/library/rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS toolchain
+
+FROM toolchain AS worker
 
 ENV CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
 WORKDIR /source
@@ -36,7 +38,7 @@ FROM worker AS boundary
 ENV CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=/out/build TMPDIR=/out/tmp
 RUN mkdir -p /out/tmp
 
-FROM docker.io/library/rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS tools
+FROM toolchain AS tools
 
 ENV CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
 WORKDIR /source

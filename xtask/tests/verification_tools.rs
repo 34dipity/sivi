@@ -150,7 +150,7 @@ fn the_recipes_consume_their_pins_without_defaults() {
             let mut words = base.split_ascii_whitespace();
             let image = words.next().unwrap();
             if !stages.contains(image) {
-                images.insert(image);
+                assert!(images.insert(image));
             }
             if let Some(keyword) = words.next() {
                 assert_eq!(keyword, "AS");
