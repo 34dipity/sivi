@@ -80,3 +80,22 @@ fn only_linux_uses_readelf_and_rejects_the_dynamic_test_executable() {
         assert!(matches!(result, Err(e) if e.to_string().contains("without an interpreter")));
     }
 }
+
+#[test]
+fn the_extracted_compiler_must_report_its_version_and_repeat_the_pdf() {
+    use xtask::{dist::fixture_digest, fonts};
+    let version = format!("sivi {}\n", env!("CARGO_PKG_VERSION"));
+    let document = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n";
+    let changed = b"%PDF-1.7\n2 0 obj\n<<>>\nendobj\n%%EOF\n";
+    let digest = fixture_digest(&version, document, document).unwrap();
+    assert_eq!(digest, fonts::digest(document));
+    for invalid in ["", "sivi", "sivi 999.0.0", "another 0.0.0"] {
+        let result = fixture_digest(invalid, document, document);
+        assert!(matches!(result, Err(e) if e.to_string().contains("version")));
+    }
+    for malformed in [b"".as_slice(), b"%PDF-1.7", b"%%EOF\n"] {
+        fixture_digest(&version, malformed, malformed).unwrap_err();
+    }
+    let result = fixture_digest(&version, document, changed);
+    assert!(matches!(result, Err(e) if e.to_string().contains("different")));
+}

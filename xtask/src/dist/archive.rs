@@ -1,12 +1,14 @@
 //! Build and check each archive on its native platform.
 
 mod linux;
+mod verify;
 
 use super::Target;
 use crate::tool::{self, Tool};
 use anyhow::{Context, Result};
 pub use linux::verify_elf;
 use std::path::Path;
+pub use verify::fixture_digest;
 
 /// Checks static linking for Linux archives on the native runner.
 ///
