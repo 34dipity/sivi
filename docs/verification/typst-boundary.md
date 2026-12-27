@@ -49,7 +49,9 @@ It returns a `ReadBackError` for a missing or duplicate marker, a box without a 
 It also rejects decreasing cumulative heights, lengths with an `em` component, and lengths beyond the core's range.
 
 The [core](../../crates/sivi-core/src/report.rs) matches each measurement to its slide and region.
-A missing or repeated record produces `E0902` even if the total number of records matches the request.
+The core reports `E0902` for each requested region with no measurement or more than one measurement.
+The check applies even when the record count matches the request.
+The core reports `E0001` once for each unexpected combination of slide and region, including repeated entries.
 A misplaced frame produces `E0903` and names the expected vertical position.
 
 The available height minus the measured height gives the spare height, with a minimum of zero.
