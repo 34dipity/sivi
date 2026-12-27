@@ -12,7 +12,11 @@ use std::collections::{BTreeMap, BTreeSet};
 /// # Errors
 ///
 /// Rejects a mismatched package identity or an invalid license expression.
-pub fn package_component(package: &Package, raw: &Value, roles: &BTreeSet<Role>) -> Result<Value> {
+pub(super) fn package_component(
+    package: &Package,
+    raw: &Value,
+    roles: &BTreeSet<Role>,
+) -> Result<Value> {
     let key = package.key();
     let kind = if package.name == BINARY {
         "application"

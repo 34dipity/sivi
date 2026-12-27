@@ -3,11 +3,70 @@
 mod components;
 mod graph;
 
-use anyhow::{Result, ensure};
-pub use components::{package_component, verify_checksums};
-pub use graph::{compose, verify_dependencies};
+use anyhow::{Context, Result, ensure};
+use components::package_component;
+pub use components::verify_checksums;
+pub use graph::compose;
+use graph::verify_dependencies;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Generated {
+    bom_format: String,
+    spec_version: String,
+    version: u32,
+    metadata: Metadata<serde_json::Value>,
+    components: Vec<serde_json::Value>,
+}
+
+/// Selects the components that produced the executable and its build tools.
+///
+/// # Errors
+///
+/// Rejects the wrong format, a missing package or edge, and inconsistent package data.
+pub fn selected_packages(
+    build: &super::Build,
+    document: &str,
+    lockfile: &str,
+) -> Result<BTreeMap<String, serde_json::Value>> {
+    let report: Generated = serde_json::from_str(document)?;
+    let app = &report.metadata.component;
+    ensure!(
+        report.bom_format == "CycloneDX"
+            && report.spec_version == graph::SPEC_VERSION
+            && report.version == 1
+            && app["name"] == super::BINARY
+            && app["type"] == "application",
+        "unexpected Cargo inventory"
+    );
+    verify_checksums(document, lockfile)?;
+    verify_dependencies(document, build.edges())?;
+    let mut selected = BTreeMap::new();
+    for entry in std::iter::once(app).chain(&report.components) {
+        let name = entry["name"].as_str().context("package name")?;
+        let version = entry["version"].as_str().context("package version")?;
+        let key = format!("{name}@{version}");
+        if let Some(package) = build.packages().get(&key) {
+            let roles = build
+                .products()
+                .roles()
+                .get(&package.id)
+                .context("package role")?;
+            ensure!(
+                (entry == app) == (package.id == build.products().executable().0),
+                "wrong inventory root"
+            );
+            selected.insert(key, package_component(package, entry, roles)?);
+        }
+    }
+    ensure!(
+        selected.len() == build.packages().len(),
+        "incomplete component selection"
+    );
+    Ok(selected)
+}
 
 #[derive(Deserialize)]
 struct Document<T> {
@@ -81,6 +140,46 @@ mod tests {
     use super::verify_dependencies;
     use crate::dist::dependency_tree;
     use serde_json::json;
+
+    #[test]
+    fn the_build_selects_only_compiled_components_from_the_cargo_report() {
+        use super::selected_packages;
+        use crate::dist::{products, reconcile};
+
+        let path = "out/aarch64-apple-darwin/release/sivi";
+        let message = json!({
+            "reason":"compiler-artifact","package_id":"root","filenames":[path],
+            "executable":path,"target":{"kind":["bin"],"name":"sivi"}
+        });
+        let done = r#"{"reason":"build-finished","success":true}"#;
+        let compiled = products(&format!("{message}\n{done}")).unwrap();
+        let metadata = json!({
+            "packages":[{"id":"root","name":"sivi","version":"1","source":null,
+                "manifest_path":"Cargo.toml","targets":[{"kind":["bin"]}]}],
+            "resolve":{"nodes":[{"id":"root","deps":[]}]}
+        });
+        let build = reconcile(compiled, &metadata.to_string(), "0|sivi v1").unwrap();
+        let lock = "[[package]]\nname='sivi'\nversion='1'\n[[package]]\nname='extra'\nversion='2'";
+        let app = "path+file:///tmp/sivi#1";
+        let extra = "path+file:///tmp/extra#2";
+        let report = json!({
+            "bomFormat":"CycloneDX","specVersion":"1.5","version":1,
+            "metadata":{"component":{"name":"sivi","version":"1","bom-ref":app,
+                "type":"application","licenses":[{"expression":"MIT"}]}},
+            "components":[{"name":"extra","version":"2","bom-ref":extra}],
+            "dependencies":[{"ref":app,"dependsOn":[extra]},{"ref":extra}]
+        })
+        .to_string();
+        let result = selected_packages(&build, &report, lock).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(result["sivi@1"]["bom-ref"], "workspace:sivi@1");
+        for wrong in [
+            report.replace("1.5", "1.6"),
+            report.replace("application", "library"),
+        ] {
+            selected_packages(&build, &wrong, lock).unwrap_err();
+        }
+    }
 
     #[test]
     fn compiled_dependencies_are_a_subset_of_the_all_target_inventory() {

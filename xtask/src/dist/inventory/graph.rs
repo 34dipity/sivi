@@ -6,7 +6,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-const SPEC_VERSION: &str = "1.5";
+pub(super) const SPEC_VERSION: &str = "1.5";
 const TARGET_PROPERTY: &str = "cdx:rustc:sbom:target:triple";
 
 fn portable(text: &str) -> bool {
@@ -95,7 +95,7 @@ pub fn compose(
 /// # Errors
 ///
 /// Rejects missing edges and ambiguous or missing packages.
-pub fn verify_dependencies(document: &str, compiled: &Edges) -> Result<()> {
+pub(super) fn verify_dependencies(document: &str, compiled: &Edges) -> Result<()> {
     verify_references(document)?;
     let report: Document<Component> = serde_json::from_str(document)?;
     let mut names = BTreeMap::new();
