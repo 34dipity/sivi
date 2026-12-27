@@ -11,7 +11,7 @@ use crate::image::{self, MIN_PIXELS_PER_INCH};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect, Size};
 use crate::measure::{
-    Expected, Held, ItemKind, Leaf, Measurement, PageNumber, PrintedRaster, RegionMeasure,
+    Expected, Held, ItemKind, Leaf, Measurement, PageNumber, Prefixes, PrintedRaster, RegionMeasure,
 };
 use crate::protocol::{BoxIndex, MeasureLabel, RegionIndex, SlideIndex};
 use crate::span::Span;
@@ -83,6 +83,7 @@ struct Site<'a> {
 #[derive(Clone, Copy)]
 enum BlockContent<'a> {
     Whole,
+    Quote,
     ListItem(&'a Span),
     TableCell(usize),
     CodeLine(usize),
@@ -144,6 +145,24 @@ impl Site<'_> {
         ) != Fit::Fits
     }
 
+    /// A placement includes the gaps above each block and the shift of the whole stack.
+    fn block_bottoms(&self) -> Option<Prefixes> {
+        let mut edges = Vec::with_capacity(self.region.blocks.len());
+        for item in &self.boxes {
+            if !matches!(item.content, BlockContent::Whole) {
+                continue;
+            }
+            if item.part != edges.len() {
+                return None;
+            }
+            edges.push(item.frame.bottom()?.checked_sub(self.frame.origin.y)?);
+        }
+        if edges.len() != self.region.blocks.len() {
+            return None;
+        }
+        Prefixes::new(edges).ok()
+    }
+
     /// How much of the slot remains for code after the two horizontal insets.
     const fn code_room(&self, padding: Length) -> Length {
         self.bounds
@@ -165,9 +184,10 @@ impl Site<'_> {
             let drawn = Leaf::excess(&item.items, item.frame, bleed);
             let content = item.content;
             let by = match content {
-                BlockContent::Whole | BlockContent::TableCell(_) | BlockContent::ListItem(_) => {
-                    drawn
-                }
+                BlockContent::Whole
+                | BlockContent::Quote
+                | BlockContent::TableCell(_)
+                | BlockContent::ListItem(_) => drawn,
                 BlockContent::CodeLine(_) => drawn.max(item.frame.size.width.saturating_sub(room)),
             };
             if fit(by, Length::ZERO, EPSILON) != Fit::Fits {
@@ -326,6 +346,7 @@ impl<'a> Reporter<'a> {
         let boxes = drawn.filter_map(|(position, (held, drawn))| {
             let (around, part, content) = match held.holds {
                 Held::Block(indexed, part) => (indexed, part, BlockContent::Whole),
+                Held::Quote(indexed, part) => (indexed, part, BlockContent::Quote),
                 Held::ListItem(indexed, part, ref span) => {
                     (indexed, part, BlockContent::ListItem(span))
                 }
@@ -435,7 +456,13 @@ impl<'a> Reporter<'a> {
         found
     }
 
-    fn vertical_overflow(&mut self, site: &Site<'_>, by: Length, roomier: Vec<String>) {
+    fn vertical_overflow(
+        &mut self,
+        site: &Site<'_>,
+        bottoms: &Prefixes,
+        by: Length,
+        roomier: Vec<String>,
+    ) {
         let required = site.measure.required;
         let bounds = site.bounds;
         let mut diagnostic = Diagnostic::new(
@@ -472,7 +499,7 @@ impl<'a> Reporter<'a> {
             }
         }
         let blocks = site.region.blocks.len();
-        match split_point(site.measure.prefixes.bottoms(), bounds.size.height, EPSILON) {
+        match split_point(bottoms.bottoms(), bounds.size.height, EPSILON) {
             SplitVerdict::AllFit => {}
             SplitVerdict::SplitAfter(last) => {
                 let moved = blocks.saturating_sub(last.saturating_add(1));
@@ -519,9 +546,10 @@ impl<'a> Reporter<'a> {
             .filter(|item| item.part == part)
             .filter_map(|item| match item.content {
                 BlockContent::CodeLine(line) => Some((line, item.frame.size.width)),
-                BlockContent::Whole | BlockContent::TableCell(_) | BlockContent::ListItem(_) => {
-                    None
-                }
+                BlockContent::Whole
+                | BlockContent::Quote
+                | BlockContent::TableCell(_)
+                | BlockContent::ListItem(_) => None,
             });
         if let Some((line, width)) = lines.max_by_key(|(_, width)| *width) {
             let room = site.code_room(self.theme.code.padding);
@@ -617,6 +645,10 @@ impl<'a> Reporter<'a> {
             ));
             return;
         };
+        let Some(bottoms) = site.block_bottoms() else {
+            self.disagreement(&site);
+            return;
+        };
         if site.astray() {
             self.disagreement(&site);
             return;
@@ -629,7 +661,7 @@ impl<'a> Reporter<'a> {
                 } else {
                     Vec::new()
                 };
-                self.vertical_overflow(&site, by, roomier);
+                self.vertical_overflow(&site, &bottoms, by, roomier);
             }
             Fit::Fits => {
                 self.page_edges(&site, &excesses);
@@ -756,7 +788,11 @@ impl<'a> Reporter<'a> {
                     .resolution_warning(path)?
                     .note(String::from("the theme names the image"))
             }
-            Held::Region(_) | Held::Cell(..) | Held::CodeLine(..) | Held::ListItem(..) => {
+            Held::Region(_)
+            | Held::Quote(..)
+            | Held::Cell(..)
+            | Held::CodeLine(..)
+            | Held::ListItem(..) => {
                 return None;
             }
         };
@@ -793,6 +829,7 @@ impl<'a> Reporter<'a> {
                 Held::Region(_)
                 | Held::Block(..)
                 | Held::Cell(..)
+                | Held::Quote(..)
                 | Held::CodeLine(..)
                 | Held::ListItem(..) => continue,
                 Held::Backdrop(_) => None,
@@ -948,7 +985,7 @@ impl<'a> Reporter<'a> {
                 "a table cell",
                 "shorten the entry or use a master with a wider slot",
             ),
-            BlockContent::Whole | BlockContent::CodeLine(_) => (
+            BlockContent::Whole | BlockContent::Quote | BlockContent::CodeLine(_) => (
                 "content",
                 "shorten the text, resize the image, or use a master with a wider slot",
             ),
@@ -1064,7 +1101,7 @@ mod tests {
     use crate::length::{Length, Point, Rect, Size};
     use crate::measure::{
         Expected, ExpectedBox, Held, ItemKind, Leaf, Measurement, MissingGlyph, PageCount,
-        PageNumber, PlacedBox, Prefixes, RegionMeasure,
+        PageNumber, PlacedBox, RegionMeasure,
     };
     use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
     use crate::span::Span;
@@ -1219,12 +1256,11 @@ mod tests {
         }
     }
 
-    fn region(required: i64, prefixes: &[i64]) -> RegionMeasure {
+    fn region(required: i64) -> RegionMeasure {
         RegionMeasure {
             slide: SlideIndex(0),
             region: RegionIndex(0),
             required: mp(required),
-            prefixes: Prefixes::new(prefixes.iter().map(|height| mp(*height)).collect()).unwrap(),
         }
     }
 
@@ -1265,7 +1301,7 @@ mod tests {
     fn repeated(slides: u32, leaves: Vec<Leaf>) -> Measurement {
         let records = (0..slides).map(|index| RegionMeasure {
             slide: SlideIndex(index),
-            ..region(40_000, &[40_000])
+            ..region(40_000)
         });
         let pages =
             (0..slides).map(|index| (SlideIndex(index), PageNumber(index.saturating_add(1))));
@@ -1348,31 +1384,102 @@ mod tests {
     }
 
     #[test]
+    fn split_heights_exclude_the_vertical_shift_but_keep_the_gap() {
+        let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
+        let theme = theme();
+        let requested = measurement(vec![region(40_000)], Vec::new());
+        let (bound, expected, mut actual) = layout(&theme, &deck, &requested);
+        for (part, top, height) in [(0, 30_000, 9_000), (1, 43_000, 27_000)] {
+            let (i, _) = expected
+                .find(SlideIndex(0), Held::Block(RegionIndex(0), part))
+                .unwrap();
+            actual.boxes[i.0].frame.origin.y = mp(top);
+            actual.boxes[i.0].frame.size.height = mp(height);
+        }
+        let reporter = super::Reporter {
+            theme: &theme,
+            deck: &deck,
+            bound: &bound,
+            measured: Measured {
+                expected: &expected,
+                measurement: &actual,
+            },
+            items: actual.by_owner(),
+            diagnostics: Vec::new(),
+        };
+        let site = reporter.site(&actual.regions[0]).unwrap();
+        assert_eq!(site.frame.origin.y, mp(30_000));
+        assert_eq!(
+            site.block_bottoms().unwrap().as_slice(),
+            [mp(9000), mp(40_000)]
+        );
+    }
+
+    #[test]
     fn content_that_fits_earns_nothing_and_a_nearly_full_region_a_warning() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
         let fits = measurement(
-            vec![region(50_000, &[20_000, 50_000])],
+            vec![region(50_000)],
             vec![leaf((0, 25_000), (100_000, 20_000))],
         );
         assert_eq!(report(&deck, &fits), Vec::new());
-        let nearly = measurement(vec![region(96_000, &[50_000, 96_000])], Vec::new());
+        let nearly = measurement(vec![region(96_000)], Vec::new());
         let found = report(&deck, &nearly);
         assert_eq!(found[0].code, Code::NearlyFull);
         assert!(found[0].message.contains("96%"), "{}", found[0].message);
     }
 
-    #[test]
-    fn a_taller_content_names_the_excess_the_lines_and_the_split() {
+    fn three_blocks_with_bottoms(bottoms: [i64; 3], middle: Held) -> Vec<Diagnostic> {
         let deck = deck(vec![
             paragraph(1, "a"),
             paragraph(3, "b"),
             paragraph(5, "c"),
         ]);
-        let tall = measurement(
-            vec![region(182_800, &[60_000, 120_000, 182_800])],
-            Vec::new(),
-        );
-        let found = report(&deck, &tall);
+        let theme = theme();
+        let tall = measurement(vec![region(182_800)], Vec::new());
+        let (bound, mut expected, mut placed) = layout(&theme, &deck, &tall);
+        for (part, bottom) in bottoms.into_iter().enumerate() {
+            let (index, _) = expected
+                .find(SlideIndex(0), Held::Block(RegionIndex(0), part))
+                .unwrap();
+            placed.boxes[index.0].frame.size.height = mp(bottom);
+        }
+        let (index, _) = expected
+            .find(SlideIndex(0), Held::Block(RegionIndex(0), 1))
+            .unwrap();
+        expected.boxes[index.0].holds = middle;
+        let measured = Measured {
+            expected: &expected,
+            measurement: &placed,
+        };
+        diagnose(&theme, &deck, &bound, measured)
+    }
+
+    #[test]
+    fn split_advice_uses_each_placed_block_once_in_order() {
+        let at = |n| Held::Block(RegionIndex(0), n);
+        for (second, count) in [(100_010, 1), (100_011, 2)] {
+            let found = three_blocks_with_bottoms([100_010, second, 182_800], at(1));
+            assert_eq!(found.len(), 1, "{found:?}");
+            let note = format!("move the last {count} of the 3 blocks to another slide");
+            let moved = found[0].helps.iter().find(|h| h.starts_with("move "));
+            assert_eq!(moved, Some(&note));
+        }
+        for (second, label) in [
+            (50_000, at(1)),
+            (80_000, at(0)),
+            (80_000, Held::Quote(RegionIndex(0), 1)),
+        ] {
+            let found = three_blocks_with_bottoms([60_000, second, 182_800], label);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::OracleDisagreement);
+        }
+    }
+
+    #[test]
+    fn a_taller_content_names_the_excess_the_lines_and_the_split() {
+        let found =
+            three_blocks_with_bottoms([60_000, 120_000, 182_800], Held::Block(RegionIndex(0), 1));
         assert_eq!(found.len(), 1, "{found:?}");
         let overflow = &found[0];
         assert_eq!(overflow.code, Code::VerticalOverflow);
@@ -1428,7 +1535,7 @@ mod tests {
     }
 
     fn code_frames(theme: &Theme, deck: &Deck, widths: &[i64]) -> Measurement {
-        let initial = measurement(vec![region(50_000, &[50_000])], Vec::new());
+        let initial = measurement(vec![region(50_000)], Vec::new());
         let (_, expected, mut measured) = layout(theme, deck, &initial);
         for (item, placed) in expected.boxes.iter().zip(&mut measured.boxes) {
             if let Held::CodeLine(_, _, line) = item.holds {
@@ -1501,7 +1608,7 @@ mod tests {
     fn each_block_answers_for_the_widest_item_of_its_own_box() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
         let found = |items: Vec<Leaf>| {
-            let content = region(50_000, &[20_000, 50_000]);
+            let content = region(50_000);
             let found = report(&deck, &measurement(vec![content], items));
             let seen = found.iter().map(|found| {
                 assert_eq!(found.code, Code::HorizontalOverflow);
@@ -1547,7 +1654,7 @@ mod tests {
                 bounds: leaf((left, top), (30_000, 500)).bounds,
                 ..leaf((0, 0), (30_000, 0))
             };
-            let content = region(20_000, &[20_000]);
+            let content = region(20_000);
             report(&deck, &measurement(vec![content], vec![mark]))
         };
         assert_eq!(found(-10, -10), Vec::new());
@@ -1578,7 +1685,7 @@ mod tests {
             ..leaf((left, top), (30_000, 0))
         };
         let found = |items: Vec<Leaf>| {
-            let content = region(50_000, &[20_000, 50_000]);
+            let content = region(50_000);
             report_on(&theme, &deck, &measurement(vec![content], items))
         };
         let low = mark(0, PAGE_HEIGHT - 1_000, PAGE_HEIGHT + 2_000);
@@ -1603,7 +1710,7 @@ mod tests {
     #[test]
     fn a_centered_line_counts_both_ends_even_when_different_runs_draw_them() {
         let deck = deck(vec![paragraph(1, "ab")]);
-        let content = region(40_000, &[40_000]);
+        let content = region(40_000);
         let runs = vec![
             leaf((-7_000, 0), (207_000, 0)),
             leaf((200_000, 0), (207_000, 0)),
@@ -1633,7 +1740,7 @@ mod tests {
     fn a_frame_must_match_both_sides_of_the_declared_box() {
         let deck = deck(vec![paragraph(1, "a")]);
         let found = |x, width| {
-            let mut measured = measurement(vec![region(40_000, &[40_000])], Vec::new());
+            let mut measured = measurement(vec![region(40_000)], Vec::new());
             let frame = leaf((x, 30_000), (width, 40_000)).bounds;
             let page = PageNumber(1);
             measured.boxes = vec![PlacedBox { page, frame }; 2];
@@ -1675,7 +1782,7 @@ mod tests {
             slot.valign = align;
             slot.region.origin.y = mp(17_000);
             for delta in [-11_i64, -10, 0, 10, 11] {
-                let mut actual = measurement(vec![region(height, &[height])], Vec::new());
+                let mut actual = measurement(vec![region(height)], Vec::new());
                 let frame = leaf((0, 17_000 + shift + delta), (REGION_WIDTH, height)).bounds;
                 actual.boxes = vec![
                     PlacedBox {
@@ -1708,7 +1815,7 @@ mod tests {
     fn a_frame_apart_from_the_measure_is_a_defect() {
         let deck = deck(vec![paragraph(1, "a")]);
         let codes = |required: i64, top: i64, height: i64| {
-            let content = region(required, &[required]);
+            let content = region(required);
             let mut measured = measurement(vec![content], Vec::new());
             let frame = leaf((0, top), (REGION_WIDTH, height)).bounds;
             let page = PageNumber(1);
@@ -1782,7 +1889,7 @@ mod tests {
         let deck = deck_of(shown.to_vec());
         let contents = [0, 1].map(|index| RegionMeasure {
             slide: SlideIndex(index),
-            ..region(40_000, &[40_000])
+            ..region(40_000)
         });
         let (whole_region, unknown) = (Some(BoxIndex(3)), Some(BoxIndex(4)));
         for (owner, x, y) in [
@@ -1817,7 +1924,7 @@ mod tests {
             owner: None,
             ..wide.clone()
         };
-        let measured = measurement(vec![region(120_000, &[120_000])], vec![wide, stray]);
+        let measured = measurement(vec![region(120_000)], vec![wide, stray]);
         let found = report(&deck, &measured);
         assert_eq!(
             found.iter().map(|found| found.code).collect::<Vec<_>>(),
@@ -1981,7 +2088,7 @@ mod tests {
             found
         };
         let report = |leaves: Vec<Leaf>| {
-            let measured = measurement(vec![region(40_000, &[40_000])], leaves);
+            let measured = measurement(vec![region(40_000)], leaves);
             report_on(&theme, &hero_deck, &measured)
         };
         // The backdrop's image starts inside the body's region and reaches far below it, as the walker reads it.
@@ -2010,7 +2117,7 @@ mod tests {
     #[test]
     fn extra_pages_missing_glyphs_and_too_many_lines_are_reported() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b🦀")]);
-        let mut spilled = measurement(vec![region(50_000, &[20_000, 50_000])], Vec::new());
+        let mut spilled = measurement(vec![region(50_000)], Vec::new());
         spilled.pages = PageCount(2);
         let spilled_found = report(&deck, &spilled);
         assert_eq!(spilled_found[0].code, Code::MultiplePages);
@@ -2022,7 +2129,7 @@ mod tests {
                 .map(Identifier::as_str),
             Some("page")
         );
-        let mut glyph = measurement(vec![region(50_000, &[20_000, 50_000])], Vec::new());
+        let mut glyph = measurement(vec![region(50_000)], Vec::new());
         glyph.missing_glyphs = vec![
             MissingGlyph {
                 page: PageNumber(1),
@@ -2045,7 +2152,7 @@ mod tests {
             glyph_found[0].notes,
             vec!["the fonts tried: `BIZ UDPGothic`"]
         );
-        let lines = measurement(vec![region(80_000, &[40_000, 80_000])], Vec::new());
+        let lines = measurement(vec![region(80_000)], Vec::new());
         let lines_found = report(&deck, &lines);
         assert_eq!(lines_found[0].code, Code::TooManyLines);
         assert!(
@@ -2058,7 +2165,7 @@ mod tests {
     #[test]
     fn a_single_block_overflow_has_no_end_label_and_a_small_excess_no_line_help() {
         let deck = deck(vec![paragraph(1, "a")]);
-        let barely = measurement(vec![region(101_000, &[101_000])], Vec::new());
+        let barely = measurement(vec![region(101_000)], Vec::new());
         let found = report(&deck, &barely);
         assert_eq!(found[0].code, Code::VerticalOverflow);
         assert_eq!(found[0].secondary, Vec::new());
@@ -2086,7 +2193,7 @@ mod tests {
     #[test]
     fn only_suggest_a_slot_that_takes_all_blocks_without_reflow() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
-        let tall = measurement(vec![region(400_000, &[200_000, 400_000])], Vec::new());
+        let tall = measurement(vec![region(400_000)], Vec::new());
         let suggested = |change: fn(&mut Vec<Slot>)| {
             let mut theme = theme();
             let wide = theme
@@ -2130,7 +2237,7 @@ mod tests {
     #[test]
     fn suggestions_name_only_masters_whose_slot_binds_accepts_and_holds_the_content() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
-        let tall = measurement(vec![region(400_000, &[200_000, 400_000])], Vec::new());
+        let tall = measurement(vec![region(400_000)], Vec::new());
         let found = report(&deck, &tall);
         assert_eq!(found[0].code, Code::VerticalOverflow);
         assert_eq!(masters_suggested(&found[0].helps), vec!["wide"]);
@@ -2190,8 +2297,8 @@ mod tests {
         ]);
         let bound = bind(&deck, &theme).unwrap();
         let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
-        let first = region(20_000, &[20_000]);
-        let mut second = first.clone();
+        let first = region(20_000);
+        let mut second = first;
         second.slide = SlideIndex(1);
         let mut measured = measurement(vec![first, second], Vec::new());
         measured.pages = PageCount(2);
@@ -2236,7 +2343,7 @@ mod tests {
             ),
             (vec![side, corner, small], Code::HorizontalOverflow),
         ] {
-            let content = region(20_000, &[20_000]);
+            let content = region(20_000);
             let found = report(&deck, &measurement(vec![content], items));
             assert_eq!(found.len(), 1);
             assert_eq!(found[0].code, code);
@@ -2341,7 +2448,7 @@ mod tests {
             let mut actual = complete.clone();
             actual.regions = records
                 .into_iter()
-                .map(|index| complete.regions[index].clone())
+                .map(|index| complete.regions[index])
                 .collect();
             let problems = report(&deck, &actual);
             let slides: Vec<_> = problems
@@ -2374,9 +2481,9 @@ mod tests {
         master.slots.push(second);
         let deck = deck(vec![paragraph(1, "a"), paragraph(2, "b")]);
         let mut input = repeated(1, Vec::new());
-        let mut right = region(30_000, &[30_000]);
+        let mut right = region(30_000);
         right.region = RegionIndex(1);
-        input.regions.insert(0, right.clone());
+        input.regions.insert(0, right);
         let (_, _, mut complete) = layout(&theme, &deck, &input);
         assert_eq!(report_on(&theme, &deck, &complete), Vec::new());
 
@@ -2392,9 +2499,9 @@ mod tests {
             "measurement `sivi-m-0-1` for slot `right` occurs more than once"
         );
 
-        let mut unknown = input.regions[0].clone();
+        let mut unknown = input.regions[0];
         unknown.region = RegionIndex(2);
-        input.regions.push(unknown.clone());
+        input.regions.push(unknown);
         let unexpected = report_on(&theme, &deck, &input);
         assert_eq!(unexpected.len(), 1);
         assert_eq!(unexpected[0].code, Code::Internal);
@@ -2412,9 +2519,9 @@ mod tests {
             slide_of(1, "page", vec![paragraph(1, "a")]),
             slide_of(2, "wide", vec![paragraph(1, "b")]),
         ]);
-        let mut second = region(400_000, &[400_000]);
+        let mut second = region(400_000);
         second.slide = SlideIndex(1);
-        let mut fits = measurement(vec![region(50_000, &[50_000]), second], Vec::new());
+        let mut fits = measurement(vec![region(50_000), second], Vec::new());
         fits.pages = PageCount(2);
         fits.slide_pages = vec![
             (SlideIndex(0), PageNumber(1)),

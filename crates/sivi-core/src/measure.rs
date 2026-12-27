@@ -34,6 +34,8 @@ pub enum Held {
     Region(RegionIndex),
     /// The block at a position of that content.
     Block(RegionIndex, usize),
+    /// The paragraph inside a quotation, which has its own width.
+    Quote(RegionIndex, usize),
     /// The paragraph of a list item by region, block, and source span.
     ListItem(RegionIndex, usize, Span),
     /// A table cell by region, block, and row, with the header at row zero.
@@ -71,8 +73,6 @@ impl Expected {
 pub struct ExpectedRegion {
     pub slide: SlideIndex,
     pub region: RegionIndex,
-    /// How many split points the content has, which is how many prefixes the marker carries.
-    pub split_points: u32,
 }
 
 /// Cumulative heights after each split point of a region's content, which never decrease.
@@ -124,14 +124,12 @@ impl Prefixes {
 }
 
 /// What the adapter measured for one bound region.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct RegionMeasure {
     pub slide: SlideIndex,
     pub region: RegionIndex,
     /// The height the content needs at the region's width.
     pub required: Length,
-    /// The cumulative heights after each split point, for the split suggestion.
-    pub prefixes: Prefixes,
 }
 
 /// The frame that a placed box got in the layout.

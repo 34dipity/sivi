@@ -14,8 +14,8 @@ use crate::length::{Length, Rect, Size};
 use crate::mark_rules;
 use crate::measure::{Expected, ExpectedBox, ExpectedRegion, Held};
 use crate::protocol::{
-    BOX_PREFIX, BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex,
-    SLIDE_KEY, SlideIndex, SlideLabel,
+    BOX_PREFIX, BoxIndex, BoxLabel, MeasureLabel, REQUIRED_KEY, RegionIndex, SLIDE_KEY, SlideIndex,
+    SlideLabel,
 };
 use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
@@ -626,10 +626,6 @@ impl Emitter<'_> {
                 parts.push(self.held(placed, &content));
             }
         }
-        let Ok(split_points) = u32::try_from(parts.len()) else {
-            self.internal(format!("slide {} holds too many blocks", slide.number));
-            return;
-        };
         if parts.is_empty() {
             return;
         }
@@ -644,7 +640,7 @@ impl Emitter<'_> {
             bounds,
         });
         self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}, stack(dir: ttb, spacing: {gap}, ..parts.slice(0, k))).height)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height, {PREFIXES_KEY}: prefixes)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
             bounds.origin.x,
             bounds.origin.y,
             parts.join(", ")
@@ -652,7 +648,6 @@ impl Emitter<'_> {
         self.expected.regions.push(ExpectedRegion {
             slide: slide_index,
             region: region_index,
-            split_points,
         });
     }
 
@@ -745,7 +740,15 @@ impl Emitter<'_> {
         let outset = Length::ZERO.saturating_sub(half(width));
         let bar = self.rgb(&quotes.bar);
         let inner = self.paragraph(paragraph);
-        let inner = self.held(outer, &inner);
+        let Held::Block(region, part) = outer.holds else {
+            self.internal(String::from("a quotation has no enclosing block"));
+            return String::new();
+        };
+        let inset = ExpectedBox {
+            holds: Held::Quote(region, part),
+            ..outer
+        };
+        let inner = self.held(inset, &inner);
         self.styled(
             style,
             align,
@@ -1419,10 +1422,21 @@ mod tests {
         );
         assert_eq!(emitted.expected.slides, 2);
         assert_eq!(emitted.expected.regions.len(), 3);
-        assert_eq!(emitted.expected.regions[2].split_points, 2);
+        let measurements = source
+            .lines()
+            .filter(|line| line.contains("measure(width: ") && !line.contains(", drawn)"));
+        assert_eq!(measurements.count(), emitted.expected.regions.len());
+        assert!(!source.contains("parts.slice"));
+        assert!(!source.contains("prefixes"));
         assert_eq!(emitted.expected.regions[1].slide, SlideIndex(0));
         assert_eq!(emitted.expected.regions[1].region, RegionIndex(1));
-        assert_eq!(emitted.expected.regions[1].split_points, 2);
+        for target in &emitted.expected.regions[1..] {
+            let blocks = emitted.expected.boxes.iter().filter(|placed| {
+                placed.slide == target.slide
+                    && matches!(placed.holds, Held::Block(r, _) if r == target.region)
+            });
+            assert_eq!(blocks.count(), 2);
+        }
         let held = Held::Region(RegionIndex(1));
         let (_, placed) = emitted.expected.find(SlideIndex(0), held).unwrap();
         assert_eq!(placed.bounds, region(HEIGHT_MILLIPOINTS));
@@ -1966,8 +1980,8 @@ mod tests {
         );
     }
 
-    /// The Typst source of one slide of the master `page` that holds `body` alone.
-    fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
+    /// The labels and source of a single block.
+    fn emit_block(body: BlockBody) -> Result<super::Emitted, Vec<Diagnostic>> {
         let mut theme = theme();
         for slot in theme.masters.iter_mut().flat_map(|page| &mut page.slots) {
             slot.accepts = slot.accepts.with(body.kind());
@@ -1977,8 +1991,25 @@ mod tests {
             slides: vec![slide(1, None, vec![block(body)])],
         };
         let bound = bind(&deck, &theme)?;
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default())?;
-        Ok(String::from(emitted.source.as_str()))
+        typst_source(&theme, &deck, &bound, &LineBoxes::default())
+    }
+
+    fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
+        Ok(String::from(emit_block(body)?.source.as_str()))
+    }
+
+    #[test]
+    fn an_indented_quotation_contributes_one_block_to_the_split() {
+        let emitted = emit_block(BlockBody::Quote(Paragraph {
+            inlines: vec![Inline::Text(String::from("Words"))],
+        }))
+        .unwrap();
+        let boxes = &emitted.expected.boxes;
+        let count = boxes
+            .iter()
+            .filter(|item| matches!(item.holds, Held::Block(_, 0)))
+            .count();
+        assert_eq!(count, 1, "{boxes:?}");
     }
 
     #[test]
