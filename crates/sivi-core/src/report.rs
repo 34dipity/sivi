@@ -1167,7 +1167,6 @@ mod tests {
             region: RegionIndex(0),
             required: mp(required),
             prefixes: Prefixes::new(prefixes.iter().map(|height| mp(*height)).collect()).unwrap(),
-            natural_widths: Vec::new(),
         }
     }
 

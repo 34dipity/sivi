@@ -125,8 +125,6 @@ pub struct RegionMeasure {
     pub required: Length,
     /// The cumulative heights after each split point, for the split suggestion.
     pub prefixes: Prefixes,
-    /// The part index and measured width of each code line in source order, including blank lines.
-    pub natural_widths: Vec<(u32, Length)>,
 }
 
 /// The frame that a placed box got in the layout.
