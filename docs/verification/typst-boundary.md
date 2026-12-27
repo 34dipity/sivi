@@ -70,3 +70,13 @@ The test `a_raw_block_reports_each_highlighted_line_including_blank_lines` check
 The test `a_code_marker_must_hold_a_nonnegative_width_for_each_line` rejects empty measurements and invalid lengths.
 The report compares the widest line with the slot width minus the padding on both sides.
 E0402 identifies the line by its position in the block and gives both widths.
+
+## Structure and reading order
+
+Typst places [block quotations](https://typst.app/docs/reference/model/quote/) in the PDF structure as `BlockQuote` elements.
+The theme supplies the indentation, so the emitter sets the horizontal padding of the quotation to zero.
+The test `pdf_roles_preserve_the_labelled_frames` checks the positions and labels of the quotation and the page number.
+
+The [deck tests](../../crates/sivi/tests/decks.rs) follow the references in the document's child array in PDFs from the pinned compiler.
+They check the order of the headings, paragraphs, quotations, and figures in the compact output.
+They also check the alternative text on a figure that shares an image with the theme.
