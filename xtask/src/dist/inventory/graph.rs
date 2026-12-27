@@ -58,13 +58,18 @@ pub(super) fn compose(
     for (key, children) in edges {
         let mut related = children.iter().map(id).collect::<Result<Vec<_>>>()?;
         let (name, _) = key.split_once('@').context("package key")?;
-        let embedded = assets.remove(name).unwrap_or_default();
+        let owner = id(key)?;
+        let embedded = if owner.starts_with("workspace:") {
+            assets.remove(name).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         for file in &embedded {
             let label = file["bom-ref"].as_str().context("file component")?;
             related.push(label);
             rows.push(json!({"ref":label,"dependsOn":[]}));
         }
-        rows.push(json!({"ref":id(key)?,"dependsOn":related}));
+        rows.push(json!({"ref":owner,"dependsOn":related}));
         files.extend(embedded);
     }
     ensure!(assets.is_empty(), "unknown package for embedded assets");
@@ -155,6 +160,29 @@ mod tests {
             let outcome = check(leaked);
             assert!(matches!(outcome, Err(e) if e.to_string().contains("local path")));
         }
+    }
+
+    #[test]
+    fn only_a_workspace_package_can_embed_an_asset() {
+        let tree = dependency_tree("sivi@1", "0|sivi v1\n1|text v0\n1|text v1").unwrap();
+        let check = |prefix| {
+            let packages = BTreeMap::from([
+                ("sivi@1".to_owned(), json!({"bom-ref":"workspace:sivi@1"})),
+                ("text@0".to_owned(), json!({"bom-ref":"pkg:cargo/text@0"})),
+                (
+                    "text@1".to_owned(),
+                    json!({"bom-ref":format!("{prefix}text@1")}),
+                ),
+            ]);
+            let files = BTreeMap::from([("text", vec![json!({"bom-ref":"asset:font"})])]);
+            compose(Target::MacArm, &tree, packages, files)
+        };
+        let report: Value = serde_json::from_str(&check("workspace:").unwrap()).unwrap();
+        let rows = report["dependencies"].as_array().unwrap();
+        assert!(rows.contains(&json!({"ref":"workspace:text@1","dependsOn":["asset:font"]})));
+        assert!(rows.contains(&json!({"ref":"pkg:cargo/text@0","dependsOn":[]})));
+        let result = check("pkg:cargo/");
+        assert!(matches!(result, Err(e) if e.to_string().contains("unknown package")));
     }
 
     #[test]
