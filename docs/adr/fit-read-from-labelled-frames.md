@@ -21,6 +21,7 @@ Align taller content to the top.
 Use automatic table columns and fixed gutters.
 Let an outer [grid](https://typst.app/docs/reference/layout/grid/) absorb spare width.
 Check text advances, shape outlines, and visible images within their boxes.
+Check raster resolution at each printed width before clipping.
 Marks can enter margins within theme limits but must stay on the page.
 
 ## Alternatives
