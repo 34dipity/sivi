@@ -47,11 +47,12 @@ impl PrintedRaster {
         if !image::is_coarse(per_inch) {
             return None;
         }
+        let unit = if per_inch == 1 { "pixel" } else { "pixels" };
         Some(
             Diagnostic::new(
                 Code::LowResolution,
                 format!(
-                    "the image `{shown}` prints at {per_inch} pixels per inch, below {MIN_PIXELS_PER_INCH}"
+                    "the image `{shown}` prints at {per_inch} {unit} per inch, below {MIN_PIXELS_PER_INCH}"
                 ),
             )
             .note(format!(
@@ -59,7 +60,7 @@ impl PrintedRaster {
                 pixels.width, pixels.height
             ))
             .help(String::from(
-                "use an image with more pixels, or show it in a narrower slot",
+                "use an image with more pixels or reduce its printed size",
             )),
         )
     }
@@ -2060,6 +2061,29 @@ mod tests {
             assert_eq!(found.len(), 1);
             assert_eq!(found[0].code, code);
             assert!(found[0].message.contains("2.000pt"));
+        }
+    }
+
+    #[test]
+    fn low_resolution_reports_density_and_suggests_a_smaller_printed_size() {
+        for (width, printed, density) in [
+            (1, 144_000, "0 pixels"),
+            (1, 72_000, "1 pixel"),
+            (2, 72_000, "2 pixels"),
+        ] {
+            let picture = crate::measure::PrintedRaster {
+                pixels: crate::image::Pixels { width, height: 1 },
+                width: mp(printed),
+            };
+            let warning = picture.resolution_warning("tide.png").unwrap();
+            assert_eq!(
+                warning.message,
+                alloc::format!("the image `tide.png` prints at {density} per inch, below 144")
+            );
+            assert_eq!(
+                warning.helps,
+                ["use an image with more pixels or reduce its printed size"]
+            );
         }
     }
 
