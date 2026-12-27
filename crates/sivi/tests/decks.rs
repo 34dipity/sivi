@@ -89,6 +89,26 @@ region = { x = "0pt", y = "0pt", width = "24pt", height = "24pt" }
 }
 
 #[test]
+fn the_first_title_keeps_its_byline_after_the_subtitle() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let source =
+        b"---\ndefault_master: title\ntitle: Test\nauthor: Lee\ndate: 2026-10-13\nlang: en\n---\n\
+        # One\n\nA caption\n\n---\n# Two\n\nAnother caption\n";
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &deck, source).unwrap();
+    for theme in ["plain", "studio", "editorial"] {
+        let pdf = tagged_pdf(&deck, Some(theme)).unwrap();
+        assert_eq!(
+            reading_order(&pdf).unwrap(),
+            ["H1", "P", "P", "P", "H1", "P"]
+        );
+    }
+    let pdf = tagged_pdf(&deck, Some("blank")).unwrap();
+    assert_eq!(reading_order(&pdf).unwrap(), ["H1", "P", "H1", "P"]);
+}
+
+#[test]
 fn every_master_builds_once_each_to_the_same_bytes_twice() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("deck.pdf");

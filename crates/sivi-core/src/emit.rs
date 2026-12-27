@@ -221,6 +221,20 @@ pub fn bleed(theme: &Theme) -> Length {
     reach
 }
 
+fn is_field_below_foreground(decor: &Decor, slots: &[Slot]) -> bool {
+    let Decor::Field { region, .. } = decor else {
+        return false;
+    };
+    slots
+        .iter()
+        .filter(|slot| slot.layer == Layer::Front)
+        .all(|slot| {
+            slot.region
+                .bottom()
+                .is_some_and(|end| end <= region.origin.y)
+        })
+}
+
 struct Emitter<'a> {
     theme: &'a Theme,
     deck: &'a Deck,
@@ -392,17 +406,23 @@ impl Emitter<'_> {
             bound.index.0,
             SlideLabel::new(bound.index)
         ));
-        // The backdrops go down first, then the decor, then the content, so each lies over what came before.
+        let first_trailing_field = master
+            .decor
+            .iter()
+            .rposition(|decor| !is_field_below_foreground(decor, &master.slots))
+            .map_or(0, |index| index.saturating_add(1));
+        let mut byline = String::new();
         for layer in [Layer::Back, Layer::Front] {
             if layer == Layer::Front {
-                for (order, decor) in master.decor.iter().enumerate() {
-                    let placed = ExpectedBox {
-                        slide: bound.index,
-                        holds: Held::Decor(order),
-                        bounds: decor.region(),
-                    };
-                    self.decor(placed, decor, slide.number);
+                let mut decor = master.decor.iter().enumerate();
+                for (order, item) in decor.by_ref().take(first_trailing_field) {
+                    self.decor(bound.index, order, item, slide.number);
                 }
+                let start = self.source.len();
+                for (order, item) in decor {
+                    self.decor(bound.index, order, item, slide.number);
+                }
+                byline = self.source.split_off(start);
             }
             for (number, region) in bound.regions.iter().enumerate() {
                 let (Some(slot), Ok(index)) =
@@ -425,6 +445,7 @@ impl Emitter<'_> {
                 });
             }
         }
+        self.push(&byline);
     }
 
     /// The value of a head field, when the deck sets it.
@@ -470,7 +491,12 @@ impl Emitter<'_> {
         ));
     }
 
-    fn decor(&mut self, placed: ExpectedBox, decor: &Decor, number: usize) {
+    fn decor(&mut self, slide: SlideIndex, order: usize, decor: &Decor, number: usize) {
+        let placed = ExpectedBox {
+            slide,
+            holds: Held::Decor(order),
+            bounds: decor.region(),
+        };
         let Size { width, height } = placed.bounds.size;
         let drawn = match decor {
             Decor::Rect { color, .. } => {
