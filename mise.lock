@@ -141,10 +141,49 @@ checksum_source = "mise-versions"
 url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.2/cargo-audit-x86_64-pc-windows-msvc-v0.22.2.zip"
 url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/439294720"
 
+[[tools."cargo:cargo-about"]]
+version = "0.9.3"
+backend = "cargo:cargo-about"
+specifiers = ["0.9.3"]
+
+[[tools."cargo:cargo-cyclonedx"]]
+version = "0.5.10"
+backend = "cargo:cargo-cyclonedx"
+specifiers = ["0.5.10"]
+
 [[tools."cargo:cargo-insta"]]
 version = "1.49.0"
 backend = "cargo:cargo-insta"
 specifiers = ["1.49.0"]
+
+[[tools.cyclonedx]]
+version = "0.33.1"
+backend = "aqua:CycloneDX/cyclonedx-cli"
+specifiers = ["0.33.1"]
+
+[tools.cyclonedx."platforms.linux-arm64"]
+checksum = "sha256:b2e9fdf9665ef49868a2ec012171c6e785dcd69745bc5869e53e4f4bfb096a5f"
+checksum_source = "mise-versions"
+url = "https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-arm64"
+url_api = "https://api.github.com/repos/CycloneDX/cyclonedx-cli/releases/assets/487571292"
+
+[tools.cyclonedx."platforms.linux-x64"]
+checksum = "sha256:bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746"
+checksum_source = "mise-versions"
+url = "https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64"
+url_api = "https://api.github.com/repos/CycloneDX/cyclonedx-cli/releases/assets/487571062"
+
+[tools.cyclonedx."platforms.macos-arm64"]
+checksum = "sha256:750c148780154833f6401f9067d08c5a4c31567b6ee3c26c062c3a95c62d741c"
+checksum_source = "mise-versions"
+url = "https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-osx-arm64"
+url_api = "https://api.github.com/repos/CycloneDX/cyclonedx-cli/releases/assets/487572413"
+
+[tools.cyclonedx."platforms.windows-x64"]
+checksum = "sha256:9b360974c41a5d612eb026fb5e3bb1fa28e08865f7a4f915665b8bc94bd3bc31"
+checksum_source = "mise-versions"
+url = "https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-win-x64.exe"
+url_api = "https://api.github.com/repos/CycloneDX/cyclonedx-cli/releases/assets/487571505"
 
 [[tools.gh]]
 version = "2.108.0"
