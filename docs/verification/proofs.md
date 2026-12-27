@@ -102,7 +102,7 @@ The interface must keep quitting one key away, run one build at a time, and keep
 
 | Module | Bounded Kani proofs | Unbounded Verus proofs |
 | --- | --- | --- |
-| `fit_rules` | `fit` overflows exactly when the excess passes the tolerance, over every length within `BOUND`; a smaller measurement fits wherever a larger one fits; `overrun` adds up exactly the distances beyond the ends of a room, over every box within `BOUND`; `pages` names the exact difference | `fit` reports `Fits` exactly when the excess is within the tolerance |
+| `fit_rules` | the exact excess test and monotonicity of `fit` for all signed lengths and nonnegative tolerances, `overrun` at both ends of boxes within `BOUND`, and the exact difference for `pages` | `fit` agrees with the tolerance comparison for differences that fit in a signed length |
 | `split_rules` | the longest fitting prefix for up to six parts | the longest fitting prefix for any number of parts |
 | `geometry_rules` | three regions in either layer: a layout is valid exactly when no region is degenerate or outside and no two front regions overlap, so a backdrop may lie under anything; overlap is symmetric | — |
 | `escape_rules` | every character's spelling reads back to the character and holds no raw control character or quote | — |

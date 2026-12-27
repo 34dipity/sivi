@@ -1,13 +1,14 @@
 //! Whether measured content fits the box it was given, and whether a deck's pages match its slides.
 //!
-//! The admitted inputs are lengths within [`BOUND`] millipoints of zero, which every length the adapter converts satisfies.
+//! The fit decision covers every signed length.
+//! The proof for box edges uses [`BOUND`], which covers every length the adapter converts.
 
 use crate::length::{Length, Rect, Size};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The largest magnitude of a length these rules admit: about a billion points.
+/// The proof for box edges admits lengths up to about a billion points either side of zero.
 pub const BOUND: i64 = 1 << 40;
 
 #[cfg(verus_keep_ghost)]
@@ -18,7 +19,7 @@ pub open spec fn fits(measured: Length, limit: Length, epsilon: Length) -> bool 
     measured.value() - limit.value() <= epsilon.value()
 }
 
-/// Whether the excess of `measured` over `limit` is representable, which `fit` requires.
+/// Whether the difference fits in a signed length for the Verus proof.
 pub open spec fn admits(measured: Length, limit: Length) -> bool {
     measured.value() - limit.value() >= i64::MIN as int
         && measured.value() - limit.value() <= i64::MAX as int
@@ -31,7 +32,8 @@ pub open spec fn admits(measured: Length, limit: Length) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Fit {
     Fits,
-    /// The extent exceeds the limit by more than the tolerance; `by` is the full excess.
+    /// The measured extent exceeds the limit by more than the tolerance.
+    /// `by` reports the excess up to the largest signed length.
     Overflows {
         by: Length,
     },
@@ -47,9 +49,9 @@ pub enum PageVerdict {
     Missing(u32),
 }
 
-/// `Fits` when `measured` exceeds `limit` by at most `epsilon`, else the full excess.
+/// `Fits` when `measured` exceeds `limit` by at most `epsilon`.
 ///
-/// A difference the integers cannot hold counts as the largest excess; the admitted domain never reaches one.
+/// Only the reported amount stops at `i64::MAX`.
 #[must_use]
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     requires
@@ -58,14 +60,18 @@ pub enum PageVerdict {
         (r == Fit::Fits) == fits(measured, limit, epsilon),
 ))]
 pub const fn fit(measured: Length, limit: Length, epsilon: Length) -> Fit {
-    let excess = match measured.0.checked_sub(limit.0) {
-        Some(difference) => difference,
-        None => i64::MAX,
-    };
-    if excess > epsilon.0 {
-        Fit::Overflows { by: Length(excess) }
-    } else {
+    if let Some(excess) = measured.0.checked_sub(limit.0) {
+        if excess > epsilon.0 {
+            Fit::Overflows { by: Length(excess) }
+        } else {
+            Fit::Fits
+        }
+    } else if measured.0 < 0 {
         Fit::Fits
+    } else {
+        Fit::Overflows {
+            by: Length(i64::MAX),
+        }
     }
 }
 
@@ -125,15 +131,16 @@ mod proofs {
 
     pub(super) fn spec_fit(measured: Length, limit: Length, epsilon: Length) {
         let verdict = fit(measured, limit, epsilon);
-        let excess = measured
-            .millipoints()
-            .checked_sub(limit.millipoints())
-            .unwrap_or(i64::MAX);
-        let overflows = excess > epsilon.millipoints();
-        assert_eq!(verdict == Fit::Fits, !overflows);
+        let excess =
+            i128::from(measured.millipoints()).wrapping_sub(i128::from(limit.millipoints()));
+        assert_eq!(
+            verdict == Fit::Fits,
+            excess <= i128::from(epsilon.millipoints())
+        );
         if let Fit::Overflows { by } = verdict {
-            assert_eq!(by.millipoints(), excess);
-            assert!(by.millipoints() > epsilon.millipoints());
+            let amount = excess.min(i128::from(i64::MAX));
+            assert_eq!(i128::from(by.millipoints()), amount);
+            assert!(by > epsilon || epsilon.millipoints() == i64::MAX);
         }
     }
 
@@ -189,23 +196,27 @@ mod proofs {
     #[cfg(kani)]
     #[kani::proof]
     fn content_overflows_exactly_when_its_excess_passes_the_tolerance() {
-        let measured = any_admitted();
-        let limit = any_admitted();
-        let epsilon = any_admitted();
+        let measured = Length::from_millipoints(kani::any());
+        let limit = Length::from_millipoints(kani::any());
+        let epsilon = Length::from_millipoints(kani::any());
         kani::assume(epsilon.millipoints() >= 0);
         spec_fit(measured, limit, epsilon);
         let verdict = fit(measured, limit, epsilon);
-        kani::cover!(verdict == Fit::Fits);
-        kani::cover!(matches!(verdict, Fit::Overflows { .. }));
+        let wide = measured
+            .millipoints()
+            .checked_sub(limit.millipoints())
+            .is_none();
+        kani::cover!(wide && verdict == Fit::Fits);
+        kani::cover!(wide && matches!(verdict, Fit::Overflows { by } if by == epsilon));
     }
 
     #[cfg(kani)]
     #[kani::proof]
     fn less_content_never_overflows_where_more_content_fits() {
-        let smaller = any_admitted();
-        let larger = any_admitted();
-        let limit = any_admitted();
-        let epsilon = any_admitted();
+        let smaller = Length::from_millipoints(kani::any());
+        let larger = Length::from_millipoints(kani::any());
+        let limit = Length::from_millipoints(kani::any());
+        let epsilon = Length::from_millipoints(kani::any());
         kani::assume(epsilon.millipoints() >= 0);
         spec_monotone(smaller, larger, limit, epsilon);
         kani::cover!(smaller < larger && fit(larger, limit, epsilon) == Fit::Fits);
@@ -281,6 +292,23 @@ mod tests {
                             limit,
                             epsilon,
                         );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_fit_specification_includes_signed_limits() {
+        let lengths = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX]
+            .map(Length::from_millipoints);
+        for limit in lengths {
+            for tolerance in [0, 1, 10, i64::MAX - 1, i64::MAX] {
+                let epsilon = Length::from_millipoints(tolerance);
+                for measured in lengths {
+                    proofs::spec_fit(measured, limit, epsilon);
+                    for larger in lengths {
+                        proofs::spec_monotone(measured, larger, limit, epsilon);
                     }
                 }
             }
@@ -379,20 +407,26 @@ mod tests {
     }
 
     #[test]
-    fn a_difference_beyond_the_representable_range_never_fits() {
+    fn a_difference_below_the_smallest_length_fits() {
+        let largest = Length::from_millipoints(i64::MAX);
+        let smallest = Length::from_millipoints(i64::MIN);
+        let above_zero = Length::from_millipoints(1);
+        assert_eq!(fit(smallest, above_zero, EPSILON), Fit::Fits);
+        assert_eq!(fit(smallest, largest, Length::ZERO), Fit::Fits);
+        assert_eq!(fit(smallest, Length::ZERO, EPSILON), Fit::Fits);
+    }
+
+    #[test]
+    fn an_excess_above_the_largest_length_exceeds_every_tolerance() {
         let largest = Length::from_millipoints(i64::MAX);
         let smallest = Length::from_millipoints(i64::MIN);
         let below_zero = Length::from_millipoints(-1);
-        let above_zero = Length::from_millipoints(1);
-        assert_eq!(
-            fit(largest, below_zero, EPSILON),
-            Fit::Overflows { by: largest }
-        );
-        assert_eq!(
-            fit(smallest, above_zero, EPSILON),
-            Fit::Overflows { by: largest }
-        );
-        assert_eq!(fit(smallest, Length::ZERO, EPSILON), Fit::Fits);
+        let over = Fit::Overflows { by: largest };
+        assert_eq!(fit(largest, below_zero, EPSILON), over);
+        assert_eq!(fit(largest, below_zero, largest), over);
+        assert_eq!(fit(Length::ZERO, smallest, largest), over);
+        assert_eq!(fit(below_zero, smallest, largest), Fit::Fits);
+        assert_eq!(fit(largest, Length::ZERO, largest), Fit::Fits);
         assert_eq!(
             fit(largest, Length::ZERO, EPSILON),
             Fit::Overflows { by: largest }
