@@ -52,6 +52,9 @@ The test compares keyword and function colors and checks the surrounding fill fo
 `a_crop_keeps_the_printed_scale_of_an_image_inside_the_same_window` places a raster image of 10 × 5 pixels in a window 5 pt wide.
 The resolution drops from 144 to 72 pixels per inch when `cover` doubles the width that `contain` uses.
 
+`a_stack_shares_height_only_after_reserving_a_box_per_picture` places a caption between two copies of a raster image.
+It checks the positions and heights of the three boxes and the printed width of each picture.
+
 `a_translucent_decoration_keeps_its_alpha_and_lies_behind_the_text` checks the opacity of a highlight and underline and their position behind the text.
 `a_gradient_fill_reaches_the_frame_as_a_gradient_paint_inside_its_clip` checks the paint of a gradient and the visible bounds of the rectangle.
 `a_leaf_carries_the_paint_that_fills_it_and_the_paint_of_its_edge` checks sRGB colors and opacity for shape fills, outlines, and text.
@@ -87,6 +90,13 @@ Table rows start below the header, and the tallest cell sets the bottom edge of 
 The report adds the bottom inset to the lowest cell or code line before comparing heights.
 The comparison includes earlier blocks, gaps, and the tolerance of 0.010 pt.
 An image has no line count.
+
+For [pictures in a stack](../adr/pictures-take-the-height-text-leaves.md), the emitter reserves one em per picture at the size of the slot's text.
+One call to `measure` includes the text, the gaps, and the reserved boxes.
+Each picture gets an equal share of any space left over.
+On overflow, the boxes keep their reserved height, so the split falls between whole blocks.
+The walker checks the heights after placement and reads the printed size inside each box.
+Because pictures can fill the slot, neither a line limit nor a warning about a full slot applies.
 
 Spare height equals available height minus measured height, or zero if the content overflows.
 Top, middle, and bottom alignment leave none, half, and all the spare height before the content.

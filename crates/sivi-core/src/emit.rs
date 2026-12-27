@@ -539,21 +539,15 @@ impl Emitter<'_> {
     }
 
     /// The gap between the blocks of a region, resolved against the slot's text size.
-    fn gap(&self, slot: &Slot) -> Length {
+    fn gap(&self, size: Length) -> Length {
         match self.theme.typography.paragraph_gap {
             Measure::Points(length) => length,
-            Measure::Em(value) => {
-                let size = self
-                    .theme
-                    .text_style(&slot.text)
-                    .map_or(Length::ZERO, |style| style.size);
-                Length::from_millipoints(
-                    size.0
-                        .saturating_mul(value.0)
-                        .checked_div(THOUSAND)
-                        .unwrap_or(0),
-                )
-            }
+            Measure::Em(value) => Length::from_millipoints(
+                size.0
+                    .saturating_mul(value.0)
+                    .checked_div(THOUSAND)
+                    .unwrap_or(0),
+            ),
         }
     }
 
@@ -609,6 +603,7 @@ impl Emitter<'_> {
         } = placement;
         let sole = region.blocks.len() == 1;
         let mut parts = Vec::new();
+        let mut pictures = 0_usize;
         for position in &region.blocks {
             let Some(block) = slide.blocks.get(*position) else {
                 self.internal(format!(
@@ -623,6 +618,9 @@ impl Emitter<'_> {
                 bounds: slot.region,
             };
             if let Some(content) = self.part(placed, slot, block, sole) {
+                if !sole && matches!(block.body, BlockBody::Image(_)) {
+                    pictures = pictures.saturating_add(1);
+                }
                 parts.push(self.held(placed, &content));
             }
         }
@@ -631,7 +629,26 @@ impl Emitter<'_> {
         }
         let bounds: Rect = slot.region;
         let (width, height) = (bounds.size.width, bounds.size.height);
-        let gap = self.gap(slot);
+        let size = self
+            .theme
+            .text_style(&slot.text)
+            .map_or(Length::ZERO, |style| style.size);
+        let gap = self.gap(size);
+        let (parameter, layout) = if pictures == 0 {
+            (
+                "",
+                format!(
+                    "let body = stack(dir: ttb, spacing: {gap}, ..parts)\n    let required = measure(width: {width}, body).height"
+                ),
+            )
+        } else {
+            (
+                "(picture-height)",
+                format!(
+                    "let all(h) = stack(dir: ttb, spacing: {gap}, ..parts(h))\n    let base = measure(width: {width}, all({size})).height\n    let required = calc.max({height}, base)\n    let body = all({size} + (required - base) / {pictures})"
+                ),
+            )
+        };
         let label = MeasureLabel::new(slide_index, region_index);
         let factor = shift_factor(slot.valign);
         let held = self.promise(ExpectedBox {
@@ -640,7 +657,7 @@ impl Emitter<'_> {
             bounds,
         });
         self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts{parameter} = ({},)\n  context {{\n    {layout}\n    let shift = calc.max(0pt, ({height} - required) * {factor})\n    [#metadata(({REQUIRED_KEY}: required)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
             bounds.origin.x,
             bounds.origin.y,
             parts.join(", ")
@@ -850,7 +867,9 @@ impl Emitter<'_> {
         let source = lit(&virtual_path);
         let alt = lit(image.alt.as_str());
         if !sole {
-            return format!("image({source}, alt: {alt}, width: {FULL}, fit: \"contain\")");
+            return format!(
+                "image({source}, alt: {alt}, width: {FULL}, height: picture-height, fit: \"contain\")"
+            );
         }
         self.framed(style, bounds, &source, &alt)
     }
@@ -1586,7 +1605,7 @@ mod tests {
         assert!(source.contains("heading(level: 1, text("), "{source}");
         assert!(source.contains("set align(center);"), "{source}");
         assert!(
-            source.contains("image(\"deck/pics/a.svg\", alt: \"\", width: 100%, fit: \"contain\")"),
+            source.contains("image(\"deck/pics/a.svg\", alt: \"\", width: 100%, height: picture-height, fit: \"contain\")"),
             "{source}"
         );
     }

@@ -96,6 +96,111 @@ fn reading_order(pdf: &str) -> Option<Vec<&str>> {
         .collect()
 }
 
+fn picture_deck(body: &str, theme: &str) -> anyhow::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    let mut disk = sivi::publish::Disk::default();
+    let source = format!("---\ndefault_master: blank\ntitle: Tide\nlang: en\n---\n{body}\n");
+    let png = include_bytes!("../../../fixtures/decks/warn-low-resolution/assets/coarse.png");
+    sivi::publish::publish(&mut disk, &dir.path().join("tide.png"), png)?;
+    sivi::publish::publish(&mut disk, &dir.path().join("deck.md"), source.as_bytes())?;
+    sivi::publish::publish(&mut disk, &dir.path().join("theme.toml"), theme.as_bytes())?;
+    Ok(dir)
+}
+
+fn check_pictures(dir: &Path) -> sivi::build::Outcome {
+    run(&Request {
+        deck: &dir.join("deck.md"),
+        theme: dir.to_str(),
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    })
+}
+
+#[test]
+fn a_picture_that_fills_its_box_does_not_count_as_lines_of_text() {
+    let header = "[masters.blank.slots.body]";
+    let theme = sivi_theme::PLAIN.replace(header, &format!("{header}\nmax_lines = 1"));
+    let dir = picture_deck("![Day](tide.png)", &theme).unwrap();
+    let outcome = check_pictures(dir.path());
+    let codes: Vec<_> = outcome.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, [Code::LowResolution]);
+    assert!(outcome.product.is_some());
+}
+
+#[test]
+fn pictures_share_space_on_either_side_of_a_caption() {
+    let day = "![Day](tide.png)";
+    let night = "![Night](tide.png)";
+    let header = "[masters.blank.slots.body]";
+    let theme = sivi_theme::PLAIN.replace(header, &format!("{header}\nmax_lines = 1"));
+    for (body, width, order) in [
+        (
+            format!("{day}\n\nOne line."),
+            "803.200pt",
+            ["Figure", "P"].as_slice(),
+        ),
+        (format!("One line.\n\n{day}"), "803.200pt", &["P", "Figure"]),
+        (
+            format!("{day}\n\nOne line.\n\n{night}"),
+            "387.200pt",
+            &["Figure", "P", "Figure"],
+        ),
+        (
+            format!("{day}\n\n{night}"),
+            "425.600pt",
+            &["Figure", "Figure"],
+        ),
+    ] {
+        let dir = picture_deck(&body, &theme).unwrap();
+        let outcome = check_pictures(dir.path());
+        let images = body.matches("](tide.png)").count();
+        assert_eq!(outcome.diagnostics.len(), images, "{outcome:#?}");
+        for warning in outcome.diagnostics {
+            assert_eq!(warning.code, Code::LowResolution);
+            assert!(warning.notes[0].contains(width), "{warning:#?}");
+        }
+        let pdf = tagged_pdf(&dir.path().join("deck.md"), dir.path().to_str()).unwrap();
+        assert_eq!(reading_order(&pdf).unwrap(), order);
+        assert!(pdf.contains("/Alt(Day)"));
+        assert_eq!(
+            pdf.matches("/Alt(Night)").count(),
+            body.matches("Night").count()
+        );
+    }
+}
+
+#[test]
+fn a_split_keeps_each_picture_whole_at_the_limit_of_the_reserve() {
+    let body = "![Day](tide.png)\n\nOne line.\n\n![Night](tide.png)";
+    for (room, moving) in [
+        ("62.389pt", Some(2)),
+        ("62.390pt", Some(1)),
+        ("100.789pt", Some(1)),
+        ("100.790pt", None),
+    ] {
+        let theme =
+            sivi_theme::PLAIN.replace("height = \"440pt\"", &format!("height = \"{room}\""));
+        let dir = picture_deck(body, &theme).unwrap();
+        let outcome = check_pictures(dir.path());
+        let mut other = outcome
+            .diagnostics
+            .iter()
+            .filter(|d| d.code != Code::LowResolution);
+        assert_eq!(outcome.product.is_none(), moving.is_some());
+        if let Some(count) = moving {
+            let error = other.next().unwrap();
+            assert_eq!(error.code, Code::VerticalOverflow);
+            assert!(error.notes[0].ends_with("content needs 100.800pt"));
+            assert_eq!(
+                error.helps[0],
+                format!("move the last {count} of the 3 blocks to another slide")
+            );
+        }
+        assert_eq!(other.count(), 0);
+    }
+}
+
 #[test]
 fn a_reused_raster_reports_both_printed_widths() {
     let header = "---\ndefault_master: figure\ntitle: Tide\nlang: en";

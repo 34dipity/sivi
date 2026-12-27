@@ -750,11 +750,11 @@ impl<'a> Reporter<'a> {
             }
             Fit::Fits => {
                 self.page_edges(&site, &excesses);
-                let images_only = (0..site.region.blocks.len()).all(|part| {
+                let has_picture = (0..site.region.blocks.len()).any(|part| {
                     site.block(part)
                         .is_some_and(|block| matches!(block.body, BlockBody::Image(_)))
                 });
-                if !images_only
+                if !has_picture
                     && percent(measure.required, site.bounds.size.height) >= NEARLY_FULL_PERCENT
                 {
                     self.diagnostics.push(
@@ -777,7 +777,9 @@ impl<'a> Reporter<'a> {
                         .on_slide(site.reference()),
                     );
                 }
-                self.too_many_lines(&site);
+                if !has_picture {
+                    self.too_many_lines(&site);
+                }
             }
         }
         for (part, Excess { by, content }) in excesses {

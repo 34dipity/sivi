@@ -11,12 +11,13 @@ The deck carries the picture and its alternative text alone, so the theme makes 
 
 ## Decision
 
-A slot lies in the `front` layer with the content or in the `back` layer as a backdrop.
+A slot holds `front` content or a `back` backdrop.
 A backdrop takes exactly one image, and only front regions must stay apart.
-The emitter labels its box like each other box, so an item answers to the box that holds it.
+The emitter labels each box to check its own items.
 
 An `image` style gives a picture alone in its slot a `fit`, a `radius`, a `shadow`, and a `scrim`.
 The design rules judge text over a scrim on a mid gray and warn about text over a bare picture.
+Stacked pictures share [the height left by text](pictures-take-the-height-text-leaves.md).
 
 ## Alternatives
 
