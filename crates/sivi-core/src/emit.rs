@@ -945,7 +945,10 @@ impl Emitter<'_> {
     fn table(&mut self, table: &Table) -> String {
         let theme = self.theme;
         let rule = self.rgb(&theme.tables.rule);
-        let columns = table.header.cells.len();
+        let line = format!("table.hline(stroke: {TABLE_RULE} + {rule})");
+        let columns = alloc::vec!["auto"; table.header.cells.len()].join(", ");
+        let padding = theme.tables.padding;
+        let gutter = padding.saturating_add(padding);
         let alignments: Vec<&str> = table
             .alignments
             .iter()
@@ -959,16 +962,16 @@ impl Emitter<'_> {
                 theme.tables.header_weight.value()
             ));
         }
-        let mut cells = Vec::new();
+        let mut cells = alloc::vec![line.clone()];
         for row in &table.rows {
             for cell in &row.cells {
                 cells.push(self.inlines(cell));
             }
+            cells.push(line.clone());
         }
         format!(
-            "table(columns: {columns}, align: ({},), inset: {}, stroke: (rest: none, bottom: {TABLE_RULE} + {rule}), table.header({},), {})",
+            "grid(columns: (auto, 1fr), table(columns: ({columns},), align: ({},), column-gutter: {gutter}, inset: (x: 0pt, y: {padding}), stroke: none, table.header({},), {}), [])",
             alignments.join(", "),
-            theme.tables.padding,
             header.join(", "),
             cells.join(", ")
         )
@@ -1932,19 +1935,32 @@ mod tests {
         assert_eq!(source.unwrap().matches(wanted).count(), 1);
     }
 
-    #[test]
-    fn a_table_draws_one_rule_under_each_row_and_no_other_line() {
+    fn two_column_table() -> String {
         let row = || TableRow {
             span: Span::line(1, 1),
-            cells: vec![vec![Inline::Text(String::from("c"))]],
+            cells: vec![vec![Inline::Text(String::from("c"))], Vec::new()],
         };
-        let source = source_of(BlockBody::Table(Table {
-            alignments: vec![Alignment::Unset],
+        source_of(BlockBody::Table(Table {
+            alignments: vec![Alignment::Left, Alignment::Right],
             header: row(),
             rows: vec![row()],
-        }));
-        let wanted = "stroke: (rest: none, bottom: 0.500pt + rgb(\"#010203\")), table.header(";
-        assert_eq!(source.unwrap().matches(wanted).count(), 1);
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_table_draws_one_rule_under_each_row_and_no_other_line() {
+        let source = two_column_table();
+        assert!(source.contains("stroke: none, table.header("));
+        let line = "table.hline(stroke: 0.500pt + rgb(\"#010203\"))";
+        assert_eq!(source.matches(line).count(), 2);
+    }
+
+    #[test]
+    fn the_spare_width_belongs_to_the_grid_outside_the_table() {
+        let source = two_column_table();
+        assert!(source.contains("grid(columns: (auto, 1fr), table(columns: (auto, auto,)"));
+        assert!(source.contains("align: (left, right,), column-gutter: 0.000pt"));
     }
 
     #[test]
