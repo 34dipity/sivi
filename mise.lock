@@ -146,6 +146,9 @@ version = "0.9.3"
 backend = "cargo:cargo-about"
 specifiers = ["0.9.3"]
 
+[tools."cargo:cargo-about".options]
+features = "cli"
+
 [[tools."cargo:cargo-cyclonedx"]]
 version = "0.5.10"
 backend = "cargo:cargo-cyclonedx"
