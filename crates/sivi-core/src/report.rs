@@ -95,6 +95,43 @@ struct Excess<'a> {
     content: BlockContent<'a>,
 }
 
+fn ink_edge(items: &[&Leaf], room: Rect) -> (Length, &'static str) {
+    let (above, below) = Leaf::ink_edges(items, room);
+    if above >= below {
+        (above, "top")
+    } else {
+        (below, "bottom")
+    }
+}
+
+#[derive(Default)]
+struct DecorExcess {
+    size: Size,
+    ink: Option<&'static str>,
+}
+
+impl DecorExcess {
+    fn message(&self, shown: &str) -> String {
+        let Size { width, height } = self.size;
+        if let Some(edge) = self.ink {
+            let ink =
+                format!("the {shown} in the decor extends {height} past the {edge} of its box");
+            if width > EPSILON {
+                return format!("{ink} and exceeds its width by {width}");
+            }
+            return ink;
+        }
+        let excess = if height <= EPSILON {
+            format!("{width} wider")
+        } else if width <= EPSILON {
+            format!("{height} taller")
+        } else {
+            format!("{height} taller and {width} wider")
+        };
+        format!("the {shown} in the decor is {excess} than its box")
+    }
+}
+
 impl Site<'_> {
     fn reference(&self) -> SlideRef {
         SlideRef {
@@ -694,12 +731,7 @@ impl<'a> Reporter<'a> {
     fn ink_edges(&mut self, site: &Site<'_>) {
         let mut largest = BTreeMap::new();
         for BlockFrame { part, items, .. } in &site.boxes {
-            let (above, below) = Leaf::ink_edges(items, site.bounds);
-            let excess = if above >= below {
-                (above, "top")
-            } else {
-                (below, "bottom")
-            };
+            let excess = ink_edge(items, site.bounds);
             if excess.0 > EPSILON {
                 let seen = largest.entry(*part).or_insert(excess);
                 if excess.0 > seen.0 {
@@ -830,14 +862,18 @@ impl<'a> Reporter<'a> {
     }
 
     /// How far the frame and its contents pass the bounds of the box at `index`.
-    fn excess(&self, index: usize, frame: Rect, bounds: Rect) -> Size {
-        let mut past = overrun(frame, bounds);
+    fn excess(&self, index: usize, frame: Rect, bounds: Rect) -> DecorExcess {
+        let mut size = overrun(frame, bounds);
+        let mut ink = None;
         if let Some(items) = self.items.get(&Some(BoxIndex(index))) {
-            past.width = past.width.max(Leaf::excess(items, bounds, Length::ZERO));
-            let (above, below) = Leaf::ink_edges(items, bounds);
-            past.height = past.height.max(above).max(below);
+            size.width = size.width.max(Leaf::excess(items, bounds, Length::ZERO));
+            let (by, edge) = ink_edge(items, bounds);
+            if by > size.height.max(EPSILON) {
+                size.height = by;
+                ink = Some(edge);
+            }
         }
-        past
+        DecorExcess { size, ink }
     }
 
     /// Judges each box that no measure covers: the decor, and the pictures behind the content.
@@ -845,7 +881,7 @@ impl<'a> Reporter<'a> {
     /// A text of the decor is reported once for the deck by its largest excess.
     /// The emitter cuts a shape or a picture to its box, so one that passes the box is a defect.
     fn unmeasured(&mut self) {
-        let mut largest: BTreeMap<_, (Size, SlideIndex)> = BTreeMap::new();
+        let mut largest: BTreeMap<_, (DecorExcess, SlideIndex)> = BTreeMap::new();
         let mut displaced = None;
         let expected = self.measured.expected.boxes.iter();
         let boxes = expected.zip(&self.measured.measurement.boxes).enumerate();
@@ -860,7 +896,8 @@ impl<'a> Reporter<'a> {
                 Held::Backdrop(_) => None,
                 Held::Decor(order) => self.decor_of(held.slide, order),
             };
-            let past = self.excess(index, placed.frame, held.bounds);
+            let excess = self.excess(index, placed.frame, held.bounds);
+            let past = excess.size;
             let key = match decor {
                 Some(Decor::Field { field, .. }) => Some(field.key()),
                 Some(Decor::PageNumber { .. }) => None,
@@ -875,24 +912,18 @@ impl<'a> Reporter<'a> {
             let by = past.width.max(past.height);
             if by > EPSILON {
                 let (known, slide) = largest.entry(key).or_default();
-                if by > known.width.max(known.height) {
-                    *known = past;
+                if by > known.size.width.max(known.size.height) {
+                    *known = excess;
                     *slide = held.slide;
                 }
             }
         }
-        for (key, (Size { width, height }, slide)) in largest {
-            let shown = key.unwrap_or("page number");
-            let excess = if height <= EPSILON {
-                format!("{width} wider")
-            } else if width <= EPSILON {
-                format!("{height} taller")
-            } else {
-                format!("{height} taller and {width} wider")
-            };
-            let message = format!("the {shown} in the decor is {excess} than its box");
+        for (key, (excess, slide)) in largest {
+            let message = excess.message(key.unwrap_or("page number"));
             let mut found = Diagnostic::new(Code::DecorOverflow, message);
-            if let Some(key) = key {
+            if let Some(key) = key
+                && (excess.ink.is_none() || excess.size.width > EPSILON)
+            {
                 found = found.help(format!("shorten or remove `{key}` in the front matter"));
             }
             let room = String::from("use a theme with more room for it");

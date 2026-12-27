@@ -161,7 +161,12 @@ fn a_letter_must_cross_the_sample_and_the_slot_on_the_same_side() {
 fn the_author_accent_can_cross_the_decor_box_on_two_slides() {
     let source =
         "---\ndefault_master: title\ntitle: Ink\nauthor: Ǻ\nlang: en\n---\n# Ç\n\n---\n# Ç\n";
-    for (height, errors) in [("28pt", 0), ("22pt", 1)] {
+    for (height, excess) in [
+        ("28pt", None),
+        ("23.722pt", None),
+        ("23.72pt", Some("0.011pt")),
+        ("22pt", Some("0.871pt")),
+    ] {
         let theme = sivi_theme::STUDIO.replacen(
             "width = \"600pt\", height = \"28pt\"",
             &format!("width = \"600pt\", height = \"{height}\""),
@@ -169,12 +174,21 @@ fn the_author_accent_can_cross_the_decor_box_on_two_slides() {
         );
         let dir = themed_deck(source, &theme).unwrap();
         let outcome = check_deck(dir.path());
-        assert_eq!(outcome.diagnostics.len(), errors, "{height}");
-        for d in outcome.diagnostics {
+        assert_eq!(
+            outcome.diagnostics.len(),
+            usize::from(excess.is_some()),
+            "{height}"
+        );
+        if let Some(by) = excess {
+            let d = &outcome.diagnostics[0];
             assert_eq!(d.code, Code::DecorOverflow);
-            assert!(d.message.contains("author"), "{d:?}");
+            assert_eq!(
+                d.message,
+                format!("the author in the decor extends {by} past the top of its box")
+            );
+            assert_eq!(d.helps, ["use a theme with more room for it"]);
         }
-        assert_eq!(outcome.product.is_some(), errors == 0);
+        assert_eq!(outcome.product.is_some(), excess.is_none());
     }
 }
 
