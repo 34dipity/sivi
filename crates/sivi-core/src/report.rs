@@ -2053,13 +2053,16 @@ mod tests {
 
         let mut unknown = input.regions[0].clone();
         unknown.region = RegionIndex(2);
-        input.regions.push(unknown);
+        input.regions.push(unknown.clone());
         let unexpected = report_on(&theme, &deck, &input);
         assert_eq!(unexpected.len(), 1);
         assert_eq!(unexpected[0].code, Code::Internal);
         assert!(unexpected[0].message.contains("sivi-m-0-2"));
         assert_eq!(unexpected[0].helps, [super::DEFECT]);
         assert_eq!(unexpected[0].slide.as_ref().unwrap().number, 1);
+
+        input.regions.push(unknown);
+        assert_eq!(report_on(&theme, &deck, &input), unexpected);
     }
 
     #[test]
