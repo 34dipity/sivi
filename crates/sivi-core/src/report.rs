@@ -6,9 +6,12 @@ use crate::bind::{BoundDeck, BoundRegion};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
+use crate::image::{self, MIN_PIXELS_PER_INCH};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect, Size};
-use crate::measure::{Expected, Held, ItemKind, Leaf, Measurement, PageNumber, RegionMeasure};
+use crate::measure::{
+    Expected, Held, ItemKind, Leaf, Measurement, PageNumber, PrintedRaster, RegionMeasure,
+};
 use crate::protocol::{BoxIndex, MeasureLabel, RegionIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
@@ -33,6 +36,33 @@ const HALF: i64 = 2;
 pub struct Measured<'a> {
     pub expected: &'a Expected,
     pub measurement: &'a Measurement,
+}
+
+impl PrintedRaster {
+    /// The warning for an image that prints below the resolution threshold.
+    #[must_use]
+    pub fn resolution_warning(self, shown: &str) -> Option<Diagnostic> {
+        let Self { pixels, width } = self;
+        let per_inch = image::pixels_per_inch(pixels.width, width)?;
+        if !image::is_coarse(per_inch) {
+            return None;
+        }
+        Some(
+            Diagnostic::new(
+                Code::LowResolution,
+                format!(
+                    "the image `{shown}` prints at {per_inch} pixels per inch, below {MIN_PIXELS_PER_INCH}"
+                ),
+            )
+            .note(format!(
+                "the image is {} × {} pixels, shown {width} wide",
+                pixels.width, pixels.height
+            ))
+            .help(String::from(
+                "use an image with more pixels, or show it in a narrower slot",
+            )),
+        )
+    }
 }
 
 /// One measured region with everything the diagnostics name about it.
@@ -677,6 +707,21 @@ impl<'a> Reporter<'a> {
         self.diagnostics.push(found);
     }
 
+    fn image_warning(&self, leaf: &Leaf) -> Option<Diagnostic> {
+        let raster = leaf.raster?;
+        let held = self.measured.expected.boxes.get(leaf.owner?.0)?;
+        let Held::Decor(order) = held.holds else {
+            return None;
+        };
+        let Decor::Image { path, .. } = self.decor_of(held.slide, order)? else {
+            return None;
+        };
+        let warning = raster
+            .resolution_warning(path)?
+            .note(String::from("the theme names the image"));
+        Some(warning.on_slide(self.reference(held.slide)?))
+    }
+
     /// The decor at `order` of the master that `slide` takes.
     fn decor_of(&self, slide: SlideIndex, order: usize) -> Option<&'a Decor> {
         let mut bound = self.bound.slides.iter();
@@ -914,6 +959,11 @@ pub fn diagnose(
     reporter.regions();
     reporter.unmeasured();
     reporter.unowned();
+    for image in &measured.measurement.leaves {
+        if let Some(warning) = reporter.image_warning(image) {
+            reporter.diagnostics.push(warning);
+        }
+    }
     reporter.missing_glyphs();
     reporter.diagnostics
 }
@@ -1996,6 +2046,38 @@ mod tests {
             assert_eq!(found[0].code, code);
             assert!(found[0].message.contains("2.000pt"));
         }
+    }
+
+    #[test]
+    fn a_theme_image_uses_the_pixel_density_of_each_placement() {
+        let picture = leaf((0, 0), (100_000, 50_000));
+        let decor = Decor::Image {
+            path: String::from("symbol.png"),
+            region: picture.bounds,
+        };
+        let report = |width| {
+            let image = Leaf {
+                kind: ItemKind::Image,
+                raster: Some(crate::measure::PrintedRaster {
+                    pixels: crate::image::Pixels { width, height: 100 },
+                    width: mp(100_000),
+                }),
+                ..picture.clone()
+            };
+            report_on_decor(&decor, [50_000; 3], vec![image])
+        };
+        assert_eq!(report(200), Vec::new());
+        let warnings = report(199);
+        assert_eq!(warnings.len(), 1);
+        let warning = &warnings[0];
+        assert_eq!(warning.code, Code::LowResolution);
+        assert_eq!(warning.slide.as_ref().unwrap().number, 1);
+        assert!(
+            warning
+                .message
+                .contains("`symbol.png` prints at 143 pixels per inch")
+        );
+        assert!(warning.notes.iter().any(|note| note.contains("theme")));
     }
 
     #[test]

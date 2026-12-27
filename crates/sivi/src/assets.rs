@@ -3,9 +3,10 @@
 use crate::io::{self, ReadErrorKind};
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
 use sivi_core::emit::{AssetOrigin, AssetUse};
-use sivi_core::image::{self, MIN_PIXELS_PER_INCH};
+use sivi_core::image;
 use sivi_core::ir::{AssetRef, BlockBody, Deck};
 use sivi_core::length::Length;
+use sivi_core::measure::PrintedRaster;
 use sivi_core::span::Span;
 use sivi_typst::Asset;
 use std::path::Path;
@@ -98,28 +99,9 @@ fn read_error(error: &io::ReadError, path: &Path, shown: &str) -> Diagnostic {
     }
 }
 
-/// The warning an image too coarse for its printed width earns, when its header names its pixels.
 fn coarse(shown: &str, bytes: &[u8], width: Length) -> Option<Diagnostic> {
     let pixels = image::dimensions(bytes)?;
-    let per_inch = image::pixels_per_inch(pixels.width, width)?;
-    if !image::is_coarse(per_inch) {
-        return None;
-    }
-    Some(
-        Diagnostic::new(
-            Code::LowResolution,
-            format!(
-                "the image `{shown}` prints at {per_inch} pixels per inch, below {MIN_PIXELS_PER_INCH}"
-            ),
-        )
-        .note(format!(
-            "the image is {} × {} pixels, shown {width} wide",
-            pixels.width, pixels.height
-        ))
-        .help(String::from(
-            "use an image with more pixels, or show it in a narrower slot",
-        )),
-    )
+    PrintedRaster { pixels, width }.resolution_warning(shown)
 }
 
 /// The bytes of a deck image, with the warning its resolution earns.
@@ -174,12 +156,7 @@ fn load_one(
 ) -> Result<(Asset, Option<Diagnostic>), Box<Diagnostic>> {
     let (bytes, warning) = match &used.origin {
         AssetOrigin::Deck(reference) => deck_image(deck, dirs.deck, used, reference)?,
-        AssetOrigin::Theme(path) => {
-            let bytes = theme_image(dirs.theme, path)?;
-            let warning = coarse(path, &bytes, used.width)
-                .map(|warning| warning.note(String::from("the theme names the image")));
-            (bytes, warning)
-        }
+        AssetOrigin::Theme(path) => (theme_image(dirs.theme, path)?, None),
     };
     Ok((
         Asset {
