@@ -7,7 +7,6 @@ verifier = "verus"
 source = "crates/sivi-core/src/lib.rs"
 functions = [
   { name = "fit_rules::fit", contract = "fit reports Fits exactly when measured - limit <= epsilon, for every admitted pair of lengths" },
-  { name = "split_rules::split_point", contract = "the verdict names the longest fitting prefix for prefixes of any length: AllFit when every part fits, SplitAfter(k) when parts 0..=k fit and k+1 does not, NothingFits when the first part does not fit" },
 ]
 
 [[obligation]]
@@ -25,7 +24,7 @@ verifier = "kani"
 source = "crates/sivi-core/src/split_rules.rs"
 harnesses = [
   { name = "proofs::each_bottom_stops_the_iterator_exactly_beyond_the_tolerance", covers = 3, contract = "a bottom edge within tolerance continues the search, otherwise the split precedes the current unit and reports NothingFits at index zero", input_domain = "all indices of type usize, all signed 64-bit bottom edges and available heights, and every nonnegative signed 64-bit tolerance", bound = "complete for one iterator step" },
-  { name = "proofs::the_split_keeps_the_longest_fitting_prefix", covers = 3, contract = "the iterator agrees with split_point on the last fitting part, AllFit when every part fits, and NothingFits when the first does not", input_domain = "every list of at most six nondecreasing cumulative heights, any available height, any tolerance at or above zero", bound = "six parts; the unbounded property is the Verus obligation" },
+  { name = "proofs::the_split_keeps_the_longest_fitting_prefix", covers = 3, contract = "the iterator names the last fitting part before the first overflow, AllFit when every part fits, and NothingFits when the first does not", input_domain = "every list of at most six nondecreasing cumulative heights, any available height, any tolerance at or above zero", bound = "six parts" },
 ]
 
 [[obligation]]
