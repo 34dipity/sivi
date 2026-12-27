@@ -96,6 +96,38 @@ fn reading_order(pdf: &str) -> Option<Vec<&str>> {
         .collect()
 }
 
+fn picture_deck(body: &str, theme: &str) -> anyhow::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    let mut disk = sivi::publish::Disk::default();
+    let source = format!("---\ndefault_master: blank\ntitle: Tide\nlang: en\n---\n{body}\n");
+    let png = include_bytes!("../../../fixtures/decks/warn-low-resolution/assets/coarse.png");
+    sivi::publish::publish(&mut disk, &dir.path().join("tide.png"), png)?;
+    sivi::publish::publish(&mut disk, &dir.path().join("deck.md"), source.as_bytes())?;
+    sivi::publish::publish(&mut disk, &dir.path().join("theme.toml"), theme.as_bytes())?;
+    Ok(dir)
+}
+
+fn check_pictures(dir: &Path) -> sivi::build::Outcome {
+    run(&Request {
+        deck: &dir.join("deck.md"),
+        theme: dir.to_str(),
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    })
+}
+
+#[test]
+fn a_picture_that_fills_its_box_does_not_count_as_lines_of_text() {
+    let header = "[masters.blank.slots.body]";
+    let theme = sivi_theme::PLAIN.replace(header, &format!("{header}\nmax_lines = 1"));
+    let dir = picture_deck("![Day](tide.png)", &theme).unwrap();
+    let outcome = check_pictures(dir.path());
+    let codes: Vec<_> = outcome.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, [Code::LowResolution]);
+    assert!(outcome.product.is_some());
+}
+
 #[test]
 fn a_reused_raster_reports_both_printed_widths() {
     let header = "---\ndefault_master: figure\ntitle: Tide\nlang: en";

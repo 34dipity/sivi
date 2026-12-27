@@ -777,7 +777,9 @@ impl<'a> Reporter<'a> {
                         .on_slide(site.reference()),
                     );
                 }
-                self.too_many_lines(&site);
+                if !images_only {
+                    self.too_many_lines(&site);
+                }
             }
         }
         for (part, Excess { by, content }) in excesses {
