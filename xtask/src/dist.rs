@@ -3,10 +3,15 @@
 mod build;
 mod graph;
 
+use crate::{
+    fs,
+    tool::{self, Tool},
+};
 use anyhow::{Context, Result};
+use build::BINARY;
 pub use build::{Products, Role, products};
 pub use graph::{Build, Edges, Package, dependency_tree, reconcile};
-use std::fmt;
+use std::{fmt, path::Path};
 
 /// A platform covered by the archive checks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,4 +57,114 @@ pub fn target(triple: &str) -> Result<Target> {
         .into_iter()
         .find(|target| target.triple() == triple)
         .with_context(|| format!("unsupported archive target {triple:?}"))
+}
+
+const OUTPUT: &str = "target/archive-build";
+
+fn compile(root: &Path, triple: &str) -> Result<Build> {
+    let output = root.join(OUTPUT);
+    let cargo = |args: &[&str]| {
+        let mut command = Tool::Cargo.command(root);
+        command
+            .env("CARGO_TARGET_DIR", &output)
+            .env("CARGO_BUILD_BUILD_DIR", &output);
+        tool::capture(command.args(args), &format!("cargo {}", args.join(" ")))
+    };
+    let source = cargo(&["metadata", "--locked", "--format-version", "1"])?;
+    let reports = cargo(&[
+        "build",
+        "--frozen",
+        "--release",
+        "--package",
+        BINARY,
+        "--bin",
+        BINARY,
+        "--target",
+        triple,
+        "--message-format=json-render-diagnostics",
+    ])?;
+    let built = products(&reports)?;
+    let tree = cargo(&[
+        "tree",
+        "--frozen",
+        "--package",
+        BINARY,
+        "--target",
+        triple,
+        "--edges",
+        "normal,build",
+        "--prefix",
+        "depth",
+        "--format",
+        "|{p}",
+    ])?;
+    reconcile(built, &source, &tree)
+}
+
+/// Builds the selected executable with the locked workspace dependencies.
+///
+/// # Errors
+///
+/// Reports a failed command or a discrepancy among Cargo's outputs.
+pub fn build(root: &Path, target: Target) -> Result<Build> {
+    let checked = compile(root, target.triple())?;
+    let binary = checked.products().for_target(target)?;
+    anyhow::ensure!(fs::is_file(binary)?, "missing {}", binary.display());
+    Ok(checked)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Role, compile};
+    use crate::{fs, tool};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn a_real_build_retains_dual_roles_and_omits_inactive_edges() {
+        let checkout = tempfile::tempdir().unwrap();
+        let root = checkout.path();
+        let write = |name: &str, text: &str| fs::write(&root.join(name), text.as_bytes()).unwrap();
+        let manifest = |name: &str, rest: &str| {
+            format!("[package]\nname='{name}'\nversion='0.0.0'\nedition='2024'\n{rest}\n")
+        };
+        let common = "common={path='common'}";
+        let deps = format!(
+            "[workspace]\n[dependencies]\n{common}\nhelper={{path='helper'}}\n[build-dependencies]\n{common}"
+        );
+        write("Cargo.toml", &manifest("sivi", &deps));
+        write("src/main.rs", "fn main() {}");
+        write("build.rs", "fn main() {}");
+        write("common/Cargo.toml", &manifest("common", ""));
+        write("common/src/lib.rs", "");
+        let host = "build=false\n[lib]\nproc-macro=true\n[build-dependencies]\ninactive={path='../inactive'}";
+        write("helper/Cargo.toml", &manifest("helper", host));
+        write("helper/src/lib.rs", "");
+        write("inactive/Cargo.toml", &manifest("inactive", ""));
+        write("inactive/src/lib.rs", "compile_error!(\"inactive\");");
+        let mut cargo = tool::Tool::Cargo.command(root);
+        tool::succeed(
+            cargo.args(["generate-lockfile", "--offline"]),
+            "lock fixture",
+        )
+        .unwrap();
+        let build = compile(root, "host-tuple").unwrap();
+        let roles = |key: &str| {
+            let package = build.packages().get(key).unwrap();
+            build.products().roles().get(&package.id).unwrap()
+        };
+        assert_eq!(
+            roles("common@0.0.0"),
+            &BTreeSet::from([Role::Host, Role::Target])
+        );
+        assert_eq!(
+            roles("helper@0.0.0"),
+            &BTreeSet::from([Role::ProceduralMacro])
+        );
+        assert_eq!(
+            roles("sivi@0.0.0"),
+            &BTreeSet::from([Role::BuildScript, Role::Target])
+        );
+        assert_eq!(build.packages().len(), 3);
+        assert_eq!(build.edges().len(), 3);
+    }
 }
