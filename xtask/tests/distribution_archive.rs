@@ -94,6 +94,53 @@ fn archive_entries_require_the_executable_and_each_kind_of_license() {
 }
 
 #[test]
+fn only_the_archive_task_depends_on_the_zip_writer() {
+    use serde::Deserialize;
+    use xtask::fs;
+
+    #[derive(Deserialize)]
+    struct Lock {
+        package: Vec<Entry>,
+    }
+
+    #[derive(Deserialize)]
+    struct Entry {
+        name: String,
+        #[serde(default)]
+        dependencies: Vec<String>,
+    }
+
+    let root = xtask::root().unwrap();
+    let lock: Lock =
+        toml::from_str(&fs::read_to_string(&root.join("Cargo.lock")).unwrap()).unwrap();
+    let users = lock
+        .package
+        .iter()
+        .filter(|p| {
+            p.dependencies
+                .iter()
+                .any(|dep| dep.split_whitespace().next() == Some("zip"))
+        })
+        .map(|package| package.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(users, ["xtask"]);
+    let task = lock.package.iter().find(|p| p.name == "xtask").unwrap();
+    assert!(
+        task.dependencies
+            .iter()
+            .any(|dep| dep.split_whitespace().next() == Some("memchr"))
+    );
+
+    let manifest = fs::read_to_string(&root.join("xtask/Cargo.toml")).unwrap();
+    let parsed: toml::Table = toml::from_str(&manifest).unwrap();
+    let writer = &parsed["dependencies"]["zip"];
+    assert_eq!(writer["default-features"].as_bool(), Some(false));
+    let features = writer["features"].as_array().unwrap();
+    assert_eq!(features.len(), 1);
+    assert_eq!(features[0].as_str(), Some("deflate-flate2-zlib-rs"));
+}
+
+#[test]
 fn checksums_describe_the_saved_bytes_and_the_destination_must_be_fresh() {
     use xtask::{dist::write_outputs, fonts, fs};
     let workspace = tempfile::tempdir().unwrap();
