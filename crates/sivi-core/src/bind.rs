@@ -4,7 +4,7 @@
 
 use crate::binder::{self, BindState, Input, Phase, Step};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
-use crate::ir::{Block, BlockBody, BlockKind, Deck, List, Slide};
+use crate::ir::{Block, BlockBody, BlockKind, Deck, Slide};
 use crate::master_rules::{self, Resolution};
 use crate::protocol::SlideIndex;
 use crate::slot_rules::{BlockFacts, SlotGrammar};
@@ -39,7 +39,7 @@ pub struct BoundRegion {
     pub blocks: Vec<usize>,
 }
 
-/// A measure of a block beyond what the binder counts.
+/// A list depth outside the range of the binder's counter.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct Overflow;
 
@@ -62,14 +62,6 @@ pub fn grammar(master: &Master) -> Vec<SlotGrammar> {
         .collect()
 }
 
-/// How many items a list holds at every depth.
-fn items(list: &List) -> u32 {
-    list.items.iter().fold(0, |total, item| {
-        let below = item.nested.as_ref().map_or(0, items);
-        total.saturating_add(1).saturating_add(below)
-    })
-}
-
 fn count(measure: usize) -> Result<u32, Overflow> {
     u32::try_from(measure).map_err(|_beyond| Overflow)
 }
@@ -78,36 +70,18 @@ fn count(measure: usize) -> Result<u32, Overflow> {
 ///
 /// # Errors
 ///
-/// Returns `Overflow` when a measure of the block exceeds what the binder counts.
+/// Returns `Overflow` when the list depth exceeds the range of the binder's counter.
 pub fn input(block: &Block) -> Result<Input, Overflow> {
-    let facts = |kind: BlockKind| BlockFacts {
-        kind,
-        items: 0,
-        depth: 0,
-        rows: 0,
-        columns: 0,
-        lines: 0,
+    let depth = match &block.body {
+        BlockBody::Heading(heading) => return Ok(Input::Heading(heading.level)),
+        BlockBody::List(list) => count(list.depth())?,
+        BlockBody::Paragraph(_)
+        | BlockBody::Code(_)
+        | BlockBody::Quote(_)
+        | BlockBody::Image(_)
+        | BlockBody::Table(_) => 0,
     };
-    Ok(match &block.body {
-        BlockBody::Heading(heading) => Input::Heading(heading.level),
-        BlockBody::Paragraph(_) => Input::Block(facts(BlockKind::Paragraph)),
-        BlockBody::Quote(_) => Input::Block(facts(BlockKind::Quote)),
-        BlockBody::Image(_) => Input::Block(facts(BlockKind::Image)),
-        BlockBody::List(list) => Input::Block(BlockFacts {
-            items: items(list),
-            depth: count(list.depth())?,
-            ..facts(BlockKind::List)
-        }),
-        BlockBody::Code(code) => Input::Block(BlockFacts {
-            lines: count(code.text.lines().count())?,
-            ..facts(BlockKind::Code)
-        }),
-        BlockBody::Table(table) => Input::Block(BlockFacts {
-            rows: count(table.rows.len())?,
-            columns: count(table.header.cells.len())?,
-            ..facts(BlockKind::Table)
-        }),
-    })
+    Ok(Input::Block(BlockFacts::new(block.body.kind(), depth)))
 }
 
 /// Whether a master has a flow or section slot that accepts `kind`.
@@ -147,37 +121,23 @@ fn counted(count: usize, noun: &str) -> String {
 /// What a slot cannot hold of a block, one line per exceeded limit.
 fn room(slot: &Slot, filled: u32, facts: BlockFacts) -> Vec<String> {
     let name = &slot.name;
-    let Capacity {
-        blocks,
-        items,
-        depth,
-        rows,
-        columns,
-        lines,
-    } = slot.capacity;
+    let Capacity { blocks, depth } = slot.capacity;
     let mut found = Vec::new();
     if let Some(most) = blocks
         && filled >= most
     {
         found.push(format!(
-            "slot `{name}` already holds {filled} blocks, its `max_blocks`"
+            "slot `{name}` has reached its `max_blocks` limit of {most}"
         ));
     }
-    let measures = [
-        (items, facts.items, "max_items", "items"),
-        (depth, facts.depth, "max_depth", "levels of nesting"),
-        (rows, facts.rows, "max_rows", "rows"),
-        (columns, facts.columns, "max_columns", "columns"),
-        (lines, facts.lines, "max_lines", "lines"),
-    ];
-    for (limit, measure, key, noun) in measures {
-        if let Some(most) = limit
-            && measure > most
-        {
-            found.push(format!(
-                "slot `{name}` takes at most {most} {noun} (`{key}`); this block has {measure}"
-            ));
-        }
+    if facts.kind == BlockKind::List
+        && let Some(most) = depth
+        && facts.depth > most
+    {
+        found.push(format!(
+            "slot `{name}` sets `max_depth` to {most}, but the list has depth {}",
+            facts.depth
+        ));
     }
     found
 }
@@ -218,7 +178,7 @@ impl Scene<'_> {
     fn too_large(&self, block: &Block) -> Diagnostic {
         self.diagnostic(
             Code::LimitExceeded,
-            String::from("a measure of this block exceeds what the binder counts"),
+            String::from("the nesting depth of the list exceeds the range of the counter"),
         )
         .at(block.span, String::from("this block"))
         .help(String::from("split the block"))
@@ -592,13 +552,14 @@ pub fn bind(deck: &Deck, theme: &Theme) -> Result<BoundDeck, Vec<Diagnostic>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BoundRegion, bind, grammar, input};
+    use super::{BoundRegion, bind, grammar, input, room};
     use crate::binder::Input;
     use crate::diagnostic::Code;
     use crate::ir::{
         Alignment, AssetRef, Block, BlockBody, BlockKind, Deck, Head, Heading, HeadingLevel, Image,
         Inline, List, ListItem, ListKind, Paragraph, PlainText, Slide, Table, TableRow,
     };
+    use crate::slot_rules::BlockFacts;
     use crate::span::Span;
     use crate::text::Identifier;
     use crate::theme::fixture::{id, master, slot, tiny};
@@ -607,9 +568,7 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    const MAX_ITEMS: u32 = 2;
-
-    /// The master `page`: a required title, a body of paragraphs and lists of up to two items, a caption after the body, and one section.
+    /// A page accepts paragraphs and lists up to two levels deep.
     fn page() -> Theme {
         let mut theme = tiny();
         let mut page = master("page", &["title", "body", "caption", "left"]);
@@ -625,8 +584,7 @@ mod tests {
                     .with(BlockKind::Paragraph)
                     .with(BlockKind::List),
                 capacity: Capacity {
-                    items: Some(MAX_ITEMS),
-                    depth: Some(1),
+                    depth: Some(2),
                     ..Capacity::default()
                 },
                 ..slot("body")
@@ -672,6 +630,17 @@ mod tests {
                 inlines: vec![Inline::Text(String::from("p"))],
             }),
         )
+    }
+
+    fn nested_list(line: usize) -> Block {
+        let mut outer = list(line, 1);
+        let BlockBody::List(first) = &mut outer.body else {
+            panic!("a list");
+        };
+        for _ in 0..2 {
+            first.items[0].nested = Some(first.clone());
+        }
+        outer
     }
 
     fn list(line: usize, items: usize) -> Block {
@@ -785,11 +754,15 @@ mod tests {
     fn every_refusal_of_the_binder_names_what_the_master_lacks() {
         let theme = page();
         let title = heading(1, HeadingLevel::Title);
-        let full = bind(&deck(Some("page"), vec![title.clone(), list(3, 3)]), &theme).unwrap_err();
+        let full = bind(
+            &deck(Some("page"), vec![title.clone(), nested_list(3)]),
+            &theme,
+        )
+        .unwrap_err();
         assert_eq!(full[0].code, Code::CapacityExceeded);
         assert_eq!(
             full[0].notes,
-            vec!["slot `body` takes at most 2 items (`max_items`); this block has 3"]
+            vec!["slot `body` sets `max_depth` to 2, but the list has depth 3"]
         );
         let image = block(
             3,
@@ -858,7 +831,7 @@ mod tests {
                     .with(BlockKind::Paragraph)
                     .with(BlockKind::List),
                 capacity: Capacity {
-                    items: Some(1),
+                    depth: Some(2),
                     ..Capacity::default()
                 },
                 ..slot("left")
@@ -866,7 +839,7 @@ mod tests {
             Slot {
                 accepts: BlockKindSet::EMPTY.with(BlockKind::List),
                 capacity: Capacity {
-                    items: Some(MAX_ITEMS),
+                    depth: Some(2),
                     ..Capacity::default()
                 },
                 ..slot("body")
@@ -886,6 +859,21 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_names_the_block_limit_and_the_depth_of_a_list() {
+        let mut body = slot("body");
+        body.capacity.blocks = Some(1);
+        body.capacity.depth = Some(1);
+        let full = "slot `body` has reached its `max_blocks` limit of 1";
+        let deep = "slot `body` sets `max_depth` to 1, but the list has depth 2";
+        let list = BlockFacts::new(BlockKind::List, 2);
+        assert_eq!(room(&body, 1, list), [full, deep]);
+        assert_eq!(room(&body, 0, list), [deep]);
+        let text = BlockFacts::new(BlockKind::Paragraph, u32::MAX);
+        assert_eq!(room(&body, 1, text), [full]);
+        assert_eq!(room(&body, 0, text), Vec::<String>::new());
+    }
+
+    #[test]
     fn capacity_notes_name_only_the_slots_in_play() {
         let theme = narrow();
         let blocks = bind(
@@ -896,12 +884,12 @@ mod tests {
         assert_eq!(blocks[0].code, Code::CapacityExceeded);
         assert_eq!(
             blocks[0].notes,
-            vec!["slot `only` already holds 1 blocks, its `max_blocks`"]
+            vec!["slot `only` has reached its `max_blocks` limit of 1"]
         );
         let inside = bind(
             &deck(
                 Some("sectioned"),
-                vec![heading(1, HeadingLevel::Section), list(3, 3)],
+                vec![heading(1, HeadingLevel::Section), nested_list(3)],
             ),
             &theme,
         )
@@ -909,7 +897,7 @@ mod tests {
         assert_eq!(inside[0].code, Code::CapacityExceeded);
         assert_eq!(
             inside[0].notes,
-            vec!["slot `left` takes at most 1 items (`max_items`); this block has 3"]
+            vec!["slot `left` sets `max_depth` to 2, but the list has depth 3"]
         );
     }
 
@@ -942,6 +930,13 @@ mod tests {
     }
 
     #[test]
+    fn list_length_does_not_change_the_input_to_the_binder() {
+        let flat = input(&list(1, 1)).unwrap();
+        assert_eq!(input(&list(1, 9)).unwrap(), flat);
+        assert_ne!(input(&nested_list(1)).unwrap(), flat);
+    }
+
+    #[test]
     fn the_grammar_and_the_input_mirror_the_master_and_the_block() {
         let theme = page();
         let slots = grammar(&theme.masters[2]);
@@ -951,10 +946,7 @@ mod tests {
         let Input::Block(facts) = input(&list(1, 2)).unwrap() else {
             panic!("a block");
         };
-        assert_eq!(
-            (facts.kind, facts.items, facts.depth),
-            (BlockKind::List, 2, 1)
-        );
+        assert_eq!((facts.kind, facts.depth), (BlockKind::List, 1));
         assert_eq!(
             input(&heading(1, HeadingLevel::Section)).unwrap(),
             Input::Heading(HeadingLevel::Section)
@@ -974,9 +966,6 @@ mod tests {
         let Input::Block(cells) = input(&table).unwrap() else {
             panic!("a block");
         };
-        assert_eq!(
-            (cells.kind, cells.rows, cells.columns),
-            (BlockKind::Table, 1, 2)
-        );
+        assert_eq!((cells.kind, cells.depth), (BlockKind::Table, 0));
     }
 }

@@ -143,7 +143,6 @@ binds = "flow"
 accepts = ["paragraph", "list"]
 region = { x = "60pt", y = "156pt", width = "420pt", height = "324pt" }
 text = "body"
-max_items = 6
 
 [masters.image-right.slots.picture]
 binds = "flow"

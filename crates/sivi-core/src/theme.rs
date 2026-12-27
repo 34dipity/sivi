@@ -519,16 +519,14 @@ impl BlockKindSet {
     }
 }
 
-/// How much content a slot holds; `None` leaves a dimension unbounded, up to what fits the region.
+/// Structural limits on a slot before layout measures the content.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct Capacity {
+    /// The total number of blocks in the slot across all accepted kinds.
     pub blocks: Option<u32>,
-    pub items: Option<u32>,
+    /// The nesting limit for each list, counting the outer level.
     pub depth: Option<u32>,
-    pub rows: Option<u32>,
-    pub columns: Option<u32>,
-    pub lines: Option<u32>,
 }
 
 /// Where a slot lies: in front with the content, or behind it as a backdrop other slots may cover.
@@ -604,7 +602,7 @@ pub struct Slot {
     pub binds: Binding,
     pub accepts: BlockKindSet,
     pub required: bool,
-    /// The slot whose content this slot's content must follow directly.
+    /// Prefer this flow slot after the named slot if the block fits its grammar.
     pub follows: Option<Identifier>,
     pub capacity: Capacity,
     pub region: Rect,

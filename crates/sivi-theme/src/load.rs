@@ -1040,11 +1040,7 @@ fn slot(loader: &mut Loader, path: &str, name: &str, section: &SlotSection) -> O
         follows: follows?,
         capacity: Capacity {
             blocks: section.max_blocks,
-            items: section.max_items,
             depth: section.max_depth,
-            rows: section.max_rows,
-            columns: section.max_columns,
-            lines: section.max_lines,
         },
         region: region?,
         text: text?,

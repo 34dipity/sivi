@@ -231,11 +231,7 @@ pub struct SlotSection {
     pub valign: Option<String>,
     pub align: Option<String>,
     pub max_blocks: Option<u32>,
-    pub max_items: Option<u32>,
     pub max_depth: Option<u32>,
-    pub max_rows: Option<u32>,
-    pub max_columns: Option<u32>,
-    pub max_lines: Option<u32>,
     /// `front` with the content, or `back` as a backdrop the other slots may cover.
     pub layer: Option<String>,
     /// How an image that fills the slot alone is shown.

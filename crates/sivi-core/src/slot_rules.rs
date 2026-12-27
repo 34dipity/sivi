@@ -18,19 +18,21 @@ pub struct SlotGrammar {
     pub capacity: Capacity,
 }
 
-/// What the binder knows about a block: its kind and the measures the capacities bound.
+/// The facts a slot needs to admit a block.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct BlockFacts {
     pub kind: BlockKind,
-    /// How many items a list holds, over every level.
-    pub items: u32,
     /// How deep a list nests.
     pub depth: u32,
-    pub rows: u32,
-    pub columns: u32,
-    /// How many lines a code block holds.
-    pub lines: u32,
+}
+
+impl BlockFacts {
+    /// The block kind and the nesting depth of a list.
+    #[must_use]
+    pub const fn new(kind: BlockKind, depth: u32) -> Self {
+        Self { kind, depth }
+    }
 }
 
 /// Why a slot does not take a block.
@@ -63,11 +65,7 @@ pub const fn admits(slot: SlotGrammar, filled: u32, block: BlockFacts) -> Result
         None => true,
     };
     let fits = room
-        && within(block.items, slot.capacity.items)
-        && within(block.depth, slot.capacity.depth)
-        && within(block.rows, slot.capacity.rows)
-        && within(block.columns, slot.capacity.columns)
-        && within(block.lines, slot.capacity.lines);
+        && (!matches!(block.kind, BlockKind::List) || within(block.depth, slot.capacity.depth));
     if fits { Ok(()) } else { Err(Refusal::Capacity) }
 }
 
@@ -172,18 +170,14 @@ mod proofs {
         choice
     }
 
-    /// A slot admits a block exactly when it accepts the kind and every measure stays within its capacity.
+    /// A slot checks kind, the number of blocks, and the depth of a list.
     pub(super) fn spec_admits(slot: SlotGrammar, filled: u32, block: BlockFacts) {
         let verdict = admits(slot, filled, block);
         let kind = slot.accepts.contains(block.kind);
-        let within = |measure: u32, limit: Option<u32>| limit.is_none_or(|limit| measure <= limit);
         let room = slot.capacity.blocks.is_none_or(|limit| filled < limit);
-        let fits = room
-            && within(block.items, slot.capacity.items)
-            && within(block.depth, slot.capacity.depth)
-            && within(block.rows, slot.capacity.rows)
-            && within(block.columns, slot.capacity.columns)
-            && within(block.lines, slot.capacity.lines);
+        let too_deep = block.kind == crate::ir::BlockKind::List
+            && slot.capacity.depth.is_some_and(|limit| block.depth > limit);
+        let fits = room && !too_deep;
         let expected = if !kind {
             Err(Refusal::Kind)
         } else if fits {
@@ -196,7 +190,7 @@ mod proofs {
 
     #[cfg(kani)]
     #[kani::proof]
-    fn a_slot_admits_a_block_exactly_when_the_kind_and_every_measure_fit() {
+    fn a_slot_checks_kind_block_count_and_list_depth() {
         let slot: SlotGrammar = kani::any();
         let filled: u32 = kani::any();
         let block: BlockFacts = kani::any();
@@ -204,6 +198,12 @@ mod proofs {
         kani::cover!(admits(slot, filled, block).is_ok());
         kani::cover!(admits(slot, filled, block) == Err(Refusal::Capacity));
         kani::cover!(admits(slot, filled, block) == Err(Refusal::Kind));
+        let list = block.kind == crate::ir::BlockKind::List;
+        let room = slot.capacity.blocks.is_none_or(|limit| filled < limit);
+        kani::cover!(
+            list && slot.capacity.depth == Some(block.depth) && admits(slot, filled, block).is_ok()
+        );
+        kani::cover!(list && room && admits(slot, filled, block) == Err(Refusal::Capacity));
     }
 
     #[cfg(kani)]
@@ -235,11 +235,7 @@ mod tests {
     use crate::ir::BlockKind;
     use crate::theme::{Binding, BlockKindSet, Capacity};
 
-    const fn flow(
-        accepts: BlockKindSet,
-        follows: Option<usize>,
-        blocks: Option<u32>,
-    ) -> SlotGrammar {
+    fn flow(accepts: BlockKindSet, follows: Option<usize>, blocks: Option<u32>) -> SlotGrammar {
         SlotGrammar {
             binds: Binding::Flow,
             accepts,
@@ -247,69 +243,45 @@ mod tests {
             follows,
             capacity: Capacity {
                 blocks,
-                items: None,
-                depth: None,
-                rows: None,
-                columns: None,
-                lines: None,
+                ..Capacity::default()
             },
         }
     }
 
     const fn block(kind: BlockKind) -> BlockFacts {
-        BlockFacts {
-            kind,
-            items: 0,
-            depth: 0,
-            rows: 0,
-            columns: 0,
-            lines: 0,
-        }
+        BlockFacts::new(kind, 0)
     }
 
     #[test]
-    fn a_slot_admits_by_kind_then_by_every_capacity() {
+    fn list_depth_applies_only_to_lists() {
+        let kinds = BlockKindSet::EMPTY
+            .with(BlockKind::Paragraph)
+            .with(BlockKind::List);
+        let mut slot = flow(kinds, None, Some(1));
+        slot.capacity.depth = Some(1);
+        let other = BlockFacts::new(BlockKind::Paragraph, u32::MAX);
+        assert_eq!(admits(slot, 0, other), Ok(()));
+        assert_eq!(admits(slot, 1, other), Err(Refusal::Capacity));
+        proofs::spec_admits(slot, 0, other);
+        proofs::spec_admits(slot, 1, other);
+    }
+
+    #[test]
+    fn a_slot_checks_kind_then_block_count_and_list_depth() {
         let text = BlockKindSet::EMPTY
             .with(BlockKind::Paragraph)
             .with(BlockKind::List);
-        let slot = SlotGrammar {
-            binds: Binding::Flow,
-            accepts: text,
-            required: false,
-            follows: None,
-            capacity: Capacity {
-                blocks: Some(2),
-                items: Some(8),
-                depth: Some(2),
-                rows: None,
-                columns: None,
-                lines: Some(14),
-            },
-        };
+        let mut slot = flow(text, None, Some(2));
+        slot.capacity.depth = Some(2);
         assert_eq!(admits(slot, 0, block(BlockKind::Paragraph)), Ok(()));
         assert_eq!(
             admits(slot, 2, block(BlockKind::Paragraph)),
             Err(Refusal::Capacity)
         );
         assert_eq!(admits(slot, 0, block(BlockKind::Code)), Err(Refusal::Kind));
-        let deep = BlockFacts {
-            kind: BlockKind::List,
-            items: 3,
-            depth: 3,
-            ..block(BlockKind::List)
-        };
+        let deep = BlockFacts::new(BlockKind::List, 3);
         assert_eq!(admits(slot, 0, deep), Err(Refusal::Capacity));
-        let many = BlockFacts {
-            items: 9,
-            depth: 1,
-            ..deep
-        };
-        assert_eq!(admits(slot, 0, many), Err(Refusal::Capacity));
-        let fine = BlockFacts {
-            items: 8,
-            depth: 2,
-            ..deep
-        };
+        let fine = BlockFacts::new(BlockKind::List, 2);
         assert_eq!(admits(slot, 1, fine), Ok(()));
         for (filled, facts) in [(0, deep), (2, fine), (0, block(BlockKind::Code)), (1, fine)] {
             proofs::spec_admits(slot, filled, facts);

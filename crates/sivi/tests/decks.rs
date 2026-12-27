@@ -118,10 +118,29 @@ fn check_pictures(dir: &Path) -> sivi::build::Outcome {
 }
 
 #[test]
+fn layout_counts_the_items_and_code_lines_that_fit() {
+    for count in [9, 10] {
+        let outcome = check_flow("bullets", &"- Item\n".repeat(count)).unwrap();
+        assert!(outcome.diagnostics.is_empty(), "{outcome:?}");
+        assert!(outcome.product.is_some());
+    }
+
+    let code = format!("~~~rust\n{}~~~\n", "let x = 1;\n".repeat(15));
+    for (master, body, note) in [
+        ("bullets", "- Item\n".repeat(11), "10 of 11 list items fit"),
+        ("code", code, "12 of 15 code lines fit"),
+    ] {
+        let outcome = check_flow(master, &body).unwrap();
+        let codes: Vec<_> = outcome.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, [Code::VerticalOverflow], "{master}");
+        assert_eq!(outcome.diagnostics[0].notes[1], note);
+        assert!(outcome.product.is_none());
+    }
+}
+
+#[test]
 fn a_picture_that_fills_its_box_does_not_count_as_lines_of_text() {
-    let header = "[masters.blank.slots.body]";
-    let theme = sivi_theme::PLAIN.replace(header, &format!("{header}\nmax_lines = 1"));
-    let dir = picture_deck("![Day](tide.png)", &theme).unwrap();
+    let dir = picture_deck("![Day](tide.png)", sivi_theme::PLAIN).unwrap();
     let outcome = check_pictures(dir.path());
     let codes: Vec<_> = outcome.diagnostics.iter().map(|d| d.code).collect();
     assert_eq!(codes, [Code::LowResolution]);
@@ -132,8 +151,6 @@ fn a_picture_that_fills_its_box_does_not_count_as_lines_of_text() {
 fn pictures_share_space_on_either_side_of_a_caption() {
     let day = "![Day](tide.png)";
     let night = "![Night](tide.png)";
-    let header = "[masters.blank.slots.body]";
-    let theme = sivi_theme::PLAIN.replace(header, &format!("{header}\nmax_lines = 1"));
     for (body, width, order) in [
         (
             format!("{day}\n\nOne line."),
@@ -152,7 +169,7 @@ fn pictures_share_space_on_either_side_of_a_caption() {
             &["Figure", "Figure"],
         ),
     ] {
-        let dir = picture_deck(&body, &theme).unwrap();
+        let dir = picture_deck(&body, sivi_theme::PLAIN).unwrap();
         let outcome = check_pictures(dir.path());
         let images = body.matches("](tide.png)").count();
         assert_eq!(outcome.diagnostics.len(), images, "{outcome:#?}");

@@ -26,12 +26,6 @@ use alloc::vec::Vec;
 pub const DIAGNOSTICS_DOC: &str = "docs/diagnostics.md";
 /// What a person does about a layout that no deck and no theme explains.
 const DEFECT: &str = "this is a defect of sivi or of the pinned Typst; report it with the deck";
-/// The fill beyond which a region is nearly full, in percent.
-const NEARLY_FULL_PERCENT: i64 = 95;
-const PERCENT: i64 = 100;
-const THOUSAND: i64 = 1000;
-const HALF: i64 = 2;
-
 /// What the adapter measured and what it was asked to measure.
 #[derive(Clone, Copy, Debug)]
 pub struct Measured<'a> {
@@ -309,36 +303,6 @@ impl Site<'_> {
             .map(|block| block.span)
     }
 
-    /// The line pitch of the slot's text style.
-    fn pitch(&self, theme: &Theme) -> Option<Length> {
-        let style = theme.text_style(&self.slot.text)?;
-        let pitch = style
-            .size
-            .0
-            .checked_mul(style.line_height.0)?
-            .checked_div(THOUSAND)?;
-        Some(Length::from_millipoints(pitch))
-    }
-
-    /// How many lines the content renders and how many fit, from the pitch.
-    fn lines(&self, pitch: Length) -> Option<(i64, i64)> {
-        let half = pitch.0.checked_div(HALF)?;
-        let rendered = self
-            .measure
-            .required
-            .0
-            .checked_add(half)?
-            .checked_div(pitch.0)?;
-        let fit = self
-            .bounds
-            .size
-            .height
-            .0
-            .checked_add(EPSILON.0)?
-            .checked_div(pitch.0)?;
-        Some((rendered, fit))
-    }
-
     /// Replay the blocks as a slide and keep their measurement only if they stay together.
     fn alternative<'a>(&self, master: &'a Master) -> Option<&'a Slot> {
         let slots = bind::grammar(master);
@@ -367,14 +331,6 @@ impl Site<'_> {
             && slot.region.size.width == self.bounds.size.width)
             .then_some(slot)
     }
-}
-
-/// The percent of `whole` that `part` is, saturated.
-fn percent(part: Length, whole: Length) -> i64 {
-    part.0
-        .saturating_mul(PERCENT)
-        .checked_div(whole.0)
-        .unwrap_or(0)
 }
 
 struct Reporter<'a> {
@@ -655,33 +611,6 @@ impl<'a> Reporter<'a> {
         );
     }
 
-    fn too_many_lines(&mut self, site: &Site<'_>) {
-        let Some(most) = site.slot.capacity.lines else {
-            return;
-        };
-        let Some(pitch) = site.pitch(self.theme) else {
-            return;
-        };
-        let Some((rendered, _)) = site.lines(pitch) else {
-            return;
-        };
-        if rendered <= i64::from(most) {
-            return;
-        }
-        self.diagnostics.push(
-            Diagnostic::new(
-                Code::TooManyLines,
-                format!(
-                    "content bound to slot `{}` renders {rendered} lines, more than its `max_lines` of {most}",
-                    site.slot.name
-                ),
-            )
-            .at(site.first_span(), String::from("this content"))
-            .help(String::from("shorten the content, or split the slide"))
-            .on_slide(site.reference()),
-        );
-    }
-
     /// Visit regions in the order of the requests and reject ambiguous measurements.
     fn regions(&mut self) {
         let mut records = BTreeMap::new();
@@ -748,39 +677,7 @@ impl<'a> Reporter<'a> {
                 };
                 self.vertical_overflow(&site, &bottoms, by, roomier);
             }
-            Fit::Fits => {
-                self.page_edges(&site, &excesses);
-                let has_picture = (0..site.region.blocks.len()).any(|part| {
-                    site.block(part)
-                        .is_some_and(|block| matches!(block.body, BlockBody::Image(_)))
-                });
-                if !has_picture
-                    && percent(measure.required, site.bounds.size.height) >= NEARLY_FULL_PERCENT
-                {
-                    self.diagnostics.push(
-                        Diagnostic::new(
-                            Code::NearlyFull,
-                            format!(
-                                "slot `{}` is {}% full",
-                                site.slot.name,
-                                percent(measure.required, site.bounds.size.height)
-                            ),
-                        )
-                        .at(
-                            site.first_span(),
-                            String::from("this content nearly fills its region"),
-                        )
-                        .note(format!(
-                            "content needs {} of {}",
-                            measure.required, site.bounds.size.height
-                        ))
-                        .on_slide(site.reference()),
-                    );
-                }
-                if !has_picture {
-                    self.too_many_lines(&site);
-                }
-            }
+            Fit::Fits => self.page_edges(&site, &excesses),
         }
         for (part, Excess { by, content }) in excesses {
             match site.block(part).map(|block| block.body.kind()) {
@@ -1207,7 +1104,6 @@ mod tests {
     const REGION_HEIGHT: i64 = 100_000;
     const REGION_WIDTH: i64 = 400_000;
     const SHORT_HEIGHT: i64 = 50_000;
-    const MAX_LINES: u32 = 2;
 
     const fn mp(millipoints: i64) -> Length {
         Length::from_millipoints(millipoints)
@@ -1233,10 +1129,6 @@ mod tests {
                 .with(BlockKind::Code),
             region,
             valign: VerticalAlign::Middle,
-            capacity: Capacity {
-                lines: Some(MAX_LINES),
-                ..Capacity::default()
-            },
             ..slot("body")
         }];
         theme.masters.push(page);
@@ -1503,17 +1395,22 @@ mod tests {
     }
 
     #[test]
-    fn content_that_fits_earns_nothing_and_a_nearly_full_region_a_warning() {
+    fn a_leaf_that_fits_has_no_diagnostic() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
         let fits = measurement(
             vec![region(50_000)],
             vec![leaf((0, 25_000), (100_000, 20_000))],
         );
         assert_eq!(report(&deck, &fits), Vec::new());
-        let nearly = measurement(vec![region(96_000)], Vec::new());
-        let found = report(&deck, &nearly);
-        assert_eq!(found[0].code, Code::NearlyFull);
-        assert!(found[0].message.contains("96%"), "{}", found[0].message);
+    }
+
+    #[test]
+    fn a_region_can_fill_its_slot_without_warning() {
+        let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
+        for height in [95_000, 96_000, 100_000] {
+            let near_edge = measurement(vec![region(height)], Vec::new());
+            assert_eq!(report(&deck, &near_edge), Vec::new());
+        }
     }
 
     fn three_blocks_with_bottoms(bottoms: [i64; 3], middle: Held) -> Vec<Diagnostic> {
@@ -2217,7 +2114,7 @@ mod tests {
     }
 
     #[test]
-    fn extra_pages_missing_glyphs_and_too_many_lines_are_reported() {
+    fn extra_pages_and_missing_glyphs_are_reported() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b🦀")]);
         let mut spilled = measurement(vec![region(50_000)], Vec::new());
         spilled.pages = PageCount(2);
@@ -2254,14 +2151,13 @@ mod tests {
             glyph_found[0].notes,
             vec!["the fonts tried: `BIZ UDPGothic`"]
         );
-        let lines = measurement(vec![region(80_000)], Vec::new());
-        let lines_found = report(&deck, &lines);
-        assert_eq!(lines_found[0].code, Code::TooManyLines);
-        assert!(
-            lines_found[0].message.contains("renders 3 lines"),
-            "{}",
-            lines_found[0].message
-        );
+    }
+
+    #[test]
+    fn a_region_that_fits_needs_no_line_count_estimate() {
+        let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
+        let placed = measurement(vec![region(80_000)], Vec::new());
+        assert_eq!(report(&deck, &placed), Vec::new());
     }
 
     #[test]

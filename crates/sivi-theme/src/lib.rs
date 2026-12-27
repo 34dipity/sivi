@@ -169,7 +169,7 @@ mod tests {
     const BODY_TOP_MILLIPOINTS: i64 = 156_000;
     const BODY_LINE_HEIGHT: Thousandths = Thousandths(1450);
     const PARAGRAPH_GAP: Thousandths = Thousandths(600);
-    const BULLET_ITEMS: u32 = 8;
+    const BULLET_DEPTH: u32 = 2;
     const STRONG_WEIGHT: u16 = 700;
 
     fn codes(text: &str) -> Vec<Code> {
@@ -221,6 +221,25 @@ mod tests {
     }
 
     #[test]
+    fn the_theme_refuses_the_four_layout_estimates() {
+        let header = "[masters.only.slots.body]";
+        let with = |key: &str| SMALL.replace(header, &format!("{header}\n{key} = 2"));
+        for key in ["max_items", "max_lines", "max_rows", "max_columns"] {
+            let found = parse(&with(key)).err();
+            let first = found.as_ref().and_then(|errors| errors.first());
+            assert_eq!(first.map(|d| d.code), Some(Code::ThemeSchema), "{key}");
+            let error = first.unwrap();
+            assert!(error.message.contains("unknown field"), "{error:?}");
+            assert!(error.message.contains(key), "{error:?}");
+            assert_eq!(error.notes, ["at `masters.only.slots.body` in the theme"]);
+            assert_eq!(error.helps.len(), 1);
+        }
+        for key in ["max_depth", "max_blocks"] {
+            parse(&with(key)).unwrap();
+        }
+    }
+
+    #[test]
     #[cfg_attr(miri, ignore = "the plain theme loads in minutes under Miri")]
     fn the_plain_theme_reads_into_its_masters_in_order() {
         assert_eq!(master_names(PLAIN), MASTER_NAMES);
@@ -233,7 +252,7 @@ mod tests {
         assert_eq!(bullets.slots[1].binds, Binding::Flow);
         assert!(bullets.slots[1].accepts.contains(BlockKind::List));
         assert!(!bullets.slots[1].accepts.contains(BlockKind::Code));
-        assert_eq!(bullets.slots[1].capacity.items, Some(BULLET_ITEMS));
+        assert_eq!(bullets.slots[1].capacity.depth, Some(BULLET_DEPTH));
         assert_eq!(
             bullets.slots[1].region.origin.y.millipoints(),
             BODY_TOP_MILLIPOINTS
@@ -325,8 +344,8 @@ mod tests {
             "text.meta.color",
         ),
         (
-            "height = \"324pt\" }\ntext = \"body\"\nmax_items = 8",
-            "height = \"324pt\" }\ntext = \"bodyy\"\nmax_items = 8",
+            "height = \"324pt\" }\ntext = \"body\"",
+            "height = \"324pt\" }\ntext = \"bodyy\"",
             Code::UndefinedReference,
             "masters.bullets.slots.body.text",
         ),

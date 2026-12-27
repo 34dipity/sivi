@@ -169,7 +169,7 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    const fn slot(
+    fn slot(
         binds: Binding,
         accepts: BlockKindSet,
         required: bool,
@@ -183,24 +183,13 @@ mod tests {
             follows,
             capacity: Capacity {
                 blocks,
-                items: None,
-                depth: None,
-                rows: None,
-                columns: None,
-                lines: None,
+                ..Capacity::default()
             },
         }
     }
 
     const fn block(kind: BlockKind) -> Input {
-        Input::Block(BlockFacts {
-            kind,
-            items: 0,
-            depth: 0,
-            rows: 0,
-            columns: 0,
-            lines: 0,
-        })
+        Input::Block(BlockFacts::new(kind, 0))
     }
 
     /// Title, subtitle, a figure slot, and a caption that follows it.

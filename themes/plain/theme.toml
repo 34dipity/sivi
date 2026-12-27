@@ -207,7 +207,6 @@ binds = "flow"
 accepts = ["paragraph", "list", "table"]
 region = { x = "60pt", y = "156pt", width = "840pt", height = "324pt" }
 text = "body"
-max_items = 8
 max_depth = 2
 
 [[masters.bullets.decor]]
@@ -230,7 +229,6 @@ section = 1
 accepts = ["paragraph", "list", "table"]
 region = { x = "60pt", y = "156pt", width = "405pt", height = "324pt" }
 text = "body"
-max_items = 6
 max_depth = 2
 
 [masters.comparison.slots.right]
@@ -239,7 +237,6 @@ section = 2
 accepts = ["paragraph", "list", "table"]
 region = { x = "495pt", y = "156pt", width = "405pt", height = "324pt" }
 text = "body"
-max_items = 6
 max_depth = 2
 
 [[masters.comparison.decor]]
@@ -317,7 +314,6 @@ required = true
 region = { x = "60pt", y = "156pt", width = "840pt", height = "324pt" }
 text = "body"
 max_blocks = 1
-max_lines = 14
 
 [[masters.code.decor]]
 kind = "page_number"
@@ -386,7 +382,6 @@ binds = "flow"
 accepts = ["paragraph", "list"]
 region = { x = "510pt", y = "156pt", width = "390pt", height = "324pt" }
 text = "body"
-max_items = 6
 max_depth = 2
 
 [[masters.image-left.decor]]
@@ -409,7 +404,6 @@ binds = "flow"
 accepts = ["paragraph", "list"]
 region = { x = "60pt", y = "156pt", width = "390pt", height = "324pt" }
 text = "body"
-max_items = 6
 max_depth = 2
 
 [masters.image-right.slots.picture]

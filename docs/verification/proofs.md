@@ -93,6 +93,8 @@ The offline image must witness every outcome and reproduce the committed traces.
 The checker must refute `binder_probe` without capacities and `ui_probe` without its build guard.
 The [binder replay](../../crates/sivi/tests/binder_replay.rs) checks traces from the [binding model](../../specs/binder.qnt) through `binder::step`.
 The replay reads the `figure` and `comparison` masters from the plain theme.
+In each comparison section, a long list fits the grammar if its depth stays within the limit.
+Quint must find a run that admits a long list and one that refuses a list beyond the depth limit.
 A synthetic master adds a subtitle and a flow slot that can still accept a block when its follower refuses it.
 For each master, the replay requires all slot bindings, section labels, refusal codes, and possible values of `binder::unfilled`.
 The probe must agree with the binder until its final block.

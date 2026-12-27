@@ -23,7 +23,7 @@ const TRACE_STEPS: usize = 12;
 /// The model's slots in order: the title, the subtitle, the text flow, the image that follows it, and the section.
 const MODEL_SLOTS: usize = 5;
 
-const fn slot(
+fn slot(
     binds: Binding,
     accepts: BlockKindSet,
     follows: Option<usize>,
@@ -36,17 +36,13 @@ const fn slot(
         follows,
         capacity: Capacity {
             blocks,
-            items: None,
-            depth: None,
-            rows: None,
-            columns: None,
-            lines: None,
+            ..Capacity::default()
         },
     }
 }
 
 /// The synthetic master of `specs/binder.qnt`.
-const fn synthetic() -> [SlotGrammar; MODEL_SLOTS] {
+fn synthetic() -> [SlotGrammar; MODEL_SLOTS] {
     let text = BlockKindSet::EMPTY
         .with(BlockKind::Paragraph)
         .with(BlockKind::List);
@@ -134,29 +130,20 @@ fn phase(value: &Value) -> Result<Phase> {
     })
 }
 
-/// Exercise the comparison master's list limits at the boundary and one step past it.
+/// Keep list length out of the input to the binder.
 fn block(name: &str) -> Result<BlockFacts> {
-    const ITEMS: u32 = 6;
     const DEPTH: u32 = 2;
-    let (kind, items, depth) = match name {
-        "Paragraph" => (BlockKind::Paragraph, 0, 0),
-        "ListBlock" => (BlockKind::List, ITEMS, DEPTH),
-        "LongList" => (BlockKind::List, ITEMS + 1, DEPTH),
-        "DeepList" => (BlockKind::List, ITEMS, DEPTH + 1),
-        "Image" => (BlockKind::Image, 0, 0),
-        "Code" => (BlockKind::Code, 0, 0),
-        "Table" => (BlockKind::Table, 0, 0),
-        "Quote" => (BlockKind::Quote, 0, 0),
+    let (kind, depth) = match name {
+        "Paragraph" => (BlockKind::Paragraph, 0),
+        "ListBlock" | "LongList" => (BlockKind::List, DEPTH),
+        "DeepList" => (BlockKind::List, DEPTH + 1),
+        "Image" => (BlockKind::Image, 0),
+        "Code" => (BlockKind::Code, 0),
+        "Table" => (BlockKind::Table, 0),
+        "Quote" => (BlockKind::Quote, 0),
         other => bail!("unknown kind {other}"),
     };
-    Ok(BlockFacts {
-        kind,
-        items,
-        depth,
-        rows: 0,
-        columns: 0,
-        lines: 0,
-    })
+    Ok(BlockFacts::new(kind, depth))
 }
 
 fn input(value: &Value) -> Result<Input> {
@@ -392,7 +379,7 @@ fn the_figure_master_requires_its_image_after_the_title() {
 }
 
 #[test]
-fn comparison_sections_enforce_both_list_limits() {
+fn comparison_sections_limit_depth_and_admit_long_lists() {
     let slots = master("comparison").unwrap();
     let mut state = BindState::default();
     for section in 1..=2 {
@@ -409,15 +396,14 @@ fn comparison_sections_enforce_both_list_limits() {
         };
         assert!(matches!(decide("Table"), Ok(Step::Bound { .. })));
         assert!(matches!(decide("ListBlock"), Ok(Step::Bound { .. })));
-        for name in ["LongList", "DeepList"] {
-            assert!(matches!(
-                decide(name),
-                Ok(Step::Refused {
-                    code: Code::CapacityExceeded,
-                    ..
-                })
-            ));
-        }
+        assert!(matches!(decide("LongList"), Ok(Step::Bound { .. })));
+        assert!(matches!(
+            decide("DeepList"),
+            Ok(Step::Refused {
+                code: Code::CapacityExceeded,
+                ..
+            })
+        ));
         assert!(matches!(
             decide("Quote"),
             Ok(Step::Refused {
