@@ -94,6 +94,37 @@ fn archive_entries_require_the_executable_and_each_kind_of_license() {
 }
 
 #[test]
+fn checksums_describe_the_saved_bytes_and_the_destination_must_be_fresh() {
+    use xtask::{dist::write_outputs, fonts, fs};
+    let workspace = tempfile::tempdir().unwrap();
+    let archive = b"archive bytes";
+    let inventory = "inventory\n";
+    let fixture = fonts::digest(b"fixture");
+    for target in Target::ALL {
+        let output = workspace.path().join(target.triple());
+        let write =
+            |bytes: &[u8], digest: &str| write_outputs(&output, target, (bytes, inventory), digest);
+        write(archive, "invalid").unwrap_err();
+        write(b"", &fixture).unwrap_err();
+        assert_eq!(fs::kind(&output).unwrap(), None);
+        write(archive, &fixture).unwrap();
+        write(b"other", &fixture).unwrap_err();
+        let stem = format!("sivi-{}-{target}", env!("CARGO_PKG_VERSION"));
+        let zip = format!("{stem}.zip");
+        let report = format!("{stem}.cdx.json");
+        let checksum = fonts::digest(archive);
+        let identity = fonts::digest(inventory.as_bytes());
+        let expected = format!("{checksum}  {zip}\n{identity}  {report}\n");
+        let read = |file: &str| fs::read_to_string(&output.join(file)).unwrap();
+        assert_eq!(read(&zip).as_bytes(), archive);
+        assert_eq!(read(&report), inventory);
+        assert_eq!(read("SHA256SUMS"), expected);
+        assert_eq!(read("fixture.sha256"), format!("{fixture}\n"));
+        assert_eq!(fs::entries(&output).unwrap().len(), 4);
+    }
+}
+
+#[test]
 fn only_linux_uses_readelf_and_rejects_the_dynamic_test_executable() {
     use xtask::dist::verify_linkage;
     let directory = tempfile::tempdir().unwrap();
