@@ -368,6 +368,13 @@ fn a_missing_marker_is_an_error_and_never_a_verdict() {
             label: "sivi-m-0-0".to_owned()
         })
     );
+    let repeated = format!("{source}#metadata(none) <sivi-m-0-0>\n#metadata(none) <sivi-m-0-0>\n");
+    assert_eq!(
+        measure(&build(&repeated).unwrap().document, &expected),
+        Err(ReadBackError::DuplicateMarker {
+            label: "sivi-m-0-0".to_owned()
+        })
+    );
     let duplicated = format!(
         "{PAGE}#metadata((slide: 0)) <sivi-slide-0>\n#metadata((slide: 0)) <sivi-slide-0>\n"
     );
@@ -508,6 +515,42 @@ fn every_labelled_box_needs_one_matching_entry_in_the_emitter_protocol() {
             label: "sivi-b-0".to_owned()
         })
     );
+}
+
+#[test]
+fn a_labelled_frame_starts_at_the_measured_vertical_offset() {
+    let mut expected = boxes(1);
+    expected.slides = 1;
+    expected.regions.push(region(0, 0, 1));
+    for (height, tops) in [
+        (40_000, [10_000, 40_000, 70_000]),
+        (40_001, [10_000, 39_999, 69_999]),
+        (40_002, [10_000, 39_999, 69_998]),
+        (120_000, [10_000; 3]),
+    ] {
+        let required = Length::from_millipoints(height);
+        for (factor, top) in ["0.0", "0.5", "1.0"].into_iter().zip(tops) {
+            let source = format!(
+                "{PAGE}#metadata((slide: 0)) <sivi-slide-0>
+#place(top + left, dx: 10pt, dy: 10pt, block(width: 200pt, height: 1000000000pt, {{
+  let body = rect(width: 200pt, height: {required})
+  context {{
+    let m = measure(width: 200pt, body)
+    let shift = calc.max(0pt, (100pt - m.height) * {factor})
+    [#metadata((required: m.height, prefixes: (m.height,), widths: (none,))) <sivi-m-0-0>]
+    place(top + left, dy: shift, [#block(width: 200pt, body) <sivi-b-0>])
+  }}
+}}))"
+            );
+            let measured = measure(&build(&source).unwrap().document, &expected).unwrap();
+            assert_eq!(measured.regions[0].required, required);
+            let frame = measured.boxes[0].frame;
+            assert_eq!(frame.origin.x, pt(10));
+            assert_eq!(frame.size.width, pt(200));
+            assert!(near(frame.origin.y, Length::from_millipoints(top)));
+            assert!(near(frame.size.height, required));
+        }
+    }
 }
 
 #[test]

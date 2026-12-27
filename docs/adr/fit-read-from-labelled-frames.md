@@ -6,28 +6,31 @@ date: 2026-12-26
 
 ## Context
 
-[The earlier design](typst-measure-and-frame-walk-as-fit-oracles.md) found the slot of an item from the point where the item starts.
-The report dropped a wide centered line, because the line starts outside its slot.
-Typst 0.15.1 cuts a frame to a finite region, so a block with a fixed height hides its overflow.
+[Matching by origin](typst-measure-and-frame-walk-as-fit-oracles.md) missed centered lines starting outside their slots.
+Typst 0.15.1 can limit a frame to the available height and hide overflow.
 
 ## Decision
 
-The emitter labels each region, block, list body, quotation, backdrop, and `decor` box.
-The adapter reads the frame of each label and assigns items to the innermost frame.
+Label regions, blocks, list bodies, quotations, backdrops, and `decor`.
+Assign items to the innermost labelled frame.
+Identify each requested region by slide and region index.
+Require one measurement per region.
+Check frame height and vertical alignment within [tolerance](fixed-point-lengths-in-millipoints.md).
+Align taller content to the top.
 
-The core checks the frame for agreement with `measure` and compares the measured height with the region's declared height.
-It compares text advances, shape outlines, and visible images with the sides of their boxes.
-Marks may extend into margins within theme limits.
-The page must still contain them.
+Compare measured height with available height.
+Check text advances, shape outlines, and visible images within their boxes.
+Marks can enter margins within theme limits but must stay on the page.
 
 ## Alternatives
 
-Ink bounds would reject accents and side bearings.
-`measure` alone misses wide lines.
+Ink bounds reject accents and side bearings.
+`measure` misses wide lines.
+Duplicates can hide omissions in a count.
 
 ## Consequences
 
-A missing label or a disagreement between frame and measurement stops compilation.
+Missing labels and frame disagreements stop compilation.
 
 ## Confirmation
 

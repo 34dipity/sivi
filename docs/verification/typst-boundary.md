@@ -40,12 +40,25 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 | A period at the end of a right-aligned line passes the edge of its block, and `overhang: false` keeps it inside | `a_period_at_the_end_of_a_right_aligned_line_stays_inside_the_block_without_overhang` |
 | A line on one side of a block lies half outside it, and a negative `outset` of half its width moves it inside | `the_line_beside_a_block_is_centered_on_its_edge_until_an_outset_moves_it_inside` |
 | A `table` stroke that names one side keeps the default black line on the others, and `rest: none` removes it | `a_table_stroke_that_names_one_side_keeps_the_default_line_on_the_others` |
+| A labelled frame moves by the requested share of spare height and stays at the top when the content is taller than its slot | `a_labelled_frame_starts_at_the_measured_vertical_offset` |
 
 ## What the adapter trusts and what it checks
 
 The adapter trusts Typst's line breaking, shaping, and `measure` function.
 It returns a `ReadBackError` for a missing or duplicate marker, a box without a matching label, or a value of the wrong type.
 It also rejects decreasing cumulative heights, lengths with an `em` component, and lengths beyond the core's range.
+
+The [core](../../crates/sivi-core/src/report.rs) matches each measurement to its slide and region.
+The core reports `E0902` for each requested region with no measurement or more than one measurement.
+The check applies even when the record count matches the request.
+The core reports `E0001` once for each unexpected combination of slide and region, including repeated entries.
+A misplaced frame produces `E0903` and names the expected vertical position.
+
+The available height minus the measured height gives the spare height, with a minimum of zero.
+Top, middle, and bottom alignment leave none, half, and all of the spare height before the content.
+The core rounds a half millipoint down when it computes the offset.
+The adapter rounds the coordinates of each edge, so the resulting heights can differ by one millipoint.
+The comparison uses the [ten-millipoint tolerance](../adr/fixed-point-lengths-in-millipoints.md).
 
 `World::today` returns `None`, so a theme that asks for the date fails to compile.
 The font book holds only the bundled fonts and the theme's font files.
