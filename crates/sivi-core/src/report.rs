@@ -176,10 +176,34 @@ impl Site<'_> {
         Some(format!("{count} of {total} {unit}{plural} {verb}"))
     }
 
-    fn fit_note(&self, part: usize) -> Option<String> {
-        let BlockBody::List(list) = &self.block(part)?.body else {
-            return None;
-        };
+    fn fit_note(&self, part: usize, theme: &Theme) -> Option<String> {
+        match &self.block(part)?.body {
+            BlockBody::List(list) => self.list_fit(part, list),
+            BlockBody::Code(_) => self.code_fit(part, theme.code.padding),
+            BlockBody::Heading(_)
+            | BlockBody::Paragraph(_)
+            | BlockBody::Table(_)
+            | BlockBody::Quote(_)
+            | BlockBody::Image(_) => None,
+        }
+    }
+
+    fn code_fit(&self, part: usize, padding: Length) -> Option<String> {
+        let mut ends = Vec::new();
+        for item in self.boxes.iter().filter(|item| item.part == part) {
+            let BlockContent::CodeLine(line) = item.content else {
+                continue;
+            };
+            if line != ends.len() {
+                return None;
+            }
+            let edge = item.frame.bottom()?.checked_sub(self.frame.origin.y)?;
+            ends.push(edge.checked_add(padding)?);
+        }
+        self.fitted(ends, "code line")
+    }
+
+    fn list_fit(&self, part: usize, list: &ir::List) -> Option<String> {
         let mut parents = list.items.iter().peekable();
         let mut ends = Vec::with_capacity(list.items.len());
         for item in self.boxes.iter().filter(|item| item.part == part) {
@@ -527,7 +551,7 @@ impl<'a> Reporter<'a> {
             SplitVerdict::SplitAfter(last) => last.checked_add(1),
             SplitVerdict::NothingFits => Some(0),
         };
-        if let Some(note) = part.and_then(|index| site.fit_note(index)) {
+        if let Some(note) = part.and_then(|index| site.fit_note(index, self.theme)) {
             diagnostic = diagnostic.note(note);
         }
         match split {
@@ -1570,6 +1594,25 @@ mod tests {
             }
         }
         measured
+    }
+
+    #[test]
+    fn code_line_bottoms_include_the_inset_before_applying_the_tolerance() {
+        let mut theme = theme();
+        theme.code.padding = mp(12_000);
+        let deck = deck(vec![code(1, "first\nnext")]);
+        let initial = measurement(vec![region(100_011)], Vec::new());
+        let (_, labels, mut measured) = layout(&theme, &deck, &initial);
+        for (item, placed) in labels.boxes.iter().zip(&mut measured.boxes) {
+            if let Held::Block(..) = item.holds {
+                placed.frame.size.height = mp(100_011);
+            } else if let Held::CodeLine(_, _, line) = item.holds {
+                placed.frame.size.height = mp([88_010, 88_011][line]);
+            }
+        }
+        let found = report_on(&theme, &deck, &measured);
+        assert_eq!(found[0].code, Code::VerticalOverflow);
+        assert_eq!(found[0].notes[1], "1 of 2 code lines fits");
     }
 
     #[test]

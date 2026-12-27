@@ -269,6 +269,32 @@ fn the_count_includes_wrapped_items_and_their_children() {
     }
 }
 
+#[test]
+fn code_lines_share_the_remaining_height_after_the_previous_block() {
+    let mut lines = ["fn f() {}"; 13];
+    for blank in [4, 8, 11] {
+        lines[blank - 1] = "";
+    }
+    let plain = format!("~~~rust\n{}\n~~~\n", lines.join("\n"));
+    let after_text = format!(
+        "A brief introduction.\n\n~~~rust\n{}~~~\n",
+        "fn f() {}\n".repeat(18)
+    );
+    for (master, body, note) in [
+        ("code", plain, "12 of 13 code lines fit"),
+        ("blank", after_text, "15 of 18 code lines fit"),
+    ] {
+        let result = check_flow(master, &body).unwrap();
+        let error = result
+            .diagnostics
+            .iter()
+            .find(|entry| entry.code == Code::VerticalOverflow)
+            .unwrap();
+        assert_eq!(error.notes[1], note, "{master}");
+        assert_eq!(result.product, None);
+    }
+}
+
 fn table_deck(separator: &str, first: &str, second: &str) -> anyhow::Result<tempfile::TempDir> {
     titled_slide(&format!(
         "| A | B |\n| {separator} | {separator} |\n| {first} | {second} |\n| C | D |\n"
