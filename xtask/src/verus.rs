@@ -176,12 +176,11 @@ mod tests {
     }
 
     #[test]
-    fn the_image_recipe_alone_pins_the_verus_archive() {
-        let recipe = include_str!("../proofs/rust/Dockerfile");
-        let digest = recipe
-            .lines()
-            .find_map(|line| line.strip_prefix("ARG VERUS_SHA256="))
-            .unwrap();
+    fn the_image_recipe_uses_the_pinned_verus_archive() {
+        let recipe = include_str!("../proofs/rust/Dockerfile").replace("${VERUS_VERSION}", VERSION);
+        let digest = env!("SIVI_RUST_VERUS_SHA256");
+        let (_, revision) = VERSION.rsplit_once('.').unwrap();
+        assert!(super::COMMIT.starts_with(revision));
         assert_eq!(digest.len(), 64);
         assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
         let archive = format!("/release/{VERSION}/verus-{VERSION}-x86-linux.zip /tmp/verus.zip");
