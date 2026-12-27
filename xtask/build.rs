@@ -81,8 +81,12 @@ fn image(value: &str) -> bool {
 
 fn valid_pin(key: &str, value: &str) -> bool {
     match key {
-        "NIGHTLY" => value.strip_prefix("nightly-").is_some_and(|date| {
-            date.split('-').map(str::len).eq([4, 2, 2]) && numbers(&date.replace('-', "."), 3)
+        "NIGHTLY" => value.strip_prefix("nightly-").is_some_and(|text| {
+            text.parse::<toml::value::Datetime>().is_ok_and(|date| {
+                date.date.is_some_and(|day| day.year != 0)
+                    && date.time.is_none()
+                    && date.offset.is_none()
+            })
         }),
         "VERUS_COMMIT" => hex(value, 40),
         "VERUS_VERSION" => value

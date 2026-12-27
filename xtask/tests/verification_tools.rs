@@ -73,6 +73,30 @@ fn base_images_require_valid_repository_names_and_tags() {
 }
 
 #[test]
+fn the_nightly_pin_names_a_calendar_date() {
+    let source = include_str!("../../verification/tools.toml");
+    let nightly = env!("SIVI_RUST_NIGHTLY");
+    let valid = |date: &str| {
+        builder::settings(&source.replace(nightly, &format!("nightly-{date}"))).is_ok()
+    };
+    assert!(valid("2000-02-29"));
+    assert!(valid("2024-02-29"));
+    for date in [
+        "2026-99-99",
+        "2026-04-31",
+        "2026-02-29",
+        "2100-02-29",
+        "0000-01-01",
+        "2026-01-00",
+        "2026-1-1",
+        "2026-01-01T12:00:00Z",
+        "12:00:00",
+    ] {
+        assert!(!valid(date));
+    }
+}
+
+#[test]
 fn the_recipes_consume_their_pins_without_defaults() {
     for (recipe, arguments) in [
         (
