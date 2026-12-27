@@ -12,11 +12,13 @@ Updating either copy alone can leave an offline verifier unable to run.
 ## Decision
 
 Keep verification releases, image digests, and archive checksums in `verification/tools.toml`.
+Pin the Quint lockfile digest to detect changes in its transitive dependencies.
 A [Cargo build script](https://doc.rust-lang.org/cargo/reference/build-scripts.html) reads the manifest for the worker.
 The builder passes the same values as [Docker build arguments](https://docs.docker.com/build/building/variables/).
 Include each image's inputs in its cache key.
 
 Require the affected hosted checks before merging tool updates.
+The lockfile checksum establishes byte identity only.
 Keep local development tools in `mise.toml`.
 
 ## Alternatives

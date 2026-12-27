@@ -25,6 +25,11 @@ When a release changes, check its archive checksum and any required Rust toolcha
 For Verus, also check the full commit ID.
 Run the affected verifiers before merging.
 
+For a Quint dependency update, inspect the full lockfile change.
+Run `sha256sum xtask/proofs/quint/package-lock.json` and update `LOCK_SHA256` in the tool manifest.
+The native tests and image build compare the lockfile bytes with the recorded checksum.
+Run the hosted Quint check before merging the update.
+
 Kani checks each rule module's symbolic harnesses and declared covers.
 The [negative fixture](../../xtask/proofs/kani-negative/src/lib.rs) must fail on `NEGATIVE_FIXTURE_CONTROL`.
 Verus checks the functions listed under `verus` for inputs of any size with `--no-cheating`.
