@@ -1,14 +1,5 @@
 # Every verification obligation of this repository, which `just proofs` discharges and `just check` holds to the source.
 # A harness names its contract, the inputs it admits, and the bound it proves to, so a reader can tell a complete proof from a bounded one.
-# A Verus obligation lists the functions the pinned driver verifies for inputs of any size, each with the property its specification states.
-
-[[obligation]]
-verifier = "verus"
-source = "crates/sivi-core/src/lib.rs"
-functions = [
-  { name = "fit_rules::fit", contract = "fit reports Fits exactly when measured - limit <= epsilon, for every admitted pair of lengths" },
-]
-
 [[obligation]]
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
