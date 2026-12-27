@@ -3,7 +3,6 @@
 //! Every fact arrives as a value and every decision leaves as a value.
 //! The crate reaches no file, process, network, clock, or environment, and `cargo xtask structure` refuses a dependency, a `std` path, or a weakened deny list.
 #![no_std]
-#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,

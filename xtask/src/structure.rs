@@ -53,8 +53,6 @@ pub struct Harnesses {
     pub probes: Vec<String>,
     /// Whether an enabled unit test checks a fixed input.
     pub has_example: bool,
-    /// The free functions that carry a Verus specification, which the manifest declares under `verus`.
-    pub specifications: Vec<String>,
 }
 
 #[derive(Default)]
@@ -107,15 +105,6 @@ fn is_kani_proof(attribute: &syn::Attribute) -> bool {
     segments == ["kani", "proof"]
 }
 
-/// Whether an attribute is `cfg_attr(verus_keep_ghost, verus_spec(..))`, the form a Verus specification takes.
-fn is_verus_specification(attribute: &syn::Attribute) -> bool {
-    attribute.path().is_ident("cfg_attr")
-        && attribute
-            .meta
-            .require_list()
-            .is_ok_and(|list| list.tokens.to_string().contains("verus_spec"))
-}
-
 impl KaniHarnesses {
     fn qualified(&self, name: &str) -> String {
         let mut path = self.modules.clone();
@@ -150,9 +139,6 @@ impl Visit<'_> for KaniHarnesses {
             } else {
                 self.found.proofs.push(qualified);
             }
-        }
-        if item.attrs.iter().any(is_verus_specification) {
-            self.found.specifications.push(self.qualified(&name));
         }
         syn::visit::visit_item_fn(self, item);
     }
@@ -491,6 +477,22 @@ mod tests {
     }
 
     #[test]
+    fn the_workspace_only_admits_the_kani_flag_for_conditional_checks() {
+        let manifest: toml::Value = toml::from_str(include_str!("../../Cargo.toml")).unwrap();
+        let mut policy = &manifest;
+        for key in ["workspace", "lints", "rust", "unexpected_cfgs", "check-cfg"] {
+            policy = policy.get(key).unwrap();
+        }
+        let flags: Vec<_> = policy
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|flag| flag.as_str().unwrap())
+            .collect();
+        assert_eq!(flags, ["cfg(kani)"]);
+    }
+
+    #[test]
     fn std_paths_and_harnesses_are_found_by_syntax() {
         assert_eq!(
             std_lines("extern crate alloc;\nfn f() { std::fs::read(\"x\"); }").unwrap(),
@@ -499,12 +501,11 @@ mod tests {
         assert_eq!(std_lines("\nextern crate std;").unwrap(), [2]);
         std_lines("fn broken(").unwrap_err();
         let found = harnesses(
-            "#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == 1))]\npub fn fit() -> u8 { 1 }\n#[cfg_attr(kani, allow(dead_code))]\nfn plain() {}\n#[cfg(kani)]\nmod proofs {\n#[kani::proof]\nfn fits() {}\n#[kani::proof]\nfn rejects_a_false_claim() {}\n#[test]\nfn other() {}\n}",
+            "#[cfg_attr(kani, allow(dead_code))]\nfn plain() {}\n#[cfg(kani)]\nmod proofs {\n#[kani::proof]\nfn fits() {}\n#[kani::proof]\nfn rejects_a_false_claim() {}\n#[test]\nfn other() {}\n}",
         )
         .unwrap();
         assert_eq!(found.proofs, ["proofs::fits"]);
         assert_eq!(found.probes, ["proofs::rejects_a_false_claim"]);
-        assert_eq!(found.specifications, ["fit"]);
         assert!(super::is_probe("proofs::rejects_a_false_claim"));
         assert!(!super::is_probe("proofs::fits"));
     }
