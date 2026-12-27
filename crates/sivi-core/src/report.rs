@@ -163,6 +163,43 @@ impl Site<'_> {
         Prefixes::new(edges).ok()
     }
 
+    fn fitted(&self, edges: Vec<Length>, unit: &str) -> Option<String> {
+        let total = edges.len();
+        let bottoms = Prefixes::new(edges).ok()?;
+        let count = match split_point(bottoms.bottoms(), self.bounds.size.height, EPSILON) {
+            SplitVerdict::AllFit => return None,
+            SplitVerdict::SplitAfter(last) => last.checked_add(1)?,
+            SplitVerdict::NothingFits => 0,
+        };
+        let plural = if total == 1 { "" } else { "s" };
+        let verb = if count == 1 { "fits" } else { "fit" };
+        Some(format!("{count} of {total} {unit}{plural} {verb}"))
+    }
+
+    fn fit_note(&self, part: usize) -> Option<String> {
+        let BlockBody::List(list) = &self.block(part)?.body else {
+            return None;
+        };
+        let mut parents = list.items.iter().peekable();
+        let mut ends = Vec::with_capacity(list.items.len());
+        for item in self.boxes.iter().filter(|item| item.part == part) {
+            let BlockContent::ListItem(span) = item.content else {
+                continue;
+            };
+            let edge = item.frame.bottom()?.checked_sub(self.frame.origin.y)?;
+            if parents.next_if(|parent| parent.span == *span).is_some() {
+                ends.push(edge);
+            } else {
+                let parent = ends.last_mut()?;
+                *parent = (*parent).max(edge);
+            }
+        }
+        if parents.len() != 0 {
+            return None;
+        }
+        self.fitted(ends, "list item")
+    }
+
     /// How much of the slot remains for code after the two horizontal insets.
     const fn code_room(&self, padding: Length) -> Length {
         self.bounds
@@ -483,23 +520,17 @@ impl<'a> Reporter<'a> {
             "region {} × {} at ({}, {}); content needs {required}",
             bounds.size.width, bounds.size.height, bounds.origin.x, bounds.origin.y
         ));
-        if let Some(pitch) = site.pitch(self.theme)
-            && let Some((rendered, fit)) = site.lines(pitch)
-            && let Some(style) = self.theme.text_style(&site.slot.text)
-        {
-            diagnostic = diagnostic.note(format!(
-                "{rendered} rendered lines at {} × {}.{:03} = {pitch} pitch; {fit} lines fit",
-                style.size,
-                style.line_height.0.checked_div(THOUSAND).unwrap_or(0),
-                style.line_height.0.checked_rem(THOUSAND).unwrap_or(0)
-            ));
-            let remove = rendered.saturating_sub(fit);
-            if remove > 0 {
-                diagnostic = diagnostic.help(format!("remove {remove} lines"));
-            }
-        }
         let blocks = site.region.blocks.len();
-        match split_point(bottoms.bottoms(), bounds.size.height, EPSILON) {
+        let split = split_point(bottoms.bottoms(), bounds.size.height, EPSILON);
+        let part = match split {
+            SplitVerdict::AllFit => None,
+            SplitVerdict::SplitAfter(last) => last.checked_add(1),
+            SplitVerdict::NothingFits => Some(0),
+        };
+        if let Some(note) = part.and_then(|index| site.fit_note(index)) {
+            diagnostic = diagnostic.note(note);
+        }
+        match split {
             SplitVerdict::AllFit => {}
             SplitVerdict::SplitAfter(last) => {
                 let moved = blocks.saturating_sub(last.saturating_add(1));
@@ -1477,7 +1508,7 @@ mod tests {
     }
 
     #[test]
-    fn a_taller_content_names_the_excess_the_lines_and_the_split() {
+    fn a_taller_content_names_the_excess_and_the_split() {
         let found =
             three_blocks_with_bottoms([60_000, 120_000, 182_800], Held::Block(RegionIndex(0), 1));
         assert_eq!(found.len(), 1, "{found:?}");
@@ -1494,16 +1525,12 @@ mod tests {
             "{:?}",
             overflow.notes
         );
+        assert!(overflow.notes.iter().all(|note| !note.contains("lines")));
         assert!(
-            overflow.notes[1]
-                .contains("rendered lines at 24.000pt × 1.000 = 24.000pt pitch; 4 lines fit"),
-            "{:?}",
-            overflow.notes
-        );
-        assert!(
-            overflow.helps.contains(&String::from("remove 4 lines")),
-            "{:?}",
-            overflow.helps
+            overflow
+                .helps
+                .iter()
+                .all(|help| !help.starts_with("remove "))
         );
         assert!(
             overflow.helps.contains(&String::from(
@@ -1520,7 +1547,7 @@ mod tests {
             "{:?}",
             overflow.helps
         );
-        assert!(overflow.notes[2].contains(DIAGNOSTICS_DOC));
+        assert!(overflow.notes[1].contains(DIAGNOSTICS_DOC));
         assert_eq!(
             overflow
                 .slide

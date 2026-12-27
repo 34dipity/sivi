@@ -229,21 +229,12 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
         "{:#?}",
         overflow.notes
     );
-    assert!(
-        overflow
-            .notes
-            .iter()
-            .any(|note| note.contains("rendered lines at 24.000pt × 1.450 = 34.800pt pitch;")),
-        "{:#?}",
-        overflow.notes
-    );
+    assert_eq!(overflow.notes[1], "3 of 8 list items fit");
     assert!(
         overflow
             .helps
             .iter()
-            .any(|help| help.starts_with("remove ")),
-        "{:#?}",
-        overflow.helps
+            .all(|help| !help.starts_with("remove "))
     );
     assert!(
         overflow
@@ -254,6 +245,28 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
         overflow.helps
     );
     assert_eq!(outcome.product, None);
+}
+
+#[test]
+fn the_count_includes_wrapped_items_and_their_children() {
+    let item = format!("- {} {}\n", "W".repeat(24), "N".repeat(23));
+    for (master, body, note) in [
+        ("bullets", item.repeat(5), "4 of 5 list items fit"),
+        (
+            "blank",
+            "- First\n  - Child\n".repeat(7),
+            "6 of 7 list items fit",
+        ),
+    ] {
+        let result = check_flow(master, &body).unwrap();
+        let error = result
+            .diagnostics
+            .iter()
+            .find(|entry| entry.code == Code::VerticalOverflow)
+            .unwrap();
+        assert_eq!(error.notes[1], note, "{master}");
+        assert_eq!(result.product, None);
+    }
 }
 
 fn table_deck(separator: &str, first: &str, second: &str) -> anyhow::Result<tempfile::TempDir> {
