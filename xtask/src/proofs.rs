@@ -1332,6 +1332,19 @@ path = "fuzz_targets/sample.rs"
     }
 
     #[test]
+    fn every_obligation_names_an_active_worker() {
+        let manifest = include_str!("../../verification/obligations.toml")
+            .parse::<toml::Table>()
+            .unwrap();
+        let entries = manifest.get("obligation").unwrap().as_array().unwrap();
+        assert_ne!(entries.len(), 0);
+        for entry in entries {
+            let verifier = entry.get("verifier").unwrap().as_str().unwrap();
+            assert!(Step::named(verifier).is_some());
+        }
+    }
+
+    #[test]
     fn dedicated_images_and_artifacts_name_active_verifiers() {
         let recipes = crate::root().unwrap().join("xtask/proofs");
         assert!(crate::fs::is_file(&recipes.join("quint/Dockerfile")).unwrap());
