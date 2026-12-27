@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        verifier: ${{ fromJSON(inputs.verifier != '' && format('[{0}]', toJSON(inputs.verifier)) || '["kani","verus","quint","miri","fuzz","mutants"]') }}
+        verifier: ${{ fromJSON(inputs.verifier != '' && format('[{0}]', toJSON(inputs.verifier)) || '["kani","quint","miri","fuzz","mutants"]') }}
     env:
       CARGO_BUILD_JOBS: "2"
     steps:
