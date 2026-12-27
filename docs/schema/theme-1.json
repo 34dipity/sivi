@@ -97,11 +97,7 @@
         "valign": { "$ref": "#/definitions/valign" },
         "align": { "$ref": "#/definitions/align" },
         "max_blocks": { "type": "integer", "minimum": 0 },
-        "max_items": { "type": "integer", "minimum": 0 },
         "max_depth": { "type": "integer", "minimum": 0 },
-        "max_rows": { "type": "integer", "minimum": 0 },
-        "max_columns": { "type": "integer", "minimum": 0 },
-        "max_lines": { "type": "integer", "minimum": 0 },
         "layer": { "type": "string", "enum": ["front", "back"] },
         "image": { "$ref": "#/definitions/imageStyle" }
       }
