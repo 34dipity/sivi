@@ -13,13 +13,13 @@ static INTERRUPT_HANDLER: OnceLock<Result<(), String>> = OnceLock::new();
 static INTERRUPT_EVENT: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 const PROCESS_POLL: Duration = Duration::from_millis(250);
 
-/// The nightly toolchain that Kani 0.68.0 pins, which Miri and cargo-fuzz share.
-pub const NIGHTLY: &str = "nightly-2026-08-21";
+/// The nightly toolchain that Miri and cargo-fuzz share.
+pub const NIGHTLY: &str = env!("SIVI_RUST_NIGHTLY");
 
 /// The pinned versions the proof gate requires before it trusts a result.
-pub const KANI_VERSION: &str = "0.68.0";
-pub const MUTANTS_VERSION: &str = "27.1.0";
-pub const FUZZ_VERSION: &str = "0.13.2";
+pub const KANI_VERSION: &str = env!("SIVI_RUST_KANI_VERSION");
+pub const MUTANTS_VERSION: &str = env!("SIVI_RUST_MUTANTS_VERSION");
+pub const FUZZ_VERSION: &str = env!("SIVI_RUST_FUZZ_VERSION");
 pub const TIMEOUT_PROGRAM: &str = "/usr/bin/timeout";
 
 /// The variables besides `GIT_DIR` and `GIT_WORK_TREE` through which git ties a hook's children to its repository.

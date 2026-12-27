@@ -14,10 +14,10 @@ use std::ffi::OsString;
 use std::path::Path;
 
 /// The Quint release the image's lockfile pins.
-pub const QUINT_VERSION: &str = "0.35.0";
+pub const QUINT_VERSION: &str = env!("SIVI_RUNNER_QUINT_VERSION");
 
 /// The Apalache release Quint expects to find in the offline image.
-pub const APALACHE_VERSION: &str = "0.62.4";
+pub const APALACHE_VERSION: &str = env!("SIVI_QUINT_APALACHE_VERSION");
 
 /// Where the image installs Quint and the Apalache distribution, as its definition sets `QUINT_HOME`.
 pub const QUINT_HOME: &str = "/opt/quint";

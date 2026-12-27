@@ -14,8 +14,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const LEASE_IMAGE: &str = "docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec";
-pub const BUILDKIT_IMAGE: &str = "docker.io/moby/buildkit:v0.34.1-rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89";
+pub const LEASE_IMAGE: &str = env!("SIVI_RUNNER_LEASE_IMAGE");
+pub const BUILDKIT_IMAGE: &str = env!("SIVI_RUNNER_BUILDKIT_IMAGE");
 const LEASE: &str = "sivi-proof-campaign";
 const BUILDER_PREFIX: &str = "sivi-proof-";
 const BUILD_DIRECTORY: &str = "target/proofs/container-build";
@@ -452,7 +452,9 @@ impl<'a> Campaign<'a> {
             if let Some(stage) = recipe.stage {
                 build.args(["--target", stage]);
             }
-            build.arg(recipe.context);
+            build
+                .args(recipe_arguments(recipe.directory)?)
+                .arg(recipe.context);
             tool::controlled(&mut build, "build the verification image", &log, || {
                 self.within_budget()
             })
@@ -699,6 +701,18 @@ pub(crate) fn finish<T>(result: Result<T>, cleanup: Result<()>) -> Result<T> {
             Err(error.context(format!("cleanup also failed: {cleanup:#}")))
         }
     }
+}
+
+fn recipe_arguments(directory: &str) -> Result<Vec<&'static str>> {
+    let pins = match directory {
+        RUST_IMAGE_DIRECTORY => env!("SIVI_RUST_ARGS"),
+        crate::quint::IMAGE_DIRECTORY => env!("SIVI_QUINT_ARGS"),
+        _ => bail!("unknown verification recipe {directory}"),
+    };
+    Ok(pins
+        .split_ascii_whitespace()
+        .flat_map(|pin| ["--build-arg", pin])
+        .collect())
 }
 
 fn builder_arguments(config: &Path, campaign: &str, deadline: &str) -> Vec<OsString> {
@@ -1248,6 +1262,22 @@ pub fn boundary(root: &Path, probe: &str) -> Result<u8> {
 mod tests {
     use super::{finish, timed_arguments};
     use std::ffi::OsString;
+
+    #[test]
+    fn the_builder_passes_only_the_selected_recipe_pins() {
+        for (directory, pins) in [
+            (super::RUST_IMAGE_DIRECTORY, env!("SIVI_RUST_ARGS")),
+            (crate::quint::IMAGE_DIRECTORY, env!("SIVI_QUINT_ARGS")),
+        ] {
+            let mut args = super::recipe_arguments(directory).unwrap().into_iter();
+            for pin in pins.split_ascii_whitespace() {
+                assert_eq!(args.next(), Some("--build-arg"));
+                assert_eq!(args.next(), Some(pin));
+            }
+            assert_eq!(args.next(), None);
+        }
+        super::recipe_arguments("other").unwrap_err();
+    }
 
     #[test]
     fn output_mountpoints_exist_before_the_parent_source_becomes_read_only() {

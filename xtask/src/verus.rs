@@ -10,11 +10,11 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 /// The release the image installs and the reports must identify.
-pub const VERSION: &str = "0.2026.10.04.426d8b0";
-pub const COMMIT: &str = "426d8b01e7ffb910a36c15e1f870ff985bb61eef";
+pub const VERSION: &str = env!("SIVI_RUST_VERUS_VERSION");
+pub const COMMIT: &str = env!("SIVI_RUNNER_VERUS_COMMIT");
 
 /// The Rust toolchain the release drives, which `rustup` must hold.
-pub const TOOLCHAIN: &str = "1.98.1";
+pub const TOOLCHAIN: &str = env!("SIVI_RUST_VERUS_TOOLCHAIN");
 
 /// Where the proof image installs the release.
 const INSTALL: &str = "/opt/sivi/verus";
