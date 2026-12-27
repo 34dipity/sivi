@@ -57,6 +57,48 @@ fn linux_archives_require_native_static_executables() {
     }
 }
 
+fn sample_entries(target: Target) -> anyhow::Result<std::collections::BTreeMap<String, Vec<u8>>> {
+    let licenses = [
+        ("LICENSE-APACHE", "Apache"),
+        ("LICENSE-MIT", "MIT"),
+        ("themes/code/LICENSE", "colors"),
+        ("fonts/Face-OFL.txt", "font"),
+    ]
+    .map(|(name, text)| (name.to_owned(), text.to_owned()));
+    xtask::dist::archive_files(target, vec![0, 3, 8], licenses.into(), "credit".to_owned())
+}
+
+#[test]
+fn zip_entries_have_fixed_order_timestamps_and_native_permissions() {
+    use std::io::{Cursor, Read};
+    use xtask::dist::{encode, member_mode};
+    for target in Target::ALL {
+        let mut files = sample_entries(target).unwrap();
+        let bytes = encode(target, &files).unwrap();
+        assert_eq!(encode(target, &files).unwrap(), bytes);
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        archive.validate_header_consistency().unwrap();
+        assert_eq!(archive.len(), files.len());
+        for (index, (name, data)) in files.iter().enumerate() {
+            let mut entry = archive.by_index(index).unwrap();
+            let permissions = member_mode(target, name).unwrap();
+            assert_eq!(entry.name_raw(), name.as_bytes());
+            assert_eq!(entry.unix_mode(), Some(0o100_000 | permissions));
+            assert_eq!(entry.last_modified(), Some(zip::DateTime::DEFAULT));
+            assert_eq!(entry.compression(), zip::CompressionMethod::Deflated);
+            assert_eq!(entry.system(), zip::System::Unix);
+            let mut content = Vec::new();
+            entry.read_to_end(&mut content).unwrap();
+            assert_eq!(&content, data);
+        }
+        files.insert("fonts/face-OFL.txt".to_owned(), b"duplicate".to_vec());
+        encode(target, &files).unwrap_err();
+        files.remove("fonts/face-OFL.txt");
+        files.remove(target.executable_name());
+        encode(target, &files).unwrap_err();
+    }
+}
+
 #[test]
 fn archive_entries_require_the_executable_and_each_kind_of_license() {
     use std::collections::BTreeMap;

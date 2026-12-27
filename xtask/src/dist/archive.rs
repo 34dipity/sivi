@@ -8,7 +8,7 @@ mod verify;
 use super::Target;
 use crate::tool::{self, Tool};
 use anyhow::{Context, Result};
-pub use contents::{archive_files, member_mode};
+pub use contents::{archive_files, encode, member_mode};
 pub use linux::verify_elf;
 pub use output::{destination, write_outputs};
 use std::path::Path;

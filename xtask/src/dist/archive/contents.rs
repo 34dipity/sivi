@@ -92,3 +92,26 @@ pub fn archive_files(
     validate_files(target, &files)?;
     Ok(files)
 }
+
+/// Writes a ZIP file in name order with fixed timestamps and permissions.
+///
+/// # Errors
+///
+/// Rejects invalid members and reports a failure to write the archive.
+pub fn encode(target: Target, files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>> {
+    use std::io::{Cursor, Write};
+    use zip::{CompressionMethod, DateTime, System, ZipWriter, write::SimpleFileOptions};
+
+    validate_files(target, files)?;
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::DEFAULT
+        .system(System::Unix)
+        .compression_method(CompressionMethod::Deflated)
+        .last_modified_time(DateTime::DEFAULT);
+    for (name, data) in files {
+        let mode = member_mode(target, name)?;
+        archive.start_file(name.as_str(), options.unix_permissions(mode))?;
+        archive.write_all(data)?;
+    }
+    Ok(archive.finish()?.into_inner())
+}
