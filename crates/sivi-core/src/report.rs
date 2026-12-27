@@ -2019,6 +2019,50 @@ mod tests {
     }
 
     #[test]
+    fn two_slots_on_one_slide_need_distinct_measurements() {
+        let mut theme = theme();
+        let master = theme
+            .masters
+            .iter_mut()
+            .find(|m| m.name.as_str() == "page")
+            .unwrap();
+        master.slots[0].capacity.blocks = Some(1);
+        let mut second = master.slots[0].clone();
+        second.name = Identifier::new("right").unwrap();
+        second.region.origin.x = mp(460_000);
+        master.slots.push(second);
+        let deck = deck(vec![paragraph(1, "a"), paragraph(2, "b")]);
+        let mut input = repeated(1, Vec::new());
+        let mut right = region(30_000, &[30_000], &[]);
+        right.region = RegionIndex(1);
+        input.regions.insert(0, right.clone());
+        let (_, _, mut complete) = layout(&theme, &deck, &input);
+        assert_eq!(report_on(&theme, &deck, &complete), Vec::new());
+
+        complete.regions[1] = right;
+        let problems = report_on(&theme, &deck, &complete);
+        assert_eq!(problems.len(), 2);
+        assert_eq!(
+            problems[0].message,
+            "measurement `sivi-m-0-0` for slot `body` is missing"
+        );
+        assert_eq!(
+            problems[1].message,
+            "measurement `sivi-m-0-1` for slot `right` occurs more than once"
+        );
+
+        let mut unknown = input.regions[0].clone();
+        unknown.region = RegionIndex(2);
+        input.regions.push(unknown);
+        let unexpected = report_on(&theme, &deck, &input);
+        assert_eq!(unexpected.len(), 1);
+        assert_eq!(unexpected[0].code, Code::Internal);
+        assert!(unexpected[0].message.contains("sivi-m-0-2"));
+        assert_eq!(unexpected[0].helps, [super::DEFECT]);
+        assert_eq!(unexpected[0].slide.as_ref().unwrap().number, 1);
+    }
+
+    #[test]
     fn regions_and_pages_are_matched_slide_by_slide() {
         let deck = deck_of(vec![
             slide_of(1, "page", vec![paragraph(1, "a")]),
