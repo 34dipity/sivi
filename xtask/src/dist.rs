@@ -1,9 +1,11 @@
 //! Inputs to the native archive checks.
 
 mod build;
+mod graph;
 
 use anyhow::{Context, Result};
 pub use build::{Products, Role, products};
+pub use graph::{Edges, dependency_tree};
 use std::fmt;
 
 /// A platform covered by the archive checks.

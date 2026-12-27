@@ -77,3 +77,28 @@ fn cargo_keeps_macro_and_script_outputs_on_the_build_host() {
         }
     }
 }
+
+#[test]
+fn dependency_paths_keep_their_parents_and_shared_leaves() {
+    use std::collections::BTreeSet;
+    use xtask::dist::dependency_tree;
+    let root = "sivi@0.0.0";
+    let tree = "0|sivi v0.0.0 (/with spaces)\n1|a v1\n2|b v2 (proc-macro)\n1|b v2 (*)\n1|a v3";
+    let graph = dependency_tree(root, tree).unwrap();
+    let dependencies = BTreeSet::from(["a@1".to_owned(), "b@2".to_owned(), "a@3".to_owned()]);
+    assert_eq!(graph.get(root), Some(&dependencies));
+    assert_eq!(graph.get("a@1"), Some(&BTreeSet::from(["b@2".to_owned()])));
+    assert_eq!(graph.get("b@2"), Some(&BTreeSet::new()));
+    for invalid in [
+        "",
+        "0|xtask v1",
+        "0|sivi v0.0.0\n2|gap v1",
+        "0|sivi v0.0.0\n0|sivi v0.0.0",
+        "0|sivi v0.0.0\n1|sivi v0.0.0",
+        "0|sivi v0.0.0\n1|a",
+        "0|sivi v0.0.0\n1|a v",
+        "0|sivi v0.0.0\n1|a 1",
+    ] {
+        dependency_tree(root, invalid).unwrap_err();
+    }
+}
