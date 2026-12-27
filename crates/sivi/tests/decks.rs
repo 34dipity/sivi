@@ -295,6 +295,31 @@ fn code_lines_share_the_remaining_height_after_the_previous_block() {
     }
 }
 
+#[test]
+fn only_complete_data_rows_count_below_the_header() {
+    let row = format!("| {}| value |\n", "words ".repeat(16));
+    let data = format!("| Source | Target |\n|---|---|\n{}", row.repeat(8));
+    let tall = |count| {
+        format!(
+            "| {}| Name |\n|---|---|\n| A | B |\n| C | D |\n",
+            "words ".repeat(count)
+        )
+    };
+    for (body, note) in [
+        (data, "7 of 8 table rows fit below the header"),
+        (tall(145), "1 of 2 table rows fits below the header"),
+        (tall(190), "0 of 2 table rows fit below the header"),
+    ] {
+        let result = check_flow("blank", &body).unwrap();
+        let error = result
+            .diagnostics
+            .iter()
+            .find(|entry| entry.code == Code::VerticalOverflow)
+            .unwrap();
+        assert_eq!(error.notes[1], note);
+    }
+}
+
 fn table_deck(separator: &str, first: &str, second: &str) -> anyhow::Result<tempfile::TempDir> {
     titled_slide(&format!(
         "| A | B |\n| {separator} | {separator} |\n| {first} | {second} |\n| C | D |\n"

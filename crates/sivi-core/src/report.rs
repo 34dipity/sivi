@@ -180,12 +180,42 @@ impl Site<'_> {
         match &self.block(part)?.body {
             BlockBody::List(list) => self.list_fit(part, list),
             BlockBody::Code(_) => self.code_fit(part, theme.code.padding),
+            BlockBody::Table(table) => self.table_fit(part, table.rows.len(), theme.tables.padding),
             BlockBody::Heading(_)
             | BlockBody::Paragraph(_)
-            | BlockBody::Table(_)
             | BlockBody::Quote(_)
             | BlockBody::Image(_) => None,
         }
+    }
+
+    fn table_fit(&self, part: usize, rows: usize, padding: Length) -> Option<String> {
+        let mut ends = Vec::with_capacity(rows);
+        for item in self.boxes.iter().filter(|item| item.part == part) {
+            let BlockContent::TableCell(row) = item.content else {
+                continue;
+            };
+            if row == 0 {
+                continue;
+            }
+            let edge = item
+                .frame
+                .bottom()?
+                .checked_sub(self.frame.origin.y)?
+                .checked_add(padding)?;
+            if row.checked_sub(1)? == ends.len() {
+                ends.push(edge);
+            } else if row == ends.len() {
+                let bottom = ends.last_mut()?;
+                *bottom = (*bottom).max(edge);
+            } else {
+                return None;
+            }
+        }
+        if ends.len() != rows {
+            return None;
+        }
+        let note = self.fitted(ends, "table row")?;
+        Some(format!("{note} below the header"))
     }
 
     fn code_fit(&self, part: usize, padding: Length) -> Option<String> {
