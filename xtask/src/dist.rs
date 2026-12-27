@@ -1,5 +1,6 @@
 //! Inputs to the native archive checks.
 
+mod archive;
 mod assets;
 mod build;
 mod graph;
@@ -18,6 +19,8 @@ pub use graph::{Build, Edges, Package, dependency_tree, reconcile};
 pub use inventory::{archive_inventory, validate_schema, verify_checksums, verify_references};
 pub use notices::{dependency_licenses, source_notices, third_party_notices};
 use std::{fmt, path::Path};
+
+pub use archive::verify_elf;
 
 /// A platform covered by the archive checks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
