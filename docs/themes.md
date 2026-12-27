@@ -20,7 +20,7 @@ Every carried theme draws on the bundled fonts alone, so a deck builds offline, 
 | `comparison` | the title and two sections | two columns, each a `##` |
 | `figure` | the title, an image, and a caption | one picture with a line beneath |
 | `quote` | a quote and an attribution | one quotation |
-| `code` | the title and a code block | one block of up to fourteen lines |
+| `code` | the title and a code block | one listing that fits the slot |
 | `blank` | a body | anything, over the whole page |
 | `hero` | an image, the title, and a lede | a photograph behind the slide under a scrim, with the title over it |
 | `image-left` | the title, an image, and a body | a picture on the left that covers its box, the words on the right |

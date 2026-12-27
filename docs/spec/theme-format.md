@@ -98,7 +98,16 @@ For flow and section slots, `accepts` lists kinds from `paragraph`, `list`, `cod
 Set `required` to `true` for a slot that needs content.
 Set `x`, `y`, `width`, and `height` in `region` and a style name in `text`.
 Choose `top`, `middle`, or `bottom` for `valign` and `left`, `center`, or `right` for `align`.
-Use whole numbers for `max_blocks`, `max_items`, `max_depth`, `max_rows`, `max_columns`, and `max_lines`.
+Set `max_blocks` to limit the total number of blocks in the slot.
+A list or table counts as one block.
+Set `max_depth` to limit list nesting.
+A list without children has depth one.
+Use an integer from 0 through 4294967295 for either limit.
+Omit a limit to leave it unbounded.
+
+Remove `max_items`, `max_rows`, `max_columns`, and `max_lines` from existing themes.
+The compiler rejects unknown keys.
+[Layout](../adr/fit-read-from-labelled-frames.md) checks the space that the content needs after wrapping.
 
 For each flow block, the [binder](../adr/slot-binding-grammar.md) prefers the first slot whose `follows` names the previous block's slot.
 If no follower exists or the follower refuses the block, the binder tries flow slots in declaration order.
@@ -128,7 +137,6 @@ With two pictures and two gaps, each picture gets 193.6 pt.
 
 If the text, gaps, and reserved boxes exceed the slot by more than 0.010 pt, [E0401](../diagnostics.md#e0401) reports the excess.
 The compiler counts complete blocks even when a picture takes only its reserved height.
-To avoid counting pictures as text, the compiler skips `W0102` and `E0405` in slots with pictures.
 
 ## `decor`
 

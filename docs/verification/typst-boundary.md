@@ -96,7 +96,6 @@ One call to `measure` includes the text, the gaps, and the reserved boxes.
 Each picture gets an equal share of any space left over.
 On overflow, the boxes keep their reserved height, so the split falls between whole blocks.
 The walker checks the heights after placement and reads the printed size inside each box.
-Because pictures can fill the slot, neither a line limit nor a warning about a full slot applies.
 
 Spare height equals available height minus measured height, or zero if the content overflows.
 Top, middle, and bottom alignment leave none, half, and all the spare height before the content.
