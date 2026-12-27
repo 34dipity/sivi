@@ -5,7 +5,7 @@ mod graph;
 
 use anyhow::{Context, Result};
 pub use build::{Products, Role, products};
-pub use graph::{Edges, Package, catalog, dependency_tree};
+pub use graph::{Edges, Package, active_edges, catalog, dependency_tree};
 use std::fmt;
 
 /// A platform covered by the archive checks.

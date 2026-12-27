@@ -110,10 +110,115 @@ pub fn catalog(metadata: &str) -> Result<BTreeMap<String, Package>> {
     Ok(result)
 }
 
+#[derive(Deserialize)]
+struct Resolution {
+    resolve: Nodes,
+}
+
+#[derive(Deserialize)]
+struct Nodes {
+    nodes: Vec<Node>,
+}
+
+#[derive(Deserialize)]
+struct Node {
+    id: String,
+    deps: Vec<Dependency>,
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    pkg: String,
+    dep_kinds: Vec<Usage>,
+}
+
+#[derive(Deserialize)]
+struct Usage {
+    kind: Option<String>,
+}
+
+fn active(deps: &[Dependency], child: &Package, parent: &Package) -> Result<bool> {
+    let mut build = false;
+    for usage in deps
+        .iter()
+        .filter(|dep| dep.pkg == child.id)
+        .flat_map(|dep| &dep.dep_kinds)
+    {
+        match usage.kind.as_deref() {
+            None => return Ok(true),
+            Some("build") => build = true,
+            Some("dev") => {}
+            Some(kind) => anyhow::bail!("unknown dependency kind {kind}"),
+        }
+    }
+    ensure!(build, "unknown edge from {} to {}", parent.id, child.id);
+    Ok(parent.has_build_script())
+}
+
+/// Cargo can report a build dependency even when the package disables its build script.
+///
+/// # Errors
+///
+/// Rejects a tree edge missing from Cargo's resolution.
+pub fn active_edges(
+    source: &str,
+    packages: &BTreeMap<String, Package>,
+    mut tree: Edges,
+) -> Result<Edges> {
+    let resolution: Resolution = serde_json::from_str(source).context("read Cargo resolution")?;
+    let mut nodes = BTreeMap::new();
+    for node in resolution.resolve.nodes {
+        ensure!(
+            nodes.insert(node.id, node.deps).is_none(),
+            "duplicate resolution"
+        );
+    }
+    let lookup = |key: &str| packages.get(key).with_context(|| format!("missing {key}"));
+    for (key, children) in &mut tree {
+        let parent = lookup(key)?;
+        let deps = nodes
+            .get(&parent.id)
+            .with_context(|| format!("unresolved {key}"))?;
+        for child in std::mem::take(children) {
+            if active(deps, lookup(&child)?, parent)? {
+                children.insert(child);
+            }
+        }
+    }
+    Ok(tree)
+}
+
 #[cfg(test)]
 mod tests {
     use super::catalog;
     use serde_json::json;
+
+    #[test]
+    fn a_build_dependency_needs_an_active_build_script() {
+        let packages = |first_kind| {
+            let entry = |name, kind| {
+                json!({
+                    "name": name, "version": "1", "id": name,
+                    "manifest_path": "Cargo.toml", "targets": [{"kind": [kind]}]
+                })
+            };
+            let data = json!({"packages": [entry("a", first_kind), entry("b", "lib")]});
+            catalog(&data.to_string()).unwrap()
+        };
+        let graph = super::dependency_tree("a@1", "0|a v1\n1|b v1").unwrap();
+        let resolve = |kind, child, parent_kind| {
+            let edge = json!({"pkg": child, "dep_kinds": [{"kind": kind}]});
+            let nodes = json!([{"id":"a","deps":[edge]}, {"id":"b","deps":[]}]);
+            let input = json!({"resolve":{"nodes":nodes}}).to_string();
+            super::active_edges(&input, &packages(parent_kind), graph.clone())
+        };
+        let build = Some("build");
+        let dormant = resolve(build, "b", "lib").unwrap();
+        assert!(dormant.values().all(std::collections::BTreeSet::is_empty));
+        assert_eq!(resolve(build, "b", "custom-build").unwrap(), graph);
+        assert_eq!(resolve(None, "b", "lib").unwrap(), graph);
+        resolve(None, "unknown", "lib").unwrap_err();
+    }
 
     #[test]
     fn package_keys_and_cargo_ids_must_both_be_unique() {
