@@ -100,7 +100,17 @@
         'xtask/proofs/quint/**',
       ],
       groupName: null,
+      groupSlug: null,
       automerge: false,
+    },
+    {
+      matchDatasources: ['docker'],
+      matchFileNames: [
+        'verification/tools.toml',
+        'xtask/proofs/rust/Dockerfile',
+        'xtask/proofs/quint/Dockerfile',
+      ],
+      groupName: 'Verifier image {{depName}}',
     },
     {
       matchFileNames: ['verification/tools.toml', 'xtask/proofs/quint/package.json'],
