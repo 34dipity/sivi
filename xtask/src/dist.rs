@@ -1,5 +1,6 @@
 //! Inputs to the native archive checks.
 
+mod archive;
 mod assets;
 mod build;
 mod graph;
@@ -19,6 +20,11 @@ pub use inventory::{archive_inventory, validate_schema, verify_checksums, verify
 pub use notices::{dependency_licenses, source_notices, third_party_notices};
 use std::{fmt, path::Path};
 
+pub use archive::{
+    archive_files, check_executable, destination, encode, fixture_digest, member_mode, unpack,
+    verify_elf, verify_embedded, verify_linkage, write_outputs,
+};
+
 /// A platform covered by the archive checks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Target {
@@ -35,6 +41,21 @@ impl Target {
         Self::LinuxArm,
         Self::WindowsX64,
     ];
+
+    /// Chooses the archive that the build host can test locally.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a host without a corresponding native archive.
+    pub fn for_host(os: &str, architecture: &str) -> Result<Self> {
+        match (os, architecture) {
+            ("macos", "aarch64") => Ok(Self::MacArm),
+            ("linux", "x86_64") => Ok(Self::LinuxX64),
+            ("linux", "aarch64") => Ok(Self::LinuxArm),
+            ("windows", "x86_64") => Ok(Self::WindowsX64),
+            _ => anyhow::bail!("unsupported archive host {os}/{architecture}"),
+        }
+    }
 
     #[must_use]
     pub const fn triple(self) -> &'static str {
@@ -117,6 +138,37 @@ pub fn build(root: &Path, target: Target) -> Result<Build> {
     let binary = checked.products().for_target(target)?;
     anyhow::ensure!(fs::is_file(binary)?, "missing {}", binary.display());
     Ok(checked)
+}
+
+/// Builds the native archive and checks its contents and extracted compiler.
+///
+/// # Errors
+///
+/// Reports a build, packaging, extraction, or verification failure.
+pub fn run(root: &Path) -> Result<()> {
+    let target = Target::for_host(std::env::consts::OS, std::env::consts::ARCH)?;
+    let output = destination(root, target)?;
+    let compiled = build(root, target)?;
+    let executable = compiled.products().for_target(target)?;
+    anyhow::ensure!(
+        fs::entry_kind(executable)? == fs::Kind::File,
+        "expected a regular executable"
+    );
+    let inventory = archive_inventory(root, &compiled, target)?;
+    let files = archive_files(
+        target,
+        fs::read(executable)?,
+        licenses(root)?,
+        third_party_notices(root, &compiled)?,
+    )?;
+    let archive = encode(target, &files)?;
+    let extracted = unpack(target, &archive, &files)?;
+    drop(files);
+    let path = extracted.path().join(target.executable_name());
+    verify_embedded(root, &fs::read(&path)?, &inventory)?;
+    verify_linkage(target, &path)?;
+    let digest = check_executable(root, &path)?;
+    write_outputs(&output, target, (&archive, &inventory), &digest)
 }
 
 #[cfg(test)]

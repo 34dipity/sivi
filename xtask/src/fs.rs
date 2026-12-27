@@ -26,12 +26,20 @@ mod raw {
         std::fs::write(path, bytes)
     }
 
+    pub(super) fn create_new(path: &Path) -> std::io::Result<std::fs::File> {
+        std::fs::File::create_new(path)
+    }
+
     pub(super) fn create(path: &Path) -> std::io::Result<std::fs::File> {
         std::fs::File::create(path)
     }
 
     pub(super) fn copy(source: &Path, destination: &Path) -> std::io::Result<u64> {
         std::fs::copy(source, destination)
+    }
+
+    pub(super) fn create_dir(path: &Path) -> std::io::Result<()> {
+        std::fs::DirBuilder::new().recursive(false).create(path)
     }
 
     pub(super) fn create_dir_all(path: &Path) -> std::io::Result<()> {
@@ -98,6 +106,34 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     raw::write(path, bytes).with_context(|| format!("write {}", path.display()))
 }
 
+pub const EXECUTABLE_MODE: u32 = 0o755;
+pub const DOCUMENT_MODE: u32 = 0o644;
+
+/// Creates one archive file with the specified permissions on Unix.
+///
+/// # Errors
+///
+/// Rejects an unexpected mode, an existing entry, or a failed write.
+pub fn write_new(path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
+    use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
+    anyhow::ensure!(
+        matches!(mode, EXECUTABLE_MODE | DOCUMENT_MODE),
+        "invalid mode for {}",
+        path.display()
+    );
+    let mut file = raw::create_new(path).with_context(|| format!("create {}", path.display()))?;
+    file.write_all(bytes)
+        .with_context(|| format!("write {}", path.display()))?;
+    #[cfg(unix)]
+    file.set_permissions(std::fs::Permissions::from_mode(mode))
+        .with_context(|| format!("set permissions on {}", path.display()))?;
+    file.sync_all()
+        .with_context(|| format!("sync {}", path.display()))
+}
+
 /// Opens a new output stream, creating its parent directories.
 ///
 /// # Errors
@@ -108,6 +144,15 @@ pub fn create(path: &Path) -> Result<std::fs::File> {
         create_dir_all(parent)?;
     }
     raw::create(path).with_context(|| format!("create {}", path.display()))
+}
+
+/// Reserves a new directory without replacing an existing entry.
+///
+/// # Errors
+///
+/// Rejects an occupied path, a missing parent, or a failed directory creation.
+pub fn create_fresh(path: &Path) -> Result<()> {
+    raw::create_dir(path).with_context(|| format!("create a fresh directory at {}", path.display()))
 }
 
 /// Creates a directory and its parents.
@@ -249,6 +294,53 @@ fn collect(directory: &Path, suffix: &str, found: &mut Vec<PathBuf>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::{Kind, entries, files_with_suffix, kind, read_to_string, remove_dir_all, write};
+
+    #[test]
+    fn archive_outputs_do_not_replace_existing_files_or_directories() {
+        let workspace = tempfile::tempdir().unwrap();
+        let output = workspace.path().join("archive");
+        super::create_fresh(&output).unwrap();
+        assert_eq!(
+            entries(workspace.path()).unwrap(),
+            std::slice::from_ref(&output)
+        );
+        super::create_fresh(&output).unwrap_err();
+        let preserved = output.join("existing");
+        write(&preserved, b"preserve").unwrap();
+        super::create_fresh(&output).unwrap_err();
+        super::create_fresh(&preserved).unwrap_err();
+        assert_eq!(read_to_string(&preserved).unwrap(), "preserve");
+        #[cfg(unix)]
+        {
+            let alias = workspace.path().join("alias");
+            std::os::unix::fs::symlink(&output, &alias).unwrap();
+            super::create_fresh(&alias).unwrap_err();
+        }
+    }
+
+    #[test]
+    fn fresh_files_preserve_their_permissions_and_reject_replacement() {
+        let workspace = tempfile::tempdir().unwrap();
+        for (name, mode) in [("binary", 0o755), ("license", 0o644)] {
+            let path = workspace.path().join(name);
+            super::write_new(&path, b"first", mode).unwrap();
+            super::write_new(&path, b"replacement", mode).unwrap_err();
+            assert_eq!(read_to_string(&path).unwrap(), "first");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let permissions = std::fs::metadata(&path).unwrap().permissions();
+                assert_eq!(permissions.mode() & 0o7777, mode);
+                let link = path.with_extension("link");
+                std::os::unix::fs::symlink(&path, &link).unwrap();
+                super::write_new(&link, b"replacement", mode).unwrap_err();
+                assert_eq!(read_to_string(&path).unwrap(), "first");
+            }
+        }
+        let invalid = workspace.path().join("unexpected");
+        super::write_new(&invalid, b"bad", 0o4755).unwrap_err();
+        assert_eq!(kind(&invalid).unwrap(), None);
+    }
 
     #[test]
     fn notice_sources_must_be_real_files_or_directories() {

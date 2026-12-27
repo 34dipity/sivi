@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 const USAGE_EXIT_CODE: u8 = 2;
 
-const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | advisories | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER] [--plan] | proofs --only mutants [--package PACKAGE] [--base COMMIT] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check | --traces] | ci check|test";
+const USAGE: &str = "usage: cargo xtask check [--staged] | push-check | advisories | dist | structure | fonts verify | fonts catalog | code-themes fetch | code-themes verify | commit-msg FILE | proofs [--ci] [--only VERIFIER] [--plan] | proofs --only mutants [--package PACKAGE] [--base COMMIT] [--plan] | proofs --status | proofs --cleanup RESERVATION_ID | proofs --self-check | fuzz TARGET RUNS | gen [--check | --traces] | ci check|test";
 
 fn report(task: &str, result: anyhow::Result<()>) -> ExitCode {
     match result {
@@ -29,6 +29,7 @@ fn dispatch(root: &Path, words: &[&str]) -> ExitCode {
         ),
         ["push-check"] => report("push-check", xtask::check::push_check(root)),
         ["advisories"] => report("advisories", xtask::check::newest_advisories(root)),
+        ["dist"] => report("dist", xtask::dist::run(root)),
         ["structure"] => report("structure", xtask::structure::check(root)),
         ["fonts", "verify"] => report("fonts", xtask::fonts::verify(root)),
         ["fonts", "catalog"] => report("fonts", xtask::font_catalog::generate(root)),
@@ -95,6 +96,19 @@ fn main() -> ExitCode {
 mod tests {
     use super::{USAGE_EXIT_CODE, dispatch};
     use std::process::ExitCode;
+
+    #[test]
+    fn the_distribution_task_preserves_existing_outputs_and_rejects_arguments() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let occupied = root.join("target");
+        xtask::fs::write(&occupied, b"keep").unwrap();
+        assert_eq!(dispatch(root, &["dist"]), ExitCode::FAILURE);
+        for words in [["dist", "publish"], ["dist", "--target"]] {
+            assert_eq!(dispatch(root, &words), ExitCode::from(USAGE_EXIT_CODE));
+        }
+        assert_eq!(xtask::fs::read(&occupied).unwrap(), b"keep");
+    }
 
     #[test]
     fn unknown_words_are_a_usage_error() {
