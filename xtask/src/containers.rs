@@ -711,6 +711,7 @@ fn recipe_arguments(directory: &str) -> Result<Vec<&'static str>> {
     };
     Ok(pins
         .split_ascii_whitespace()
+        .filter(|pin| !pin.contains("_IMAGE="))
         .flat_map(|pin| ["--build-arg", pin])
         .collect())
 }
@@ -1271,6 +1272,9 @@ mod tests {
         ] {
             let mut args = super::recipe_arguments(directory).unwrap().into_iter();
             for pin in pins.split_ascii_whitespace() {
+                if pin.split_once('=').unwrap().0.ends_with("_IMAGE") {
+                    continue;
+                }
                 assert_eq!(args.next(), Some("--build-arg"));
                 assert_eq!(args.next(), Some(pin));
             }
