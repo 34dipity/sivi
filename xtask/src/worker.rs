@@ -16,7 +16,7 @@ pub(crate) const fn budget(verifier: Verifier) -> Duration {
     match verifier {
         Verifier::Kani | Verifier::Mutants => Duration::from_hours(2),
         Verifier::Miri => Duration::from_hours(1),
-        Verifier::Fuzz | Verifier::Verus => Duration::from_mins(30),
+        Verifier::Fuzz => Duration::from_mins(30),
         Verifier::Quint => Duration::from_mins(15),
     }
 }
@@ -36,7 +36,6 @@ pub(crate) fn run_deadline(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Verifier {
     Kani,
-    Verus,
     Quint,
     Miri,
     Fuzz,
@@ -44,9 +43,8 @@ pub enum Verifier {
 }
 
 impl Verifier {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Kani,
-        Self::Verus,
         Self::Quint,
         Self::Miri,
         Self::Fuzz,
@@ -57,7 +55,6 @@ impl Verifier {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Kani => "kani",
-            Self::Verus => "verus",
             Self::Quint => "quint",
             Self::Miri => "miri",
             Self::Fuzz => "fuzz",
@@ -160,6 +157,17 @@ impl Limits {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_active_verifiers_can_run_as_workers() {
+        use super::Verifier;
+        let names = Verifier::ALL.map(Verifier::name);
+        assert_eq!(
+            names.as_slice(),
+            ["kani", "quint", "miri", "fuzz", "mutants"]
+        );
+        assert_eq!(Verifier::named("verus"), None);
+    }
+
     #[test]
     fn incomplete_mutation_results_stop_the_campaign() {
         use super::{Verifier, completed, failure_code, refusal};

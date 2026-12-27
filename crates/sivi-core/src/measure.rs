@@ -103,6 +103,10 @@ impl Prefixes {
         Ok(Self(heights))
     }
 
+    pub(crate) fn bottoms(&self) -> core::slice::Iter<'_, Length> {
+        self.0.iter()
+    }
+
     #[must_use]
     pub fn as_slice(&self) -> &[Length] {
         &self.0
@@ -267,6 +271,20 @@ mod tests {
         let found = expected.find(SlideIndex(1), region);
         assert_eq!(found, Some((BoxIndex(3), &last)));
         assert_eq!(expected.find(SlideIndex(1), decor), None);
+    }
+
+    #[test]
+    fn the_bottoms_include_repeated_edges_and_report_the_remaining_count() {
+        let edge = Length::from_millipoints;
+        let heights = [edge(i64::MIN), edge(i64::MIN), edge(i64::MAX)];
+        let prefixes = Prefixes::new(heights.to_vec()).unwrap();
+        let mut bottoms = prefixes.bottoms();
+        for (index, height) in heights.into_iter().enumerate() {
+            assert_eq!(bottoms.len(), heights.len().saturating_sub(index));
+            assert_eq!(bottoms.next(), Some(&height));
+        }
+        assert_eq!(bottoms.len(), 0);
+        assert_eq!(bottoms.next(), None);
     }
 
     #[test]

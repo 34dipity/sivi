@@ -1512,8 +1512,6 @@ mod tests {
             crate::tool::MUTANTS_VERSION
         )));
         assert!(recipe.contains(crate::tool::NIGHTLY));
-        assert!(recipe.contains(crate::verus::TOOLCHAIN));
-        assert!(recipe.contains(crate::verus::VERSION));
     }
 
     #[test]
@@ -1575,7 +1573,6 @@ mod tests {
             ("nightly", "miri", "NEXTEST_VERSION"),
             ("nightly", "fuzz", "FUZZ_VERSION"),
             ("tools", "mutants", "MUTANTS_VERSION"),
-            ("tools", "verus", "VERUS_VERSION"),
         ];
         for (base, target, tool) in targets {
             let marker = format!("FROM {base} AS {target}\n");

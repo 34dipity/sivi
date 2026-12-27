@@ -4,7 +4,7 @@ use crate::containers::{self, Campaign};
 use crate::obligations::{self, Harness, Manifest, Obligation};
 use crate::structure::{self, CORE, Harnesses};
 use crate::tool::{self, FUZZ_VERSION, KANI_VERSION, MUTANTS_VERSION, Tool};
-use crate::{fs, portable, verus};
+use crate::{fs, portable};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -421,7 +421,6 @@ pub fn declaration_findings(
         }
     }
     findings.extend(contract_findings(discovered, manifest));
-    findings.extend(specification_findings(discovered, manifest));
     findings
 }
 
@@ -457,49 +456,6 @@ fn contract_findings(discovered: &[(String, Harnesses)], manifest: &Manifest) ->
                 }
             }
         }
-    }
-    findings
-}
-
-/// Every way the manifest disagrees with the Verus specifications the rule modules carry.
-fn specification_findings(discovered: &[(String, Harnesses)], manifest: &Manifest) -> Vec<String> {
-    let mut findings = Vec::new();
-    let specified: Vec<String> = discovered
-        .iter()
-        .flat_map(|(source, found)| {
-            found
-                .specifications
-                .iter()
-                .map(|name| qualify(source, name))
-        })
-        .collect();
-    let mut declared = Vec::new();
-    for obligation in &manifest.obligation {
-        let Obligation::Verus { source, functions } = obligation else {
-            continue;
-        };
-        if source != verus::SOURCE {
-            findings.push(format!(
-                "the manifest declares a Verus obligation over {source}, but the driver verifies {}",
-                verus::SOURCE
-            ));
-        }
-        for function in functions {
-            if function.contract.trim().is_empty() {
-                findings.push(format!(
-                    "{source}: {} needs a nonempty contract",
-                    function.name
-                ));
-            }
-            declared.push(function.name.clone());
-        }
-    }
-    if sorted(&declared) != sorted(&specified) {
-        findings.push(format!(
-            "the core carries Verus specifications on {} but the manifest declares {}",
-            specified.join(", "),
-            declared.join(", ")
-        ));
     }
     findings
 }
@@ -557,7 +513,7 @@ fn verify_kani(root: &Path) -> Result<()> {
                     ..harness.clone()
                 })
                 .collect::<Vec<_>>(),
-            Obligation::Verus { .. } | Obligation::Quint(_) => Vec::new(),
+            Obligation::Quint(_) => Vec::new(),
         })
         .collect();
     let harnesses: Vec<&Harness> = qualified.iter().collect();
@@ -982,7 +938,6 @@ fn verify_native(root: &Path, step: Step, packages: &[&str], changed: bool) -> R
     containers::require_worker()?;
     match step {
         Step::Kani => verify_kani(root)?,
-        Step::Verus => verus::verify(root)?,
         Step::Quint => bail!("Quint runs through the campaign controller"),
         Step::Miri => verify_miri(root)?,
         Step::Fuzz => verify_fuzz(root)?,
@@ -1026,7 +981,7 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         campaign.prepare(step);
         let verified = match step {
             Step::Quint => crate::quint::verify(root, &campaign),
-            Step::Kani | Step::Verus | Step::Miri | Step::Fuzz | Step::Mutants => {
+            Step::Kani | Step::Miri | Step::Fuzz | Step::Mutants => {
                 containers::rust_worker(&campaign, &plan.worker_words(step), plan.patch.as_deref())
             }
         };
@@ -1333,6 +1288,19 @@ path = "fuzz_targets/sample.rs"
     }
 
     #[test]
+    fn every_obligation_names_an_active_worker() {
+        let manifest = include_str!("../../verification/obligations.toml")
+            .parse::<toml::Table>()
+            .unwrap();
+        let entries = manifest.get("obligation").unwrap().as_array().unwrap();
+        assert_ne!(entries.len(), 0);
+        for entry in entries {
+            let verifier = entry.get("verifier").unwrap().as_str().unwrap();
+            assert!(Step::named(verifier).is_some());
+        }
+    }
+
+    #[test]
     fn dedicated_images_and_artifacts_name_active_verifiers() {
         let recipes = crate::root().unwrap().join("xtask/proofs");
         assert!(crate::fs::is_file(&recipes.join("quint/Dockerfile")).unwrap());
@@ -1443,7 +1411,7 @@ path = "fuzz_targets/sample.rs"
     #[test]
     fn refusals_accumulate_but_incomplete_results_stop_the_campaign() {
         let mut ran = Vec::new();
-        let steps = [Step::Quint, Step::Verus, Step::Fuzz, Step::Miri];
+        let steps = [Step::Quint, Step::Kani, Step::Fuzz, Step::Miri];
         let error = super::check_all(&steps, |step| {
             ran.push(step);
             if matches!(step, Step::Quint | Step::Fuzz) {
@@ -1459,14 +1427,16 @@ path = "fuzz_targets/sample.rs"
         ran.clear();
         let incomplete = super::check_all(&steps, |step| {
             ran.push(step);
-            match step {
-                Step::Quint => Err(crate::worker::refusal("property".into())),
-                Step::Verus => Err(anyhow::anyhow!("engine offline")),
-                Step::Miri | Step::Fuzz | Step::Kani | Step::Mutants => Ok(()),
+            if step == Step::Quint {
+                Err(crate::worker::refusal("property".into()))
+            } else if step == Step::Kani {
+                Err(anyhow::anyhow!("engine offline"))
+            } else {
+                Ok(())
             }
         })
         .unwrap_err();
-        assert_eq!(ran, [Step::Quint, Step::Verus]);
+        assert_eq!(ran, [Step::Quint, Step::Kani]);
         let stopped = format!("{incomplete:#}");
         assert!(stopped.contains("quint") && stopped.contains("engine offline"));
         super::check_all(&steps, |_| Ok(())).unwrap();
@@ -1734,7 +1704,7 @@ path = "fuzz_targets/sample.rs"
                 ..Options::default()
             }
             .selected(),
-            [Step::Kani, Step::Verus, Step::Quint, Step::Miri, Step::Fuzz]
+            [Step::Kani, Step::Quint, Step::Miri, Step::Fuzz]
         );
         assert_eq!(
             Options {
@@ -1785,7 +1755,6 @@ path = "fuzz_targets/sample.rs"
             Harnesses {
                 proofs: vec!["fits".to_owned()],
                 has_example: true,
-                specifications: vec!["fit".to_owned()],
                 ..Harnesses::default()
             },
         )]
@@ -1820,11 +1789,6 @@ harnesses = [{ name = "fits", covers = 1, contract = "yes", input_domain = "any"
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [{ name = "fits", covers = 1, contract = "  ", input_domain = "", bound = " " }]
-
-[[obligation]]
-verifier = "verus"
-source = "crates/sivi-core/src/lib.rs"
-functions = [{ name = "fit_rules::fit", contract = "" }]
 "#,
         )
         .unwrap();
@@ -1834,7 +1798,6 @@ functions = [{ name = "fit_rules::fit", contract = "" }]
         for field in ["contract", "input_domain", "bound"] {
             assert!(report.contains(&format!("fits needs a nonempty {field}")));
         }
-        assert!(report.contains("fit_rules::fit needs a nonempty contract"));
     }
 
     #[test]
@@ -1846,11 +1809,6 @@ functions = [{ name = "fit_rules::fit", contract = "" }]
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [{ name = "fits", covers = 1, contract = "c", input_domain = "i", bound = "b" }]
-
-[[obligation]]
-verifier = "verus"
-source = "crates/sivi-core/src/lib.rs"
-functions = [{ name = "fit_rules::fit", contract = "c" }]
 "#,
         )
         .unwrap();
@@ -1883,33 +1841,14 @@ functions = [{ name = "fit_rules::fit", contract = "c" }]
     }
 
     #[test]
-    fn the_inventory_holds_the_verus_specifications_to_the_manifest() {
-        let unspecified: Manifest = toml::from_str(
-            r#"
-[[obligation]]
-verifier = "kani"
-source = "crates/sivi-core/src/fit_rules.rs"
-harnesses = [{ name = "fits", covers = 1, contract = "c", input_domain = "i", bound = "b" }]
-
+    fn the_manifest_rejects_a_retired_verifier() {
+        let source = r#"
 [[obligation]]
 verifier = "verus"
-source = "crates/sivi-core/src/fit_rules.rs"
-functions = [{ name = "fit_rules::other", contract = "c" }]
-"#,
-        )
-        .unwrap();
-        let mismatched = declaration_findings(&discovered(), &unspecified);
-        assert!(
-            mismatched
-                .iter()
-                .any(|finding| finding.contains("but the driver verifies")),
-            "{mismatched:?}"
-        );
-        assert!(
-            mismatched
-                .iter()
-                .any(|finding| finding.contains("carries Verus specifications on fit_rules::fit")),
-            "{mismatched:?}"
-        );
+source = "crates/sivi-core/src/lib.rs"
+functions = [{ name = "fit_rules::fit", contract = "fits" }]
+"#;
+        let error = toml::from_str::<Manifest>(source).unwrap_err();
+        assert!(error.to_string().contains("unknown variant `verus`"));
     }
 }

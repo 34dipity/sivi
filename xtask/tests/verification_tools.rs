@@ -97,6 +97,26 @@ fn the_nightly_pin_names_a_calendar_date() {
 }
 
 #[test]
+fn the_rust_recipe_installs_only_active_workers() {
+    use xtask::worker::Verifier;
+    let shared = ["toolchain", "worker", "boundary", "tools", "nightly"];
+    let mut targets: Vec<_> = include_str!("../proofs/rust/Dockerfile")
+        .lines()
+        .filter_map(|line| line.strip_prefix("FROM "))
+        .map(|line| line.split_once(" AS ").unwrap().1)
+        .filter(|stage| !shared.contains(stage))
+        .collect();
+    let mut active: Vec<_> = Verifier::ALL
+        .into_iter()
+        .filter(|verifier| *verifier != Verifier::Quint)
+        .map(Verifier::name)
+        .collect();
+    targets.sort_unstable();
+    active.sort_unstable();
+    assert_eq!(targets, active);
+}
+
+#[test]
 fn shared_stages_keep_verifier_installation_in_the_leaf_targets() {
     let recipe = include_str!("../proofs/rust/Dockerfile");
     for name in ["worker", "boundary", "tools", "nightly"] {

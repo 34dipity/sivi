@@ -433,7 +433,7 @@ fn models(manifest: &obligations::Manifest) -> Result<Vec<(String, &QuintModel)>
         .iter()
         .filter_map(|obligation| match obligation {
             Obligation::Quint(quint) => Some((format!("{SOURCE}/{}", quint.spec), quint)),
-            Obligation::Kani { .. } | Obligation::Verus { .. } => None,
+            Obligation::Kani { .. } => None,
         })
         .collect();
     ensure!(

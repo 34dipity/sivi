@@ -6,15 +6,11 @@ use std::collections::BTreeMap;
 type Tools = BTreeMap<String, BTreeMap<String, String>>;
 
 const REQUIRED: [(&str, &str); 3] = [
-    (
-        "runner",
-        "BUILDKIT_IMAGE LEASE_IMAGE QUINT_VERSION VERUS_COMMIT",
-    ),
+    ("runner", "BUILDKIT_IMAGE LEASE_IMAGE QUINT_VERSION"),
     (
         "rust",
         "FUZZ_SHA256 FUZZ_VERSION KANI_VERSION MUTANTS_SHA256 MUTANTS_VERSION \
-         NEXTEST_SHA256 NEXTEST_VERSION NIGHTLY RUST_IMAGE VERUS_SHA256 \
-         VERUS_TOOLCHAIN VERUS_VERSION Z3_SHA256 Z3_VERSION",
+         NEXTEST_SHA256 NEXTEST_VERSION NIGHTLY RUST_IMAGE",
     ),
     (
         "quint",
@@ -88,10 +84,6 @@ fn valid_pin(key: &str, value: &str) -> bool {
                     && date.offset.is_none()
             })
         }),
-        "VERUS_COMMIT" => hex(value, 40),
-        "VERUS_VERSION" => value
-            .rsplit_once('.')
-            .is_some_and(|(release, hash)| numbers(release, 4) && hex(hash, 7)),
         digest if digest.ends_with("_SHA256") => hex(value, 64),
         container if container.ends_with("_IMAGE") => image(value),
         _ => numbers(value, 3),

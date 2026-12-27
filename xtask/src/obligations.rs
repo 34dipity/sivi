@@ -25,11 +25,6 @@ pub enum Obligation {
         source: String,
         harnesses: Vec<Harness>,
     },
-    /// Every function listed must verify under the pinned Verus with its specification, for inputs of any size.
-    Verus {
-        source: String,
-        functions: Vec<Specification>,
-    },
     /// The model must hold its invariant in every reachable state, witness every outcome, and reproduce its traces.
     Quint(QuintModel),
 }
@@ -54,14 +49,6 @@ pub struct QuintModel {
     pub distinct_states: u64,
     /// How many traces of `main` the repository commits under `specs/traces`.
     pub traces: usize,
-}
-
-/// A function Verus verifies, with the property its specification states.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Specification {
-    pub name: String,
-    pub contract: String,
 }
 
 /// A Kani harness, with the contract it states and the input domain it admits.

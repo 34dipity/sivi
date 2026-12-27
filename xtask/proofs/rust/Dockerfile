@@ -90,23 +90,3 @@ RUN tar -xzf /tmp/mutants.tar.gz -C /usr/local/cargo/bin \
 COPY --from=worker /opt/sivi/registry /usr/local/cargo/registry
 COPY --from=worker /usr/local/bin/sivi-proof-worker /usr/local/bin/sivi-proof-worker
 ENV CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=/out/build TMPDIR=/out/tmp
-
-FROM tools AS verus
-ARG VERUS_TOOLCHAIN
-RUN rustup toolchain install ${VERUS_TOOLCHAIN} --profile minimal --component rustc-dev --component llvm-tools
-ARG VERUS_VERSION
-ARG VERUS_SHA256
-ADD --checksum=sha256:${VERUS_SHA256} https://github.com/verus-lang/verus/releases/download/release/${VERUS_VERSION}/verus-${VERUS_VERSION}-x86-linux.zip /tmp/verus.zip
-ARG Z3_VERSION
-ARG Z3_SHA256
-ADD --checksum=sha256:${Z3_SHA256} https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/z3-${Z3_VERSION}-x64-glibc-2.39.zip /tmp/z3.zip
-RUN apt-get update && apt-get install --no-install-recommends -y unzip=6.0-29+deb13u1 \
-    && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /opt/sivi/verus \
-    && unzip -q /tmp/verus.zip -d /opt/sivi/verus \
-    && unzip -q /tmp/z3.zip -d /opt \
-    && ln -s /opt/z3-${Z3_VERSION}-x64-glibc-2.39/bin/z3 /usr/local/bin/z3 \
-    && rm /tmp/verus.zip /tmp/z3.zip
-COPY --from=worker /opt/sivi/registry /usr/local/cargo/registry
-COPY --from=worker /usr/local/bin/sivi-proof-worker /usr/local/bin/sivi-proof-worker
-ENV CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=/out/build TMPDIR=/out/tmp

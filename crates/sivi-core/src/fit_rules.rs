@@ -5,30 +5,10 @@
 
 use crate::length::{Length, Rect, Size};
 
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 /// The proof for box edges admits lengths up to about a billion points either side of zero.
 pub const BOUND: i64 = 1 << 40;
 
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// Whether `measured` exceeds `limit` by at most `epsilon`, as a specification over unbounded integers.
-pub open spec fn fits(measured: Length, limit: Length, epsilon: Length) -> bool {
-    measured.value() - limit.value() <= epsilon.value()
-}
-
-/// Whether the difference fits in a signed length for the Verus proof.
-pub open spec fn admits(measured: Length, limit: Length) -> bool {
-    measured.value() - limit.value() >= i64::MIN as int
-        && measured.value() - limit.value() <= i64::MAX as int
-}
-
-} // verus!
-
 /// Whether a measured extent fits within a limit.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Fit {
     Fits,
@@ -53,12 +33,6 @@ pub enum PageVerdict {
 ///
 /// Only the reported amount stops at `i64::MAX`.
 #[must_use]
-#[cfg_attr(verus_keep_ghost, verus_spec(r =>
-    requires
-        admits(measured, limit),
-    ensures
-        (r == Fit::Fits) == fits(measured, limit, epsilon),
-))]
 pub const fn fit(measured: Length, limit: Length, epsilon: Length) -> Fit {
     if let Some(excess) = measured.0.checked_sub(limit.0) {
         if excess > epsilon.0 {

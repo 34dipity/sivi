@@ -1,4 +1,4 @@
-doc-valid-idents = ["..", "CommonMark", "GitHub", "UTF-8", "JSON", "TOML", "Typst", "Kani", "Verus"]
+doc-valid-idents = ["..", "CommonMark", "GitHub", "UTF-8", "JSON", "TOML", "Typst", "Kani"]
 
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
