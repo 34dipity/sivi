@@ -129,6 +129,48 @@ fn a_picture_that_fills_its_box_does_not_count_as_lines_of_text() {
 }
 
 #[test]
+fn pictures_share_space_on_either_side_of_a_caption() {
+    let day = "![Day](tide.png)";
+    let night = "![Night](tide.png)";
+    let header = "[masters.blank.slots.body]";
+    let theme = sivi_theme::PLAIN.replace(header, &format!("{header}\nmax_lines = 1"));
+    for (body, width, order) in [
+        (
+            format!("{day}\n\nOne line."),
+            "803.200pt",
+            ["Figure", "P"].as_slice(),
+        ),
+        (format!("One line.\n\n{day}"), "803.200pt", &["P", "Figure"]),
+        (
+            format!("{day}\n\nOne line.\n\n{night}"),
+            "387.200pt",
+            &["Figure", "P", "Figure"],
+        ),
+        (
+            format!("{day}\n\n{night}"),
+            "425.600pt",
+            &["Figure", "Figure"],
+        ),
+    ] {
+        let dir = picture_deck(&body, &theme).unwrap();
+        let outcome = check_pictures(dir.path());
+        let images = body.matches("](tide.png)").count();
+        assert_eq!(outcome.diagnostics.len(), images, "{outcome:#?}");
+        for warning in outcome.diagnostics {
+            assert_eq!(warning.code, Code::LowResolution);
+            assert!(warning.notes[0].contains(width), "{warning:#?}");
+        }
+        let pdf = tagged_pdf(&dir.path().join("deck.md"), dir.path().to_str()).unwrap();
+        assert_eq!(reading_order(&pdf).unwrap(), order);
+        assert!(pdf.contains("/Alt(Day)"));
+        assert_eq!(
+            pdf.matches("/Alt(Night)").count(),
+            body.matches("Night").count()
+        );
+    }
+}
+
+#[test]
 fn a_reused_raster_reports_both_printed_widths() {
     let header = "---\ndefault_master: figure\ntitle: Tide\nlang: en";
     let figure = "---\nmaster: figure\n---\n# Coast\n\n![Day](tide.png)";
