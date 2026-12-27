@@ -4,7 +4,7 @@ use super::Target;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub(super) const BINARY: &str = "sivi";
 const PROFILE: &str = "release";
@@ -53,6 +53,12 @@ pub enum Role {
 
 type Roles = BTreeMap<String, BTreeSet<Role>>;
 
+fn below(directory: &Path, file: &Path) -> bool {
+    file != directory
+        && file.starts_with(directory)
+        && !file.components().any(|part| part == Component::ParentDir)
+}
+
 fn roles(path: &Path, artifacts: Vec<Artifact>) -> Result<Roles> {
     let target = path.parent().context("target profile")?;
     let root = target
@@ -64,7 +70,7 @@ fn roles(path: &Path, artifacts: Vec<Artifact>) -> Result<Roles> {
     for artifact in artifacts {
         let files = &artifact.filenames;
         ensure!(!files.is_empty(), "missing Cargo output");
-        let host_only = files.iter().all(|file| file.starts_with(&host));
+        let host_only = files.iter().all(|file| below(&host, file));
         let role = match artifact.target.kind.as_slice() {
             [kind] if kind == "proc-macro" => Role::ProceduralMacro,
             [kind] if kind == "custom-build" => Role::BuildScript,
@@ -72,8 +78,7 @@ fn roles(path: &Path, artifacts: Vec<Artifact>) -> Result<Roles> {
             _ => Role::Target,
         };
         ensure!(
-            host_only
-                || (role == Role::Target && files.iter().all(|file| file.starts_with(target))),
+            host_only || (role == Role::Target && files.iter().all(|file| below(target, file))),
             "unexpected artifact location for {}",
             artifact.package_id
         );

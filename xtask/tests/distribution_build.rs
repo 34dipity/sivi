@@ -138,3 +138,33 @@ fn the_binary_path_must_match_the_target_and_release_profile() {
         }
     }
 }
+
+#[test]
+fn each_cargo_output_must_belong_to_one_build_directory() {
+    use xtask::dist::products;
+    let output = "out/test/release/sivi";
+    let binary = serde_json::json!({
+        "reason":"compiler-artifact", "package_id":"app",
+        "target":{"kind":["bin"],"name":"sivi"},
+        "executable":output, "filenames":[output]
+    });
+    let done = r#"{"reason":"build-finished","success":true}"#;
+    let check = |files| {
+        let package = serde_json::json!({
+            "reason":"compiler-artifact", "package_id":"lib",
+            "target":{"kind":["lib"],"name":"lib"}, "filenames":files
+        });
+        products(&format!("{package}\n{binary}\n{done}"))
+    };
+    check(vec!["out/release/library"]).unwrap();
+    check(vec!["out/test/release/library"]).unwrap();
+    for bad in [
+        vec!["out/release/../unrelated/library"],
+        vec!["out/test/release/../../other/library"],
+        vec!["out/release/host", "out/test/release/target"],
+        vec!["out/test/release"],
+    ] {
+        let result = check(bad);
+        assert!(matches!(result, Err(e) if e.to_string().contains("location for lib")));
+    }
+}
