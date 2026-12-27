@@ -41,6 +41,7 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 | A line on one side of a block lies half outside it, and a negative `outset` of half its width moves it inside | `the_line_beside_a_block_is_centered_on_its_edge_until_an_outset_moves_it_inside` |
 | A `table` stroke that names one side keeps the default black line on the others, and `rest: none` removes it | `a_table_stroke_that_names_one_side_keeps_the_default_line_on_the_others` |
 | A labelled frame moves by the requested share of spare height and stays at the top when the content is taller than its slot | `a_labelled_frame_starts_at_the_measured_vertical_offset` |
+| Empty cells keep their frame labels and each row rule spans the data columns and gutters | `a_table_labels_its_cells_and_rules_only_the_data_columns` |
 
 ## What the adapter trusts and what it checks
 
@@ -71,6 +72,20 @@ In Typst 0.15.1, a newline between two CJK characters in markup becomes a space,
 
 `measure` limits the width to the region when the emitter supplies a width.
 The report checks the items in each frame.
+
+## Table cells
+
+The emitter wraps the [table](https://typst.app/docs/reference/model/table/) in a [grid](https://typst.app/docs/reference/layout/grid/).
+The grid gives the table an automatic width and assigns the remaining space to an empty track.
+Putting the empty track inside the table would add an extra cell to each row in the PDF structure.
+
+Each cell has a labelled block with no explicit width.
+The block can shrink to its column while the text inside retains its full advance.
+The report compares the text advance with the block width and uses the row index to locate the source.
+The header has index zero.
+
+The [deck tests](../../crates/sivi/tests/decks.rs) count header and data cells in the PDF.
+They check the reported width in all three alignments and the row with the largest overflow.
 
 ## Code lines
 
