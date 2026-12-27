@@ -43,7 +43,7 @@ mod raw {
 
     use std::process::Command;
 
-    pub(super) fn command(program: &str) -> Command {
+    pub(super) fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
         Command::new(program)
     }
 
@@ -127,6 +127,27 @@ impl Tool {
         }
         command
     }
+}
+
+const FIXTURE_HOME: &str = "home";
+const FIXTURE_EPOCH: &str = "0";
+
+/// Runs the extracted compiler with a fixed epoch and its own data directory.
+///
+/// # Errors
+///
+/// Rejects relative paths to avoid resolving the executable through the search path.
+pub fn packaged(executable: &Path, directory: &Path) -> Result<Command> {
+    ensure!(
+        executable.is_absolute() && directory.is_absolute(),
+        "expected absolute compiler and fixture paths"
+    );
+    let mut command = raw::command(executable);
+    command
+        .current_dir(directory)
+        .env("SIVI_HOME", directory.join(FIXTURE_HOME))
+        .env("SOURCE_DATE_EPOCH", FIXTURE_EPOCH);
+    Ok(command)
 }
 
 /// Runs a command with inherited streams and requires success.
@@ -343,6 +364,33 @@ where
 mod tests {
     use super::{capture, checkout, repository};
     use crate::fs::{read_to_string, write};
+
+    #[test]
+    fn a_packaged_compiler_has_its_own_directory_and_a_fixed_date() {
+        use std::{ffi::OsStr, path::Path};
+
+        let folder = tempfile::tempdir().unwrap();
+        let directory = folder.path().join("test directory");
+        let path = folder.path().join("from archive").join("sivi");
+        let command = super::packaged(&path, &directory).unwrap();
+        assert_eq!(command.get_program(), path.as_os_str());
+        assert_eq!(command.get_current_dir(), Some(directory.as_path()));
+        assert!(command.get_args().next().is_none());
+        let vars = command
+            .get_envs()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(
+            vars.get(OsStr::new("SOURCE_DATE_EPOCH")),
+            Some(&Some(OsStr::new("0")))
+        );
+        let data = directory.join("home");
+        assert_eq!(
+            vars.get(OsStr::new("SIVI_HOME")),
+            Some(&Some(data.as_os_str()))
+        );
+        super::packaged(Path::new("sivi"), &directory).unwrap_err();
+        super::packaged(&path, Path::new(".")).unwrap_err();
+    }
 
     #[test]
     fn a_pinned_commit_needs_its_source_once() {
