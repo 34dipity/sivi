@@ -227,6 +227,7 @@ struct Emitter<'a> {
     boxes: &'a LineBoxes,
     source: String,
     expected: Expected,
+    shown_fields: Vec<Field>,
     assets: Vec<AssetUse>,
     files: Vec<GeneratedFile>,
     errors: Vec<Diagnostic>,
@@ -506,7 +507,13 @@ impl Emitter<'_> {
         let artifact = match decor {
             Decor::PageNumber { .. } => Some("page-number"),
             Decor::Image { .. } | Decor::Rect { .. } => Some("other"),
-            Decor::Field { .. } => None,
+            Decor::Field { field, .. } if self.shown_fields.contains(field) => {
+                Some("pagination-other")
+            }
+            Decor::Field { field, .. } => {
+                self.shown_fields.push(*field);
+                None
+            }
         };
         self.place(placed, &drawn, artifact);
     }
@@ -1158,6 +1165,7 @@ pub fn typst_source(
         boxes,
         source: String::new(),
         expected: Expected::default(),
+        shown_fields: Vec::new(),
         assets: Vec::new(),
         files: Vec::new(),
         errors: Vec::new(),
@@ -1538,6 +1546,37 @@ mod tests {
         let labelled = "place(top + left, dy: shift, [#block(width: 400.000pt, drawn) <sivi-b-";
         assert_eq!(source.matches(labelled).count(), 2, "{source}");
         assert_eq!(emitted.expected.boxes.len(), 11);
+    }
+
+    #[test]
+    fn only_repeated_fields_become_artifacts() {
+        use crate::theme::Field;
+
+        let (mut theme, mut deck) = (theme(), sample());
+        let shared = crate::text::ShortText::new("Local sample").unwrap();
+        deck.head.title = Some(shared.clone());
+        deck.head.author = Some(shared);
+        let page = theme.masters.last_mut().unwrap();
+        for field in [Field::Title, Field::Author, Field::Date] {
+            page.decor.push(Decor::Field {
+                region: region(2 * HEIGHT_MILLIPOINTS),
+                text: style("meta"),
+                align: Align::Left,
+                field,
+            });
+        }
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let (first, second) = emitted.source.as_str().split_once("#pagebreak()").unwrap();
+        for (source, repeats) in [(first, 0), (second, 2)] {
+            assert_eq!(source.matches("par(text(\"Local sample\"))").count(), 2);
+            assert_eq!(source.matches("kind: \"page-number\"").count(), 1);
+            assert_eq!(
+                source.matches("kind: \"pagination-other\"").count(),
+                repeats
+            );
+            assert_eq!(source.matches("drawn = pdf.artifact(").count(), repeats + 1);
+        }
     }
 
     #[test]
