@@ -11,6 +11,46 @@ const PACKAGE_FILES: [&str; 4] = [MANIFEST, "src/lib.rs", "src/main.rs", "build.
 const CRATES: &str = "crates";
 const TASKS: &str = "xtask";
 
+const VALIDATION_VERSION: &str = "v1_5";
+const GENERATED_INPUT: &str = "sivi.cdx.json";
+
+fn validator(directory: &Path, path: &Path) -> std::process::Command {
+    let mut command = tool::Tool::CycloneDx.command(directory);
+    command
+        .args([
+            "validate",
+            "--input-version",
+            VALIDATION_VERSION,
+            "--input-format",
+            "json",
+            "--input-file",
+        ])
+        .arg(path)
+        .arg("--fail-on-errors");
+    command
+}
+
+/// Checks the inventory with the pinned `cyclonedx validate` command.
+///
+/// # Errors
+///
+/// Rejects a schema error or an unavailable validator.
+pub fn validate_schema(document: &str) -> Result<()> {
+    let workspace = tempfile::tempdir()?;
+    let path = workspace.path().join(GENERATED_INPUT);
+    fs::write(&path, document.as_bytes())?;
+    let mut command = validator(workspace.path(), &path);
+    let result = tool::output(&mut command, "cyclonedx validate")?;
+    ensure!(
+        result.status.success(),
+        "CycloneDX validation failed with {}:\n{}\n{}",
+        result.status,
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(())
+}
+
 const INPUT: &str = "crates/sivi/Cargo.toml";
 const REPORT: &str = "crates/sivi/sivi_bin_all.cdx.json";
 
@@ -99,6 +139,32 @@ pub(super) fn inventory_workspace(root: &Path) -> Result<tempfile::TempDir> {
 mod tests {
     use super::generator;
     use std::path::Path;
+
+    #[test]
+    fn the_validator_must_fail_on_cyclonedx_json_schema_errors() {
+        let directory = Path::new("inventory directory");
+        let path = directory.join("sivi.cdx.json");
+        let command = super::validator(directory, &path);
+        assert_eq!(command.get_program(), "cyclonedx");
+        assert_eq!(command.get_current_dir(), Some(directory));
+        let words = command
+            .get_args()
+            .map(|word| word.to_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            words,
+            [
+                "validate",
+                "--input-version",
+                "v1_5",
+                "--input-format",
+                "json",
+                "--input-file",
+                path.to_str().unwrap(),
+                "--fail-on-errors"
+            ]
+        );
+    }
 
     #[test]
     fn the_generator_uses_a_frozen_source_time_and_all_targets_offline() {

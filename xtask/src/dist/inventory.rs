@@ -8,6 +8,7 @@ use anyhow::{Context, Result, ensure};
 use components::package_component;
 pub use components::verify_checksums;
 use generate::inventory_workspace;
+pub use generate::validate_schema;
 pub use graph::compose;
 use graph::verify_dependencies;
 use serde::Deserialize;
