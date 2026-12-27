@@ -10,11 +10,11 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 /// The release the image installs and the reports must identify.
-pub const VERSION: &str = "0.2026.10.04.426d8b0";
-pub const COMMIT: &str = "426d8b01e7ffb910a36c15e1f870ff985bb61eef";
+pub const VERSION: &str = env!("SIVI_RUST_VERUS_VERSION");
+pub const COMMIT: &str = env!("SIVI_RUNNER_VERUS_COMMIT");
 
 /// The Rust toolchain the release drives, which `rustup` must hold.
-pub const TOOLCHAIN: &str = "1.98.1";
+pub const TOOLCHAIN: &str = env!("SIVI_RUST_VERUS_TOOLCHAIN");
 
 /// Where the proof image installs the release.
 const INSTALL: &str = "/opt/sivi/verus";
@@ -176,12 +176,11 @@ mod tests {
     }
 
     #[test]
-    fn the_image_recipe_alone_pins_the_verus_archive() {
-        let recipe = include_str!("../proofs/rust/Dockerfile");
-        let digest = recipe
-            .lines()
-            .find_map(|line| line.strip_prefix("ARG VERUS_SHA256="))
-            .unwrap();
+    fn the_image_recipe_uses_the_pinned_verus_archive() {
+        let recipe = include_str!("../proofs/rust/Dockerfile").replace("${VERUS_VERSION}", VERSION);
+        let digest = env!("SIVI_RUST_VERUS_SHA256");
+        let (_, revision) = VERSION.rsplit_once('.').unwrap();
+        assert!(super::COMMIT.starts_with(revision));
         assert_eq!(digest.len(), 64);
         assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
         let archive = format!("/release/{VERSION}/verus-{VERSION}-x86-linux.zip /tmp/verus.zip");

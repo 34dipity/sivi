@@ -14,10 +14,10 @@ use std::ffi::OsString;
 use std::path::Path;
 
 /// The Quint release the image's lockfile pins.
-pub const QUINT_VERSION: &str = "0.35.0";
+pub const QUINT_VERSION: &str = env!("SIVI_RUNNER_QUINT_VERSION");
 
 /// The Apalache release Quint expects to find in the offline image.
-pub const APALACHE_VERSION: &str = "0.62.4";
+pub const APALACHE_VERSION: &str = env!("SIVI_QUINT_APALACHE_VERSION");
 
 /// Where the image installs Quint and the Apalache distribution, as its definition sets `QUINT_HOME`.
 pub const QUINT_HOME: &str = "/opt/quint";
@@ -26,7 +26,8 @@ pub const QUINT_HOME: &str = "/opt/quint";
 pub const IMAGE_DIRECTORY: &str = "xtask/proofs/quint";
 
 /// The files whose bytes name the image, so a changed pin builds a new one.
-const IMAGE_INPUTS: [&str; 3] = ["Dockerfile", "package.json", "package-lock.json"];
+const IMAGE_INPUTS: [&str; 3] = ["Dockerfile", "package.json", LOCKFILE];
+const LOCKFILE: &str = "package-lock.json";
 
 /// Where the container mounts the read-only checkout and the writable output directory.
 pub const SOURCE: &str = "/source";
@@ -50,15 +51,28 @@ const TLC_REPORT: &str = "3";
 /// Where the committed traces live.
 pub const TRACES: &str = "specs/traces";
 
-/// The image name for the definition files, which changes with any of them.
+/// The image tag covers the definition files and build arguments.
 ///
 /// # Errors
 ///
-/// Returns an error when a definition file cannot be read.
+/// Reports an unreadable input or a mismatched npm lockfile.
 pub fn image(root: &Path) -> Result<String> {
-    let mut bytes = Vec::new();
+    image_with_pins(root, env!("SIVI_QUINT_ARGS"))
+}
+
+fn image_with_pins(root: &Path, pins: &str) -> Result<String> {
+    let mut bytes = pins.as_bytes().to_vec();
+    bytes.push(0);
     for input in IMAGE_INPUTS {
-        bytes.extend(fs::read(&root.join(IMAGE_DIRECTORY).join(input))?);
+        let data = fs::read(&root.join(IMAGE_DIRECTORY).join(input))?;
+        if input == LOCKFILE {
+            ensure!(
+                crate::fonts::digest(&data) == env!("SIVI_QUINT_LOCK_SHA256"),
+                "{LOCKFILE} differs from the checksum in verification/tools.toml"
+            );
+        }
+        bytes.extend(data.len().to_le_bytes());
+        bytes.extend(data);
     }
     let digest = crate::fonts::digest(&bytes);
     Ok(format!(
@@ -513,6 +527,28 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn the_offline_image_rejects_a_changed_lockfile() {
+        let root = crate::root().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        let source = root.join(super::IMAGE_DIRECTORY);
+        let target = copy.path().join(super::IMAGE_DIRECTORY);
+        for input in super::IMAGE_INPUTS {
+            let bytes = crate::fs::read(&source.join(input)).unwrap();
+            crate::fs::write(&target.join(input), &bytes).unwrap();
+        }
+        assert_eq!(
+            super::image(copy.path()).unwrap(),
+            super::image(&root).unwrap()
+        );
+        let lock = target.join("package-lock.json");
+        let mut bytes = crate::fs::read(&lock).unwrap();
+        bytes.push(b'\n');
+        crate::fs::write(&lock, &bytes).unwrap();
+        let changed = super::image(copy.path());
+        assert!(matches!(changed, Err(error) if error.to_string().contains("package-lock.json")));
+    }
+
+    #[test]
     fn the_offline_image_uses_the_declared_tool_versions() {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../proofs/quint/package.json")).unwrap();
@@ -529,8 +565,21 @@ mod tests {
             super::QUINT_VERSION
         );
         let recipe = include_str!("../proofs/quint/Dockerfile");
-        let release = format!("ARG APALACHE_VERSION={}", super::APALACHE_VERSION);
-        assert!(recipe.lines().any(|line| line == release));
+        let pins = env!("SIVI_QUINT_ARGS");
+        let release = format!("APALACHE_VERSION={}", super::APALACHE_VERSION);
+        assert!(
+            pins.split_ascii_whitespace()
+                .any(|argument| argument == release)
+        );
+        assert!(recipe.contains("/v${APALACHE_VERSION}/apalache-${APALACHE_VERSION}.tgz"));
+        let root = crate::root().unwrap();
+        let expected = super::image(&root).unwrap();
+        assert_eq!(expected, super::image_with_pins(&root, pins).unwrap());
+        let other_pins = pins.replace(&release, "APALACHE_VERSION=0.0.0");
+        assert_ne!(
+            expected,
+            super::image_with_pins(&root, &other_pins).unwrap()
+        );
     }
 
     #[test]

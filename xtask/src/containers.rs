@@ -14,8 +14,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const LEASE_IMAGE: &str = "docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec";
-pub const BUILDKIT_IMAGE: &str = "docker.io/moby/buildkit:v0.34.1-rootless@sha256:f68752a5a94acfcdad2d07867b7075601a421638e17fc5f28efc1c814d0c4f89";
+pub const LEASE_IMAGE: &str = env!("SIVI_RUNNER_LEASE_IMAGE");
+pub const BUILDKIT_IMAGE: &str = env!("SIVI_RUNNER_BUILDKIT_IMAGE");
 const LEASE: &str = "sivi-proof-campaign";
 const BUILDER_PREFIX: &str = "sivi-proof-";
 const BUILD_DIRECTORY: &str = "target/proofs/container-build";
@@ -452,7 +452,9 @@ impl<'a> Campaign<'a> {
             if let Some(stage) = recipe.stage {
                 build.args(["--target", stage]);
             }
-            build.arg(recipe.context);
+            build
+                .args(recipe_arguments(recipe.directory)?)
+                .arg(recipe.context);
             tool::controlled(&mut build, "build the verification image", &log, || {
                 self.within_budget()
             })
@@ -701,6 +703,19 @@ pub(crate) fn finish<T>(result: Result<T>, cleanup: Result<()>) -> Result<T> {
     }
 }
 
+fn recipe_arguments(directory: &str) -> Result<Vec<&'static str>> {
+    let pins = match directory {
+        RUST_IMAGE_DIRECTORY => env!("SIVI_RUST_ARGS"),
+        crate::quint::IMAGE_DIRECTORY => env!("SIVI_QUINT_ARGS"),
+        _ => bail!("unknown verification recipe {directory}"),
+    };
+    Ok(pins
+        .split_ascii_whitespace()
+        .filter(|pin| !pin.contains("_IMAGE="))
+        .flat_map(|pin| ["--build-arg", pin])
+        .collect())
+}
+
 fn builder_arguments(config: &Path, campaign: &str, deadline: &str) -> Vec<OsString> {
     let mut arguments: Vec<OsString> = [
         "create",
@@ -862,7 +877,7 @@ fn timed_arguments(image: &str, arguments: &[OsString], deadline: &str) -> Resul
 /// Reports missing image inputs.
 pub fn source_digest(root: &Path) -> Result<String> {
     let listing = tool::capture(
-        Tool::Git.command(root).args([
+        tool::repository(root).args([
             "ls-files",
             "--cached",
             "--others",
@@ -894,13 +909,22 @@ pub fn source_digest(root: &Path) -> Result<String> {
     Ok(text)
 }
 
-/// The image includes the exact checkout and pinned tools.
+const TOOL_MANIFEST: &str = "verification/tools.toml";
+
+/// Bind the Rust image to the checkout and the build arguments embedded in the builder.
 ///
 /// # Errors
 ///
-/// Reports missing source inputs.
+/// Reports missing source inputs or a builder compiled from a different tool manifest.
 pub fn rust_image(root: &Path) -> Result<String> {
-    Ok(format!("sivi-proofs:{}", source_digest(root)?))
+    let source = source_digest(root)?;
+    ensure!(
+        fs::read(&root.join(TOOL_MANIFEST))? == include_bytes!("../../verification/tools.toml"),
+        "{TOOL_MANIFEST} changed since the builder was compiled"
+    );
+    let pins = env!("SIVI_RUST_ARGS");
+    let digest = crate::fonts::digest(format!("{source}\0{pins}").as_bytes());
+    Ok(format!("sivi-proofs:{digest}"))
 }
 
 /// Refuses the internal worker outside the bounded Linux container.
@@ -1250,6 +1274,49 @@ mod tests {
     use std::ffi::OsString;
 
     #[test]
+    fn the_rust_image_rejects_a_stale_builder() {
+        let source = tempfile::tempdir().unwrap();
+        let root = source.path();
+        crate::tool::succeed(
+            crate::tool::repository(root).args(["init", "--quiet"]),
+            "git",
+        )
+        .unwrap();
+        let manifest = root.join("verification/tools.toml");
+        let current = include_str!("../../verification/tools.toml");
+        crate::fs::write(&manifest, current.as_bytes()).unwrap();
+        let original = super::rust_image(root).unwrap();
+        let changed = current.replace(env!("SIVI_RUST_NEXTEST_VERSION"), "0.0.0");
+        assert_ne!(changed, current);
+        crate::fs::write(&manifest, changed.as_bytes()).unwrap();
+        let stale = super::rust_image(root);
+        assert!(
+            matches!(stale, Err(error) if error.to_string().contains("verification/tools.toml"))
+        );
+        crate::fs::write(&manifest, current.as_bytes()).unwrap();
+        assert_eq!(super::rust_image(root).unwrap(), original);
+    }
+
+    #[test]
+    fn the_builder_passes_only_the_selected_recipe_pins() {
+        for (directory, pins) in [
+            (super::RUST_IMAGE_DIRECTORY, env!("SIVI_RUST_ARGS")),
+            (crate::quint::IMAGE_DIRECTORY, env!("SIVI_QUINT_ARGS")),
+        ] {
+            let mut args = super::recipe_arguments(directory).unwrap().into_iter();
+            for pin in pins.split_ascii_whitespace() {
+                if pin.split_once('=').unwrap().0.ends_with("_IMAGE") {
+                    continue;
+                }
+                assert_eq!(args.next(), Some("--build-arg"));
+                assert_eq!(args.next(), Some(pin));
+            }
+            assert_eq!(args.next(), None);
+        }
+        super::recipe_arguments("other").unwrap_err();
+    }
+
+    #[test]
     fn output_mountpoints_exist_before_the_parent_source_becomes_read_only() {
         let source = tempfile::tempdir().unwrap();
         let job = tempfile::tempdir().unwrap();
@@ -1285,7 +1352,11 @@ mod tests {
 
     #[test]
     fn image_recipes_keep_the_verifier_versions_the_gate_requires() {
-        let recipe = include_str!("../proofs/rust/Dockerfile");
+        let mut recipe = include_str!("../proofs/rust/Dockerfile").to_owned();
+        for pin in env!("SIVI_RUST_ARGS").split_ascii_whitespace() {
+            let (name, value) = pin.split_once('=').unwrap();
+            recipe = recipe.replace(&format!("${{{name}}}"), value);
+        }
         assert!(recipe.contains(&format!(
             "kani-verifier --version {}",
             crate::tool::KANI_VERSION
