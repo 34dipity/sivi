@@ -95,12 +95,13 @@ A slug the binary lacks reports `E0512` with the nearest slug.
 Set `binds` to `title`, `subtitle`, `section`, or `flow`.
 Only `binds = "section"` takes a `section` number, counting `##` headings from one.
 For flow and section slots, `accepts` lists kinds from `paragraph`, `list`, `code`, `quote`, `image`, `table`, and `heading`.
-Use `required` to demand content and `follows` to name the slot that must immediately precede it.
+Set `required` to `true` for a slot that needs content.
 Set `x`, `y`, `width`, and `height` in `region` and a style name in `text`.
 Choose `top`, `middle`, or `bottom` for `valign` and `left`, `center`, or `right` for `align`.
 Use whole numbers for `max_blocks`, `max_items`, `max_depth`, `max_rows`, `max_columns`, and `max_lines`.
 
-Slots keep their declaration order, which the binder reads when more than one slot accepts a block.
+For each flow block, the [binder](../adr/slot-binding-grammar.md) prefers the first slot whose `follows` names the previous block's slot.
+If no follower exists or the follower refuses the block, the binder tries flow slots in declaration order.
 
 ### Pictures and backdrops
 
