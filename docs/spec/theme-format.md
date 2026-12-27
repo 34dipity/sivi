@@ -1,49 +1,37 @@
 # The theme format
 
 A theme is one `theme.toml` of at most one mebibyte, with `schema = 1`.
-Every key is closed: an unknown key reports `E0502` with its position.
+For an unknown key, the loader reports `E0502` and its position.
 Every value outside its grammar reports `E0503` with its path, such as `masters.bullets.slots.body.region.x`.
 
 ## Units and names
 
-| Value | Grammar |
-| --- | --- |
-| length | a decimal with up to three digits after the point and `pt` |
-| measure | a length, or a decimal and `em` for a multiple of the font size |
-| position or extent | a length, or a decimal and `%` of the page side |
-| ratio | a decimal number, such as `1.45` |
-| color | `#rrggbb` |
-| weight | one hundred to nine hundred |
-| style name | a lowercase letter, then lowercase letters, digits, or underscores |
-| family | a font family as Typst lists it: the plain family record of its files with the style words trimmed, such as `Shippori Mincho` |
-| font list | a family, or a list of families; text is set in the first and each glyph it lacks falls through to the next |
-| identifier | a lowercase letter, then up to thirty-one lowercase letters, digits, or dashes |
+A measure accepts a length in `pt` with up to three decimal places or a value in `em` relative to the font size.
+Positions and extents accept lengths or percentages of the page side with a `%` suffix.
+Use a decimal such as `1.45` for a ratio, `#rrggbb` for a color, and 100 to 900 for a weight.
+A style name starts with a lowercase letter and continues with lowercase letters, digits, or underscores.
+An identifier starts with a lowercase letter followed by up to 31 lowercase letters, digits, or dashes.
+A font list gives one Typst family name without style words, such as `Shippori Mincho`, or a list that Typst searches in order for each character.
 
 ## Tables
 
-| Table | Keys |
-| --- | --- |
-| `theme` | `name`, an identifier |
-| `page` | `width`, `height`, `background`, a color name |
-| `colors` | color names to colors, which a theme with a `palette` may leave out |
-| `palette` | `seed`, a color, or `name`, a carried palette; `mode`, `light` or `dark`; `harmony`, one of `mono`, `analogous`, `complementary`, `split`, `triadic` |
-| `typography` | `min_size`, `paragraph_gap`, `fallback`, a list of families |
-| `text.<name>` | `font`, a font list, `size`, `weight`, `color`, `line_height`, `align` |
-| `inline` | `emphasis`, `strong`, `code`, `link`, `mark`, each a mark |
-| `lists` | `bullets`, `ordered`, `indent`, `gap` |
-| `code` | `font`, `size`, `line_height`, `background`, `padding`, `highlight`, `tab_width`, `theme`, the slug of a carried scheme |
-| `tables` | `text`, `header_weight`, `rule`, `padding` |
-| `quotes` | `bar`, `bar_width`, `indent` |
-| `fonts` | an array of `family`, `path`, `sha256`, the files the theme ships beside itself |
-| `masters.<name>.slots.<slot>` | a slot |
-| `masters.<name>.decor` | an array of decor |
+Set `theme.name` to an identifier and give `page` a `width`, `height`, and a color name for `background`.
+Define colors by name under `colors` or use a `palette`.
+In `typography`, set `min_size`, `paragraph_gap`, and the `fallback` family list.
+Each `text.<name>` sets `font` to a font list and specifies `size`, `weight`, `color`, `line_height`, and optional `align`.
+The `inline` table gives a mark for `emphasis`, `strong`, `code`, `link`, and `mark`.
+Use `lists` for `bullets`, `ordered`, `indent`, and `gap`.
+In `code`, set `font`, `size`, `line_height`, `background`, `padding`, `highlight`, `tab_width`, and optional `theme`.
+Use `tables` for `text`, `header_weight`, `rule`, and `padding`, and `quotes` for `bar`, `bar_width`, and `indent`.
+The `fonts` array lists the `family`, `path`, and `sha256` of each font file beside the theme.
+Define slots in `masters.<name>.slots.<slot>` and decorations in the `masters.<name>.decor` array.
 
 A mark sets any of `style`, which is `italic` or `color`, `color`, `weight`, `font`, a font list, `background`, `marker`, and `underline`.
 `mark` styles `==text==`, and every theme names it.
 
 A `marker` is a translucent band behind the text: `color`, `opacity` from 0 for clear to 1 for solid, `top` among `ascender`, `cap-height`, `x-height`, `baseline`, and `bounds`, `bottom` among `descender`, `baseline`, and `bounds`, `extent` past the text on each side, and `radius`.
 The band is solid, from the ascender to the descender, flush, and square unless a key says otherwise.
-Typst paints the band once per shaped run, and a run ends where the script changes, as between kanji and kana, so an `extent` or a `radius` shows a seam there; a theme for Japanese text keeps both at zero.
+Typst paints each script run on its own, so keep `extent` and `radius` at zero to avoid seams between kanji and kana.
 
 An `underline` is `true` for the plain line in the text color, or a table of `color`, `opacity`, `thickness`, `offset` below the baseline, `extent`, and `behind`, which lays the line behind the glyphs and across their descenders.
 An `opacity` needs a `color` beside it, since the plain line takes the text color.
@@ -61,14 +49,18 @@ A quotation sets its text `indent` from the left edge of its region, and its `ba
 
 A style sets text in a bundled family, a family of the theme's own `fonts`, or a family of the font catalog, which `sivi fonts list` shows and `sivi fonts install` places in the library.
 
-A `palette` grows ten colors from one seed in the OKLCH space: `paper`, `ink`, `muted`, `rule`, `code_bg`, `accent`, `accent2`, `accent3`, `highlight`, and `soft`, each at a lightness and a chroma the mode sets, on hues the harmony sets, so the ink reads on the paper at seven to one, every accent at three to one, and the palette holds at most three hue families.
+A `palette` uses `oklch` to derive `paper`, `ink`, `muted`, `rule`, `code_bg`, `accent`, `accent2`, `accent3`, `highlight`, and `soft`.
+The `mode` of `light` or `dark` sets lightness and chroma, targeting 7:1 contrast for ink and 3:1 for accents on paper.
+Choose a `harmony` for up to three hue families from `mono`, `analogous`, `complementary`, `split`, or `triadic`.
 A color named under `colors` wins over the role of the same name.
-`seed` is a color as `#rrggbb`; `name` is one of `ink`, `indigo`, `sakura`, `matcha`, `sunset`, `ocean`, `wine`, `sand`, `slate-night`, `neon-night`, `forest`, and `coral`, each carrying its own mode and harmony, which `mode` and `harmony` beside it replace.
+Give a `seed` color or a palette `name` from `ink`, `indigo`, `sakura`, `matcha`, `sunset`, `ocean`, `wine`, `sand`, `slate-night`, `neon-night`, `forest`, and `coral`.
+Explicit `mode` and `harmony` settings override the named defaults.
 Without a name, the mode is `light` and the harmony `complementary`.
-`sivi palette` prints the colors a seed or a name grows, as this table, and lists the carried palettes.
+`sivi palette` lists the named palettes and prints the colors from a seed or a name.
 
-Every theme is held to four design rules: a text color that reads below four and a half to one on what lies under it is `E0513`; more than three hue families among the colors is `W0503`; a paper with a chroma above six hundredths is `W0504`; and a slot over a backdrop whose image has no scrim is `W0505`.
-A text style is read on the paper wherever a front slot sets it over nothing, and on the scrim wherever a slot sets it over a backdrop with a scrim: at the strength the gradient has where the slot ends toward the scrim's clear edge, over a mid gray, which is the lightest image the rule assumes.
+Text contrast below 4.5:1 triggers `E0513`, more than three hue families trigger `W0503`, and paper chroma greater than 0.06 triggers `W0504`.
+The compiler checks text over paper or, for a backdrop, over a scrim on mid gray at the slot edge nearest the clear end.
+A backdrop without a scrim under a front slot triggers `W0505`.
 
 `code.theme` names one of the base16 schemes the binary carries by its slug, such as `dracula` or `catppuccin-latte`, which `sivi code-themes` lists with their variants.
 With a scheme, the scheme's background and foreground replace `code.background` and the color of the code's text style, and every token takes the scheme's color for its role.
@@ -76,40 +68,29 @@ A slug the binary lacks reports `E0512` with the nearest slug.
 
 ## Slots
 
-| Key | Value |
-| --- | --- |
-| `binds` | `title`, `subtitle`, `section`, or `flow` |
-| `section` | the number of the `##` the slot binds, from one; only with `binds = "section"` |
-| `accepts` | the block kinds a flow or section slot holds: `paragraph`, `list`, `code`, `quote`, `image`, `table`, `heading` |
-| `required` | whether a slide must fill the slot |
-| `follows` | the slot whose content this slot's content must follow directly |
-| `region` | `x`, `y`, `width`, `height` |
-| `text` | a text style name |
-| `valign` | `top`, `middle`, or `bottom` |
-| `align` | `left`, `center`, or `right` |
-| `max_blocks`, `max_items`, `max_depth`, `max_rows`, `max_columns`, `max_lines` | capacities, each a whole number |
-| `layer` | `front` with the content, or `back` for a backdrop the other slots may cover |
-| `image` | how an image that fills the slot alone is shown: `fit`, `radius`, `shadow`, `scrim` |
+Set `binds` to `title`, `subtitle`, `section`, or `flow`, adding `section` only for `binds = "section"` to number the `##` heading from one.
+For flow and section slots, `accepts` lists kinds from `paragraph`, `list`, `code`, `quote`, `image`, `table`, and `heading`.
+Use `required` to demand content and `follows` to name the slot that must immediately precede it.
+Set `x`, `y`, `width`, and `height` in `region` and a style name in `text`.
+Choose `top`, `middle`, or `bottom` for `valign` and `left`, `center`, or `right` for `align`.
+Use whole numbers for `max_blocks`, `max_items`, `max_depth`, `max_rows`, `max_columns`, and `max_lines`.
 
 Slots keep their declaration order, which the binder reads when more than one slot accepts a block.
 
-A backdrop is a flow slot with `layer = "back"`, `accepts = ["image"]`, and `max_blocks = 1`, and anything else behind it is `E0508`.
-Its region may lie under the front slots, which the overlap rule leaves alone, and its image is placed without a measurement, so the front slots over it measure as if it were paper.
+Set `layer` to `front` for content or `back` for a backdrop with `binds = "flow"`, `accepts = ["image"]`, and `max_blocks = 1`.
+The compiler places it behind front slots without measuring it or checking for overlap.
 
-An `image` table shapes an image that fills a slot alone; an image in a stack with other blocks keeps the region's width and its own height.
+The `image` table controls a picture alone in its slot.
 `fit` is `contain` to show the whole image letterboxed in the box, or `cover` to fill the box and clip what reaches past it.
 `radius` rounds the box's corners.
-`shadow` is `true` for a soft shadow of the ink at a fifth reaching six points right and down, or a table of `color`, `opacity`, and `offset`; the box gives up the offset, so the shadow stays inside the region.
-`scrim` is a table of `color`, `opacity`, and `from`, which lays a gradient of the color over the image, solid at the `bottom` or the `top` edge and clear at the other, so text set over the backdrop stays readable.
+A `shadow` of `true` uses ink at 20% opacity with a soft edge and an offset of 6 pt right and down.
+To customize it, set `color`, `opacity`, and `offset`, which the compiler subtracts from the box dimensions.
+Set `from` to `bottom` or `top` for a `scrim` that fades from its `color` and `opacity` to clear at the opposite edge.
 
-## Decor
+## `decor`
 
-| `kind` | Keys |
-| --- | --- |
-| `rect` | `region`, `color` |
-| `image` | `region`, `path` |
-| `page_number` | `region`, `text`, `align`, `format` with `{n}` |
-| `field` | `region`, `text`, `align`, `field` of `title`, `author`, or `date` |
+Each entry has a `kind` and `region`, with `color` for `rect` or `path` for `image`.
+Use `text` and `align` for `page_number` with `{n}` in `format`, or for `field` with a `field` of `title`, `author`, or `date`.
 
 The `align` of a `page_number` or a `field` replaces the `align` of its text style.
 
@@ -122,16 +103,7 @@ The compiler draws overlapping regions in their original order.
 
 ## What the loader refuses
 
-| Code | Fault |
-| --- | --- |
-| `E0501` | the file is not TOML |
-| `E0502` | the schema is not one, or a key is unknown or missing |
-| `E0503` | a value leaves its grammar |
-| `E0504` | a region leaves the page |
-| `E0505` | two front slot regions overlap |
-| `E0506` | a text size below `typography.min_size` |
-| `E0507` | a reference to a color or text style the theme does not define |
-| `E0508` | two masters with the same slots and decor, section numbers with a gap, a `follows` that leaves the master or loops, two title slots, or a backdrop that holds anything other than one image |
-| `E0509` | no master, or a master without a slot |
-| `E0510` | a face the styles need that no font provides |
-| `E0511` | a line height below its face's natural line box |
+Malformed TOML triggers `E0501`, schema or key errors trigger `E0502`, and values outside the grammar trigger `E0503`.
+A region outside the page triggers `E0504`, overlapping front slots trigger `E0505`, sizes below `typography.min_size` trigger `E0506`, and missing colors, styles, or fonts trigger `E0507`.
+Masters with identical slots and `decor`, section gaps, invalid backdrops, two title slots, or `follows` cycles or references outside a master trigger `E0508`.
+Missing masters or empty slot maps trigger `E0509`, missing faces trigger `E0510`, and line heights below the natural line box trigger `E0511`.
