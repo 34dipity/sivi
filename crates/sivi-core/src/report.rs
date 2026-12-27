@@ -1114,6 +1114,7 @@ mod tests {
             page: PageNumber(1),
             owner: Some(BoxIndex(0)),
             kind: ItemKind::Text,
+            raster: None,
             bounds,
             extent: bounds,
             text: None,

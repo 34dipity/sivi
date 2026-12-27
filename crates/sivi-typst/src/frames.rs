@@ -5,8 +5,11 @@
 
 use crate::convert;
 use crate::introspect::ReadBackError;
+use sivi_core::image::Pixels;
 use sivi_core::length::Rect;
-use sivi_core::measure::{ItemKind, Leaf, MissingGlyph, PageNumber, Paint, PlacedBox, Tint};
+use sivi_core::measure::{
+    ItemKind, Leaf, MissingGlyph, PageNumber, Paint, PlacedBox, PrintedRaster, Tint,
+};
 use sivi_core::protocol::{BoxIndex, BoxLabel};
 use sivi_core::theme::Color;
 use std::collections::BTreeMap;
@@ -15,7 +18,9 @@ use typst::layout::{
     Frame, FrameItem, GroupItem, Point as TypstPoint, Rect as TypstRect, Transform,
 };
 use typst::text::TextItem;
-use typst::visualize::{Color as TypstColor, FixedStroke, Paint as TypstPaint, ProcessColor};
+use typst::visualize::{
+    Color as TypstColor, FixedStroke, ImageKind, Paint as TypstPaint, ProcessColor,
+};
 use typst_layout::PagedDocument;
 
 const NOTDEF_GLYPH: u16 = 0;
@@ -163,6 +168,28 @@ fn missing_glyphs(text: &TextItem, page: PageNumber, missing: &mut Vec<MissingGl
     }
 }
 
+fn printed_raster(
+    kind: &ImageKind,
+    full: TypstRect,
+    page: PageNumber,
+) -> Result<Option<PrintedRaster>, ReadBackError> {
+    let ImageKind::Raster(data) = kind else {
+        return Ok(None);
+    };
+    let width =
+        convert::length(full.size().x).map_err(|error| ReadBackError::UnrepresentableItem {
+            page,
+            points: error.points,
+        })?;
+    Ok(Some(PrintedRaster {
+        pixels: Pixels {
+            width: data.width(),
+            height: data.height(),
+        },
+        width,
+    }))
+}
+
 fn walk(
     frame: &Frame,
     place: Place,
@@ -201,6 +228,7 @@ fn walk(
                     page,
                     owner: placed.owner,
                     kind: ItemKind::Text,
+                    raster: None,
                     bounds: bounds(text.bbox(), placed, page)?,
                     extent: bounds(pen, whole, page)?,
                     text: Some(text.text.to_string()),
@@ -213,6 +241,7 @@ fn walk(
                     page,
                     owner: placed.owner,
                     kind: ItemKind::Shape,
+                    raster: None,
                     bounds: bounds(shape.bbox(true), placed, page)?,
                     extent: bounds(shape.bbox(false), placed, page)?,
                     text: None,
@@ -224,14 +253,17 @@ fn walk(
                     stroke: outline(shape.stroke.as_ref(), page)?,
                 });
             }
-            FrameItem::Image(_, size, _) => {
+            FrameItem::Image(image, size, _) => {
                 let local = TypstRect::new(TypstPoint::zero(), TypstPoint::new(size.x, size.y));
+                let visible = bounds(local, placed, page)?;
+                let raster = printed_raster(image.kind(), on_page(local, placed.transform), page)?;
                 found.leaves.push(Leaf {
                     page,
                     owner: placed.owner,
                     kind: ItemKind::Image,
-                    bounds: bounds(local, placed, page)?,
-                    extent: bounds(local, placed, page)?,
+                    raster,
+                    bounds: visible,
+                    extent: visible,
                     text: None,
                     fill: None,
                     stroke: None,

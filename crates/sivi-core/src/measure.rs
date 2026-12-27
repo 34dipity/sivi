@@ -157,6 +157,13 @@ pub enum Paint {
     Gradient(Vec<Tint>),
 }
 
+/// The decoded pixels and the width of the whole image on the page before clipping.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct PrintedRaster {
+    pub pixels: crate::image::Pixels,
+    pub width: Length,
+}
+
 /// A laid-out item with its box in page coordinates.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Leaf {
@@ -164,6 +171,7 @@ pub struct Leaf {
     /// The innermost box around the item, or nothing when no box holds it.
     pub owner: Option<BoxIndex>,
     pub kind: ItemKind,
+    pub raster: Option<PrintedRaster>,
     /// The box around the ink, or the part of it that the clips show.
     pub bounds: Rect,
     /// What counts against a box: the line a text's pen draws up to its last advance, a shape without its stroke, or what the clips show of an image.
