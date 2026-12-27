@@ -61,10 +61,31 @@ fn the_recipes_consume_their_pins_without_defaults() {
             .filter_map(|line| line.strip_prefix("ARG "))
             .collect::<Vec<_>>();
         declared.sort_unstable();
-        let supplied = arguments
-            .split_ascii_whitespace()
-            .map(|pin| pin.split_once('=').unwrap().0)
-            .collect::<Vec<_>>();
+        let mut supplied = Vec::new();
+        let mut pins = std::collections::BTreeSet::new();
+        for pin in arguments.split_ascii_whitespace() {
+            let (key, value) = pin.split_once('=').unwrap();
+            if key.ends_with("_IMAGE") {
+                pins.insert(value);
+            } else {
+                supplied.push(key);
+            }
+        }
+        let mut stages = std::collections::BTreeSet::new();
+        let mut images = std::collections::BTreeSet::new();
+        for base in recipe.lines().filter_map(|line| line.strip_prefix("FROM ")) {
+            let mut words = base.split_ascii_whitespace();
+            let image = words.next().unwrap();
+            if !stages.contains(image) {
+                images.insert(image);
+            }
+            if let Some(keyword) = words.next() {
+                assert_eq!(keyword, "AS");
+                assert!(stages.insert(words.next().unwrap()));
+            }
+            assert_eq!(words.next(), None);
+        }
+        assert_eq!(images, pins);
         assert_eq!(declared, supplied);
         for key in supplied {
             let (_, after) = recipe.split_once(&format!("ARG {key}\n")).unwrap();

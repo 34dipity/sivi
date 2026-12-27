@@ -1,9 +1,7 @@
 # The offline host of the Quint obligations, which `just proofs` runs with `--network none`.
-ARG JAVA_IMAGE
-ARG NODE_IMAGE
-FROM ${JAVA_IMAGE} AS java
+FROM docker.io/library/eclipse-temurin:27-jre@sha256:8f8cfda6393f63a029dbe83ceda4c19a31d268184662e96d9641f57afdaf870b AS java
 
-FROM ${NODE_IMAGE}
+FROM docker.io/library/node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
 ENV PATH=/opt/java/openjdk/bin:/opt/quint/node_modules/.bin:$PATH
 ENV QUINT_HOME=/opt/quint
