@@ -1350,7 +1350,8 @@ mod tests {
 
     #[test]
     fn the_worker_uses_its_own_debian_suite_for_package_updates() {
-        let recipe = include_str!("../proofs/rust/Dockerfile");
+        let recipe = include_str!("../proofs/rust/Dockerfile")
+            .replace("${RUST_IMAGE}", env!("SIVI_RUST_RUST_IMAGE"));
         let policy = include_str!("../../.github/renovate.json5");
         let rule = policy
             .split("matchFileNames: ['xtask/proofs/rust/Dockerfile']")
