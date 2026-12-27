@@ -1,11 +1,13 @@
 //! A complete inventory describes dependencies even for components with no children.
 
 mod components;
+mod generate;
 mod graph;
 
 use anyhow::{Context, Result, ensure};
 use components::package_component;
 pub use components::verify_checksums;
+pub use generate::inventory_workspace;
 pub use graph::compose;
 use graph::verify_dependencies;
 use serde::Deserialize;
@@ -140,6 +142,44 @@ mod tests {
     use super::verify_dependencies;
     use crate::dist::dependency_tree;
     use serde_json::json;
+
+    #[test]
+    fn the_generator_runs_in_an_isolated_copy_of_the_cargo_inputs() {
+        use super::inventory_workspace;
+        use crate::{fs, root};
+
+        let source = root().unwrap();
+        let staged = inventory_workspace(&source).unwrap();
+        let copy = staged.path();
+        for name in [
+            "Cargo.toml",
+            "Cargo.lock",
+            ".cargo/config.toml",
+            "crates/sivi/Cargo.toml",
+            "crates/sivi/src/main.rs",
+            "xtask/build.rs",
+            "xtask/src/main.rs",
+            "crates/sivi-core/src/lib.rs",
+        ] {
+            let original = fs::read(&source.join(name)).unwrap();
+            assert_eq!(original, fs::read(&copy.join(name)).unwrap());
+        }
+        for absent in [
+            ".git",
+            "target",
+            "xtask/tests",
+            "fonts",
+            "crates/sivi/src/build.rs",
+        ] {
+            assert_eq!(fs::kind(&copy.join(absent)).unwrap(), None);
+        }
+        let name = "crates/sivi/sivi_bin_all.cdx.json";
+        fs::write(&copy.join(name), b"inventory").unwrap();
+        let other = inventory_workspace(&source).unwrap();
+        assert_eq!(fs::kind(&other.path().join(name)).unwrap(), None);
+        let missing = tempfile::tempdir().unwrap();
+        inventory_workspace(missing.path()).unwrap_err();
+    }
 
     #[test]
     fn the_build_selects_only_compiled_components_from_the_cargo_report() {
