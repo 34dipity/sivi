@@ -36,6 +36,21 @@ impl Target {
         Self::WindowsX64,
     ];
 
+    /// Chooses the archive that the build host can test locally.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a host without a corresponding native archive.
+    pub fn for_host(os: &str, architecture: &str) -> Result<Self> {
+        match (os, architecture) {
+            ("macos", "aarch64") => Ok(Self::MacArm),
+            ("linux", "x86_64") => Ok(Self::LinuxX64),
+            ("linux", "aarch64") => Ok(Self::LinuxArm),
+            ("windows", "x86_64") => Ok(Self::WindowsX64),
+            _ => anyhow::bail!("unsupported archive host {os}/{architecture}"),
+        }
+    }
+
     #[must_use]
     pub const fn triple(self) -> &'static str {
         match self {
