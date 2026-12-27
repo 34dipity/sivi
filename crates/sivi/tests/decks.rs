@@ -54,6 +54,39 @@ fn reading_order(pdf: &str) -> Option<Vec<&str>> {
 }
 
 #[test]
+fn a_reused_raster_reports_both_printed_widths() {
+    let header = "---\ndefault_master: figure\ntitle: Tide\nlang: en";
+    let figure = "---\nmaster: figure\n---\n# Coast\n\n![Day](tide.png)";
+    let full = "---\nmaster: image-full\n---\n![Night](tide.png)";
+    let png = include_bytes!("../../../fixtures/decks/warn-low-resolution/assets/coarse.png");
+    for (first, second, expected) in [
+        (figure, full, [(1, 10, "552.000pt"), (2, 15, "1080.000pt")]),
+        (full, figure, [(1, 8, "1080.000pt"), (2, 15, "552.000pt")]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deck.md");
+        let mut disk = sivi::publish::Disk::default();
+        let source = format!("{header}\n{first}\n\n{second}\n");
+        sivi::publish::publish(&mut disk, &dir.path().join("tide.png"), png).unwrap();
+        sivi::publish::publish(&mut disk, &path, source.as_bytes()).unwrap();
+        let outcome = run(&Request {
+            deck: &path,
+            theme: Some("plain"),
+            sink: Sink::Nothing,
+            timestamp: None,
+            fonts_dir: None,
+        });
+        assert_eq!(outcome.diagnostics.len(), expected.len());
+        for (warning, (page, line, width)) in outcome.diagnostics.iter().zip(expected) {
+            assert_eq!(warning.code, Code::LowResolution);
+            assert_eq!(warning.slide.as_ref().unwrap().number, page);
+            assert_eq!(warning.primary.as_ref().unwrap().span.start.line, line);
+            assert!(warning.notes[0].contains(width));
+        }
+    }
+}
+
+#[test]
 fn the_pdf_identifies_the_quotation_before_its_speaker() {
     let pdf = tagged_pdf(&fixture("pass-basic"), None).unwrap();
     let order = reading_order(&pdf).unwrap();

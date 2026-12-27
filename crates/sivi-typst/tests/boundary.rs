@@ -944,11 +944,51 @@ fn a_covering_image_reaches_past_its_box_as_an_item_and_reads_back_as_the_box_it
         .filter(|leaf| leaf.kind == ItemKind::Image)
         .collect();
     assert_eq!(images.len(), 1, "{images:?}");
+    assert_eq!(images[0].raster, None);
     let shown = images[0].bounds;
     assert!(near(shown.origin.x, pt(20)), "{shown:?}");
     assert!(near(shown.origin.y, pt(30)), "{shown:?}");
     assert!(near(shown.size.width, pt(200)), "{shown:?}");
     assert!(near(shown.size.height, pt(100)), "{shown:?}");
+}
+
+const TEN_PIXELS: &[u8] =
+    include_bytes!("../../../fixtures/decks/warn-low-resolution/assets/coarse.png");
+
+fn raster_in_window(fit: &str, height: &str) -> Result<Leaf, String> {
+    let source = format!(
+        "{PAGE}#place(top + left, block(width: 5pt, height: 2.5pt, clip: true, image(\"deck/ten.png\", width: 5pt, height: {height}, fit: \"{fit}\")))"
+    );
+    let world = SiviWorld::new(
+        &source,
+        vec![Asset {
+            path: String::from("deck/ten.png"),
+            bytes: TEN_PIXELS.to_vec(),
+        }],
+        Vec::new(),
+    )
+    .map_err(|error| error.to_string())?;
+    let compiled = compile(&world).map_err(|error| error.to_string())?;
+    let found = sivi_typst::frames::read(&compiled.document).map_err(|error| error.to_string())?;
+    let [image] = found.leaves.as_slice() else {
+        return Err(String::from("expected one raster image"));
+    };
+    Ok(image.clone())
+}
+
+#[test]
+fn a_crop_keeps_the_printed_scale_of_an_image_inside_the_same_window() {
+    let contained = raster_in_window("contain", "2.5pt").unwrap();
+    let covered = raster_in_window("cover", "5pt").unwrap();
+    assert_eq!(contained.bounds, covered.bounds);
+    assert_eq!(contained.extent, covered.extent);
+    let whole = contained.raster.unwrap();
+    let cropped = covered.raster.unwrap();
+    assert_eq!(whole.pixels.width, 10);
+    assert_eq!(whole.pixels.height, 5);
+    assert_eq!(cropped.pixels, whole.pixels);
+    assert_eq!(whole.width, pt(5));
+    assert_eq!(cropped.width, pt(10));
 }
 
 #[test]
@@ -965,6 +1005,9 @@ fn a_leaf_carries_the_paint_that_fills_it_and_the_paint_of_its_edge() {
         color: Color { red, green, blue },
         alpha,
     };
+    assert_eq!(framed.raster, None);
+    assert_eq!(faded.raster, None);
+    assert_eq!(text.raster, None);
     let half = tint(0xb5, 0x45, 0x1b, 0x80);
     assert_eq!(framed.fill, Some(Shown::Solid(half)));
     let edge = tint(0x11, 0x22, 0x33, OPAQUE);
