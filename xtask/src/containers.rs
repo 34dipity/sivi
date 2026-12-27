@@ -1006,9 +1006,8 @@ pub fn require_worker() -> Result<()> {
 ///
 /// Reports incomplete or failed verification and preserves the job's outputs.
 pub fn rust_worker(campaign: &Campaign<'_>, words: &[&str], patch: Option<&str>) -> Result<()> {
-    let (verifier, _) = campaign.pending.get().context("missing Rust verifier")?;
-    ensure!(verifier != Verifier::Quint, "Quint needs its own worker");
-    let output = rust_output(campaign, words, RustStage::Proofs(verifier), patch)?;
+    let stage = RustStage::for_worker(campaign.pending.get(), words)?;
+    let output = rust_output(campaign, words, stage, patch)?;
     ensure!(
         output.status.success(),
         worker::refusal(format!(
@@ -1136,6 +1135,21 @@ enum RustStage {
 }
 
 impl RustStage {
+    fn for_worker(pending: Option<(Verifier, Duration)>, words: &[&str]) -> Result<Self> {
+        let (verifier, _) = pending.context("missing Rust verifier")?;
+        ensure!(verifier != Verifier::Quint, "Quint needs its own worker");
+        let matches = match words {
+            ["proof-worker", name, ..] => *name == verifier.name(),
+            ["fuzz-worker", _, _] => verifier == Verifier::Fuzz,
+            _ => false,
+        };
+        ensure!(
+            matches,
+            "worker command does not match the selected verifier"
+        );
+        Ok(Self::Proofs(verifier))
+    }
+
     const fn name(self) -> &'static str {
         match self {
             Self::Boundary => "boundary",
@@ -1321,6 +1335,32 @@ mod tests {
             .collect();
         assert_eq!(copies, super::WORKER_INPUTS);
         assert!(!worker.contains("ADD "));
+    }
+
+    #[test]
+    fn the_worker_command_must_match_the_pending_verifier() {
+        use super::{RustStage, Verifier};
+        let mut names = std::collections::BTreeSet::from([RustStage::Boundary.name()]);
+        RustStage::for_worker(None, &["proof-worker", "miri"]).unwrap_err();
+
+        for selected in Verifier::ALL {
+            let pending = Some((selected, std::time::Duration::ZERO));
+            for requested in Verifier::ALL {
+                let command = ["proof-worker", requested.name()];
+                let stage = RustStage::for_worker(pending, &command);
+                if selected == requested && selected != Verifier::Quint {
+                    let target = stage.unwrap().name();
+                    assert_eq!(target, selected.name());
+                    assert!(names.insert(target));
+                } else {
+                    stage.unwrap_err();
+                }
+            }
+            let replay = RustStage::for_worker(pending, &["fuzz-worker", "fixture", "0"]);
+            assert_eq!(replay.is_ok(), selected == Verifier::Fuzz);
+            RustStage::for_worker(pending, &["proof-worker"]).unwrap_err();
+            RustStage::for_worker(pending, &["proof-boundary", "oom"]).unwrap_err();
+        }
     }
 
     #[test]
