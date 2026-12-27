@@ -11,7 +11,7 @@ use crate::image::{self, MIN_PIXELS_PER_INCH};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect, Size};
 use crate::measure::{
-    Expected, Held, ItemKind, Leaf, Measurement, PageNumber, PrintedRaster, RegionMeasure,
+    Expected, Held, ItemKind, Leaf, Measurement, PageNumber, Prefixes, PrintedRaster, RegionMeasure,
 };
 use crate::protocol::{BoxIndex, MeasureLabel, RegionIndex, SlideIndex};
 use crate::span::Span;
@@ -143,6 +143,24 @@ impl Site<'_> {
             Length::ZERO,
             EPSILON,
         ) != Fit::Fits
+    }
+
+    /// A placement includes the gaps above each block and the shift of the whole stack.
+    fn block_bottoms(&self) -> Option<Prefixes> {
+        let mut edges = Vec::with_capacity(self.region.blocks.len());
+        for item in &self.boxes {
+            if !matches!(item.content, BlockContent::Whole) {
+                continue;
+            }
+            if item.part != edges.len() {
+                return None;
+            }
+            edges.push(item.frame.bottom()?.checked_sub(self.frame.origin.y)?);
+        }
+        if edges.len() != self.region.blocks.len() {
+            return None;
+        }
+        Prefixes::new(edges).ok()
     }
 
     /// How much of the slot remains for code after the two horizontal insets.
@@ -438,7 +456,13 @@ impl<'a> Reporter<'a> {
         found
     }
 
-    fn vertical_overflow(&mut self, site: &Site<'_>, by: Length, roomier: Vec<String>) {
+    fn vertical_overflow(
+        &mut self,
+        site: &Site<'_>,
+        bottoms: &Prefixes,
+        by: Length,
+        roomier: Vec<String>,
+    ) {
         let required = site.measure.required;
         let bounds = site.bounds;
         let mut diagnostic = Diagnostic::new(
@@ -475,7 +499,7 @@ impl<'a> Reporter<'a> {
             }
         }
         let blocks = site.region.blocks.len();
-        match split_point(site.measure.prefixes.bottoms(), bounds.size.height, EPSILON) {
+        match split_point(bottoms.bottoms(), bounds.size.height, EPSILON) {
             SplitVerdict::AllFit => {}
             SplitVerdict::SplitAfter(last) => {
                 let moved = blocks.saturating_sub(last.saturating_add(1));
@@ -621,6 +645,10 @@ impl<'a> Reporter<'a> {
             ));
             return;
         };
+        let Some(bottoms) = site.block_bottoms() else {
+            self.disagreement(&site);
+            return;
+        };
         if site.astray() {
             self.disagreement(&site);
             return;
@@ -633,7 +661,7 @@ impl<'a> Reporter<'a> {
                 } else {
                     Vec::new()
                 };
-                self.vertical_overflow(&site, by, roomier);
+                self.vertical_overflow(&site, &bottoms, by, roomier);
             }
             Fit::Fits => {
                 self.page_edges(&site, &excesses);
@@ -1370,18 +1398,60 @@ mod tests {
         assert!(found[0].message.contains("96%"), "{}", found[0].message);
     }
 
-    #[test]
-    fn a_taller_content_names_the_excess_the_lines_and_the_split() {
+    fn three_blocks_with_bottoms(bottoms: [i64; 3], middle: Held) -> Vec<Diagnostic> {
         let deck = deck(vec![
             paragraph(1, "a"),
             paragraph(3, "b"),
             paragraph(5, "c"),
         ]);
+        let theme = theme();
         let tall = measurement(
             vec![region(182_800, &[60_000, 120_000, 182_800])],
             Vec::new(),
         );
-        let found = report(&deck, &tall);
+        let (bound, mut expected, mut placed) = layout(&theme, &deck, &tall);
+        for (part, bottom) in bottoms.into_iter().enumerate() {
+            let (index, _) = expected
+                .find(SlideIndex(0), Held::Block(RegionIndex(0), part))
+                .unwrap();
+            placed.boxes[index.0].frame.size.height = mp(bottom);
+        }
+        let (index, _) = expected
+            .find(SlideIndex(0), Held::Block(RegionIndex(0), 1))
+            .unwrap();
+        expected.boxes[index.0].holds = middle;
+        let measured = Measured {
+            expected: &expected,
+            measurement: &placed,
+        };
+        diagnose(&theme, &deck, &bound, measured)
+    }
+
+    #[test]
+    fn split_advice_uses_each_placed_block_once_in_order() {
+        let at = |n| Held::Block(RegionIndex(0), n);
+        for (second, count) in [(100_010, 1), (100_011, 2)] {
+            let found = three_blocks_with_bottoms([100_010, second, 182_800], at(1));
+            assert_eq!(found.len(), 1, "{found:?}");
+            let note = format!("move the last {count} of the 3 blocks to another slide");
+            let moved = found[0].helps.iter().find(|h| h.starts_with("move "));
+            assert_eq!(moved, Some(&note));
+        }
+        for (second, label) in [
+            (50_000, at(1)),
+            (80_000, at(0)),
+            (80_000, Held::Quote(RegionIndex(0), 1)),
+        ] {
+            let found = three_blocks_with_bottoms([60_000, second, 182_800], label);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::OracleDisagreement);
+        }
+    }
+
+    #[test]
+    fn a_taller_content_names_the_excess_the_lines_and_the_split() {
+        let found =
+            three_blocks_with_bottoms([60_000, 120_000, 182_800], Held::Block(RegionIndex(0), 1));
         assert_eq!(found.len(), 1, "{found:?}");
         let overflow = &found[0];
         assert_eq!(overflow.code, Code::VerticalOverflow);
