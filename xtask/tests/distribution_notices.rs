@@ -103,3 +103,32 @@ fn source_notices_keep_nested_paths_and_text() {
         dist::source_notices(root).unwrap_err();
     }
 }
+
+fn package() -> serde_json::Result<dist::Package> {
+    serde_json::from_value(serde_json::json!({
+        "name":"library", "version":"1", "source":"registry", "id":"opaque",
+        "targets":[{"kind":["lib"]}], "manifest_path":"/private/Cargo.toml"
+    }))
+}
+
+#[test]
+fn notices_retain_different_texts_for_the_same_license() {
+    use serde_json::json;
+    let package = package().unwrap();
+    let packages = std::collections::BTreeMap::from([(package.key(), package)]);
+    let item = json!({"name":"library", "version":"1", "source":"registry"});
+    let license = |text: &str| {
+        json!({
+            "id":"MIT", "text":text, "source_path":"/private/LICENSE", "used_by":[{"crate":item}]
+        })
+    };
+    let report = json!({
+        "crates":[{"package":item}],
+        "licenses":[license("First\r\n"), license("Second")]
+    });
+    let output = dist::dependency_licenses(&packages, &report.to_string()).unwrap();
+    assert!(!output.contains("private"));
+    assert!(output.contains("First\r\n"));
+    assert!(output.contains("Second"));
+    assert_eq!(output.matches("library@1").count(), 2);
+}
