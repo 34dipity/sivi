@@ -34,7 +34,7 @@ pub struct BoxLabel(String);
 
 const SLIDE_PREFIX: &str = "sivi-slide-";
 const MEASURE_PREFIX: &str = "sivi-m-";
-const BOX_PREFIX: &str = "sivi-b-";
+pub(crate) const BOX_PREFIX: &str = "sivi-b-";
 
 /// The key of the slide index in a slide marker's dictionary.
 pub const SLIDE_KEY: &str = "slide";
@@ -44,10 +44,6 @@ pub const REQUIRED_KEY: &str = "required";
 
 /// The key of the cumulative heights after each split point in a measurement marker's dictionary.
 pub const PREFIXES_KEY: &str = "prefixes";
-
-/// A region lists a code marker or `none` for each part under this key.
-/// A code marker lists the widths of its lines under the same key.
-pub const WIDTHS_KEY: &str = "widths";
 
 impl SlideLabel {
     #[must_use]

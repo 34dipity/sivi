@@ -6,7 +6,7 @@ use sivi_core::length::Length;
 use sivi_core::measure::{Expected, Measurement, PageCount, PageNumber, Prefixes, RegionMeasure};
 use sivi_core::protocol::{
     BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY,
-    SlideIndex, SlideLabel, WIDTHS_KEY,
+    SlideIndex, SlideLabel,
 };
 use std::fmt;
 use typst::foundations::{Content, Dict, Label, Selector, Value};
@@ -146,40 +146,6 @@ fn field<'a>(dict: &'a Dict, key: &str, label: &str) -> Result<&'a Value, ReadBa
         .map_err(|_absent| malformed(label, format!("no `{key}` entry")))
 }
 
-/// Every line of a code block contributes one width, including blank lines.
-fn code_widths(
-    document: &PagedDocument,
-    value: &Value,
-    name: &str,
-    parts: usize,
-) -> Result<Vec<(u32, Length)>, ReadBackError> {
-    let Value::Array(labels) = value else {
-        return Err(malformed(name, "expected an array of code labels"));
-    };
-    if labels.len() != parts {
-        return Err(malformed(name, "expected a width entry for each part"));
-    }
-    let mut widths = Vec::new();
-    for (index, entry) in labels.iter().enumerate() {
-        if matches!(entry, Value::None) {
-            continue;
-        }
-        let Value::Label(label) = entry else {
-            return Err(malformed(name, "expected a code label or none"));
-        };
-        let label = label.resolve();
-        let content = marker(document, &label)?;
-        let dict = dictionary(&content, &label)?;
-        let lines = lengths(field(dict, WIDTHS_KEY, &label)?, &label)?;
-        if lines.is_empty() || lines.iter().any(|width| *width < Length::ZERO) {
-            return Err(malformed(&label, "expected one or more nonnegative widths"));
-        }
-        let part = u32::try_from(index).map_err(|_overflow| malformed(name, "too many parts"))?;
-        widths.extend(lines.into_iter().map(|width| (part, width)));
-    }
-    Ok(widths)
-}
-
 fn page_of(
     document: &PagedDocument,
     content: &Content,
@@ -259,18 +225,11 @@ pub fn regions(
             label: name.to_owned(),
             index: error.index,
         })?;
-        let natural_widths = code_widths(
-            document,
-            field(dict, WIDTHS_KEY, name)?,
-            name,
-            prefixes.len(),
-        )?;
         regions.push(RegionMeasure {
             slide: region.slide,
             region: RegionIndex(region.region.0),
             required,
             prefixes,
-            natural_widths,
         });
     }
     Ok(regions)

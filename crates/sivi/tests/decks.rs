@@ -369,6 +369,34 @@ fn a_wide_code_line_does_not_push_the_last_line_out_of_the_slot() {
 }
 
 #[test]
+fn a_code_error_counts_blank_lines_and_preserves_tabs_and_internal_spaces() {
+    let head = "---\ntheme: plain\ndefault_master: code\ntitle: Lines\nlang: en\n---\n# Lines";
+    let tabbed = format!("{}\t  \n\n\t{}\t\n", "x".repeat(75), "w".repeat(72));
+    let spaced = format!("\n{}z\t\n\n", "x ".repeat(38));
+    for (text, line, width) in [(tabbed, 3, "820.800"), (spaced, 2, "831.600")] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deck.md");
+        let mut disk = sivi::publish::Disk::default();
+        let source = format!("{head}\n\n~~~rust\n{text}\n~~~\n");
+        sivi::publish::publish(&mut disk, &path, source.as_bytes()).unwrap();
+        let outcome = run(&Request {
+            deck: &path,
+            theme: None,
+            sink: Sink::Nothing,
+            timestamp: None,
+            fonts_dir: None,
+        });
+        assert_eq!(outcome.diagnostics.len(), 1);
+        let error = &outcome.diagnostics[0];
+        assert_eq!(error.code, Code::HorizontalOverflow);
+        assert_eq!(
+            error.notes[0],
+            format!("line {line} of the block needs {width}pt and has 816.000pt available")
+        );
+    }
+}
+
+#[test]
 fn a_code_error_gives_the_measured_line_width_and_the_space_inside_the_padding() {
     let outcome = check("fail-code-width");
     let wide = outcome

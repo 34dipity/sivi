@@ -101,16 +101,18 @@ The [deck tests](../../crates/sivi/tests/decks.rs) count header and data cells i
 They check the reported width in all three alignments and the row with the largest overflow.
 
 ## Code lines
-
-The emitter measures each highlighted line of a fenced block without a width limit.
-It gives the line a box of the measured width so a space inside a long line can't create a second line.
-The calculation preserves indentation and ignores trailing spaces and tabs.
+The emitter puts each [`raw.line`](https://typst.app/docs/reference/text/raw/#definitions-line) in a box and labels it by its position in the fenced block.
+It gives the block room beyond the slot so a space inside a long line does not break the line.
+It keeps indentation and trims spaces and tabs before a line feed and at the end of the block.
 Inline code follows the line breaks of its paragraph.
 
-The test `a_raw_block_reports_each_highlighted_line_including_blank_lines` checks that the measurements follow source order.
-The test `a_code_marker_must_hold_a_nonnegative_width_for_each_line` rejects empty measurements and invalid lengths.
-The report compares the widest line with the slot width minus the padding on both sides.
-E0402 identifies the line by its position in the block and gives both widths.
+The test `raw_line_labels_follow_typst_line_breaks` checks the breaks that [`split_newlines`](https://docs.rs/typst-syntax/0.15.1/typst_syntax/fn.split_newlines.html) recognizes.
+A carriage return followed by a line feed counts as one break.
+The test `a_raw_block_reports_each_highlighted_line_including_blank_lines` checks the widths in source order and rejects a missing or duplicate label on the last blank line.
+
+The report reads the printed widths from the labelled boxes and subtracts both insets from the slot width.
+E0402 identifies the widest line and gives its width and the available width.
+When several lines share the greatest width, the report names the last one.
 
 ## Structure and reading order
 

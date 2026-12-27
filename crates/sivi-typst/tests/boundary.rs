@@ -70,8 +70,7 @@ fn scaffold(slide: u32, region: u32, place: (i64, i64, i64), parts: &[&str]) -> 
            context {{\n\
              let m = measure(width: {width}pt, body)\n\
              let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}pt, parts.slice(0, k).join()).height)\n\
-             let widths = parts.map(p => none)\n\
-             [#metadata((required: m.height, prefixes: prefixes, widths: widths)) <sivi-m-{slide}-{region}>]\n\
+             [#metadata((required: m.height, prefixes: prefixes)) <sivi-m-{slide}-{region}>]\n\
            }}\n\
            body\n\
          }}))\n"
@@ -148,7 +147,6 @@ fn measure_at_the_region_width_reports_the_required_height_and_rising_prefixes()
         "{prefixes:?}"
     );
     assert_eq!(prefixes[2], region.required);
-    assert_eq!(region.natural_widths.len(), 0);
     assert_eq!(measurement.pages, PageCount(1));
     assert_eq!(measurement.slide_pages, [(SlideIndex(0), PageNumber(1))]);
     assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);
@@ -244,37 +242,82 @@ fn text_leaves_land_inside_the_region_that_placed_them() {
 }
 
 #[test]
-fn a_raw_block_reports_each_highlighted_line_including_blank_lines() {
-    let markers = r#"#metadata((slide: 0)) <sivi-slide-0>
-#metadata((required: 30pt, prefixes: (10pt, 30pt), widths: (none, <sivi-code-1>))) <sivi-m-0-0>
-#show raw: set text(size: 10pt)
-#show raw: it => context [#metadata((widths: it.lines.map(line => measure(line).width))) <sivi-code-1>#it]
-#show raw.line: it => context box(width: measure(it).width, it)
-#raw(block: true, lang: "rust", "let\n\n  main")
+fn raw_line_labels_follow_typst_line_breaks() {
+    let breaks = [
+        r"\u{a}",
+        r"\u{b}",
+        r"\u{c}",
+        r"\u{d}",
+        r"\u{85}",
+        r"\u{2028}",
+        r"\u{2029}",
+        r"\u{d}\u{a}",
+    ];
+    for separator in breaks {
+        let rules = r#"#show raw: set text(size: 10pt)
+#show raw.line: it => [#box(it)#label("sivi-b-" + str(it.number - 1))]
 "#;
-    let compiled = build(&format!("{PAGE}{markers}")).unwrap();
-    let expected = expecting(1, vec![region(0, 0, 2)]);
-    let found = measure(&compiled.document, &expected);
-    assert_eq!(
-        found.map(|items| items.regions[0].natural_widths.clone()),
-        Ok(vec![(1, pt(18)), (1, pt(0)), (1, pt(36))])
-    );
-    assert_eq!(compiled.warnings.len(), 0);
+        let source =
+            format!(r#"{PAGE}{rules}#raw(block: true, lang: "rust", "a{separator}bc{separator}")"#);
+        let compiled = build(&source).unwrap();
+        let found = sivi_typst::frames::read(&compiled.document).unwrap();
+        let widths: Vec<_> = found
+            .boxes
+            .iter()
+            .map(|(&index, line)| (index, line.frame.size.width))
+            .collect();
+        assert_eq!(
+            widths,
+            vec![
+                (BoxIndex(0), pt(6)),
+                (BoxIndex(1), pt(12)),
+                (BoxIndex(2), pt(0))
+            ]
+        );
+    }
 }
 
 #[test]
-fn a_code_marker_must_hold_a_nonnegative_width_for_each_line() {
-    let expected = expecting(1, vec![region(0, 0, 1)]);
-    let prefix = "#metadata((slide: 0)) <sivi-slide-0>\n";
-    let body =
-        "#metadata((required: 20pt, prefixes: (20pt,), widths: (<sivi-code-0>,))) <sivi-m-0-0>\n";
-    for widths in ["()", "(4pt, -1pt)", "(1em,)", "(none,)"] {
-        let source = format!("{PAGE}{prefix}{body}#metadata((widths: {widths})) <sivi-code-0>");
-        let compiled = build(&source).unwrap();
-        assert!(matches!(
-            measure(&compiled.document, &expected),
-            Err(ReadBackError::MalformedMarker { label, .. }) if label == "sivi-code-0"
-        ));
+fn a_raw_block_reports_each_highlighted_line_including_blank_lines() {
+    let markers = r#"#metadata((slide: 0)) <sivi-slide-0>
+#metadata((required: 30pt, prefixes: (30pt,))) <sivi-m-0-0>
+#show raw: set text(size: 10pt)
+#show raw.line: it => [#box(it)#label("sivi-b-" + str(it.number - 1))]
+#block(width: 1000pt, raw(block: true, lang: "rust", "let\n\n  main\n"))
+"#;
+    let compiled = build(&format!("{PAGE}{markers}")).unwrap();
+    let mut expected = expecting(1, vec![region(0, 0, 1)]);
+    expected.boxes = (0..4)
+        .map(|line| ExpectedBox {
+            slide: SlideIndex(0),
+            holds: Held::CodeLine(RegionIndex(0), 0, line),
+            bounds: rect(0, 0, 300, 30),
+        })
+        .collect();
+    let widths = measure(&compiled.document, &expected).map(|items| {
+        items
+            .boxes
+            .iter()
+            .map(|item| item.frame.size.width)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(widths, Ok(vec![pt(18), pt(0), pt(36), pt(0)]));
+    assert_eq!(compiled.warnings.len(), 0);
+
+    let label = String::from("sivi-b-3");
+    let missing = markers.replace("main\\n", "main");
+    let repeated = format!("{markers}#box() <sivi-b-3>");
+    for (body, error) in [
+        (
+            missing,
+            ReadBackError::MissingMarker {
+                label: label.clone(),
+            },
+        ),
+        (repeated, ReadBackError::DuplicateMarker { label }),
+    ] {
+        let invalid = build(&format!("{PAGE}{body}")).unwrap();
+        assert_eq!(measure(&invalid.document, &expected), Err(error));
     }
 }
 
@@ -537,7 +580,7 @@ fn a_labelled_frame_starts_at_the_measured_vertical_offset() {
   context {{
     let m = measure(width: 200pt, body)
     let shift = calc.max(0pt, (100pt - m.height) * {factor})
-    [#metadata((required: m.height, prefixes: (m.height,), widths: (none,))) <sivi-m-0-0>]
+    [#metadata((required: m.height, prefixes: (m.height,))) <sivi-m-0-0>]
     place(top + left, dy: shift, [#block(width: 200pt, body) <sivi-b-0>])
   }}
 }}))"
