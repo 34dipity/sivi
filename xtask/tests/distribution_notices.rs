@@ -132,3 +132,39 @@ fn notices_retain_different_texts_for_the_same_license() {
     assert!(output.contains("Second"));
     assert_eq!(output.matches("library@1").count(), 2);
 }
+
+#[test]
+fn only_unambiguous_licenses_for_the_compiled_packages_count() {
+    use serde_json::json;
+    let package = package().unwrap();
+    let packages = std::collections::BTreeMap::from([(package.key(), package)]);
+    let item = json!({"name":"library", "version":"1", "source":"registry"});
+    let other = json!({"name":"library", "version":"2", "source":"registry"});
+    let entry = json!({"package":item});
+    let text = json!({"id":"MIT","text":"Expected","used_by":[{"crate":item}]});
+    let extra = json!({"id":"MIT","text":"Other build","used_by":[{"crate":other}]});
+    let catalog = json!([entry,{"package":other}]);
+    let report = json!({"crates":catalog, "licenses":[text,extra]});
+    let render = |source: &str| dist::dependency_licenses(&packages, source);
+    let output = render(&report.to_string()).unwrap();
+    assert!(output.contains("Expected"));
+    assert!(!output.contains("Other build"));
+    for bad in [
+        json!({"crates":[], "licenses":[text]}),
+        json!({"crates":[entry,entry], "licenses":[text]}),
+        json!({"crates":catalog, "licenses":[extra]}),
+        json!({"crates":catalog, "licenses":[]}),
+    ] {
+        assert!(
+            matches!(render(&bad.to_string()), Err(error) if error.to_string().contains("library@1"))
+        );
+    }
+    for bad in [
+        text.to_string().replace("registry", "unknown"),
+        text.to_string().replace("Expected", " "),
+        text.to_string().replace("MIT", ""),
+    ] {
+        let input = format!(r#"{{"crates":{catalog},"licenses":[{bad}]}}"#);
+        render(&input).unwrap_err();
+    }
+}
