@@ -21,6 +21,7 @@ A Typst upgrade that breaks an assumption fails that test before it can change a
 | The label of a block stays on the group of its frame, and nested blocks give nested groups, so an item belongs to the innermost labelled box around it | `an_item_belongs_to_the_innermost_labelled_box_around_it` |
 | Each box label must occur once in the document and once in the emitter protocol | `every_labelled_box_needs_one_matching_entry_in_the_emitter_protocol` |
 | A clip limits glyph ink and preserves the text advance and labelled frame | `a_clip_limits_glyph_ink_but_preserves_the_advance_and_the_labelled_frame` |
+| The baseline can cross either edge of a frame while the frame keeps its height | `a_text_baseline_can_fall_outside_its_labelled_frame` |
 | A label around the text of a list item or quotation preserves the position of every item | `a_label_around_the_text_of_an_item_or_of_a_quotation_moves_nothing` |
 | The frame inside a list or quotation gives the available width for all three alignments in both text directions | `a_word_wider_than_a_column_passes_the_frame_of_its_label_by_its_whole_excess` |
 | Typst cuts the frame of a block to a finite area around it, so a box keeps its whole height only in an area with room for it | `a_labelled_block_keeps_its_whole_height_only_where_the_area_around_it_has_room` |
@@ -61,6 +62,11 @@ Top, middle, and bottom alignment leave none, half, and all of the spare height 
 The core rounds a half millipoint down when it computes the offset.
 The adapter rounds the coordinates of each edge, so the resulting heights can differ by one millipoint.
 The comparison uses the [ten-millipoint tolerance](../adr/fixed-point-lengths-in-millipoints.md).
+
+The adapter reads the baseline from the pen position and the [width of the text run](https://docs.rs/typst/0.15.1/typst/text/struct.TextItem.html#method.width).
+Accents and descenders change the [glyph bounds](https://docs.rs/typst/0.15.1/typst/text/struct.TextItem.html#method.bbox) without moving the baseline.
+The core reports `E0903` if the baseline passes the top or bottom of its innermost labelled frame by more than the tolerance.
+Runs on one baseline in the same frame share one diagnostic.
 
 `World::today` returns `None`, so a theme that asks for the date fails to compile.
 The font book holds only the bundled fonts and the theme's font files.
