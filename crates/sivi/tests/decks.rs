@@ -26,6 +26,88 @@ fn check(name: &str) -> sivi::build::Outcome {
     })
 }
 
+fn tagged_pdf(deck: &Path, theme: Option<&str>) -> Option<String> {
+    let outcome = run(&Request {
+        deck,
+        theme,
+        sink: Sink::Stdout,
+        timestamp: None,
+        fonts_dir: None,
+    });
+    assert!(outcome.product.is_some(), "{outcome:#?}");
+    let bytes = outcome.product?.bytes?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Follow the document's child references in the compact PDFs that the pinned Typst exports.
+fn reading_order(pdf: &str) -> Option<Vec<&str>> {
+    let document = pdf.split_once("/Type/StructElem/S/Document/P ")?.1;
+    let children = document.split_once("/K[")?.1.split_once(']')?.0;
+    children
+        .split_terminator(" 0 R")
+        .map(|id| {
+            let marker = format!("\n{} 0 obj\n<</Type/StructElem/S/", id.trim());
+            let item = pdf.split_once(&marker)?.1;
+            Some(item.split_once("/P ")?.0)
+        })
+        .collect()
+}
+
+#[test]
+fn the_pdf_identifies_the_quotation_before_its_speaker() {
+    let pdf = tagged_pdf(&fixture("pass-basic"), None).unwrap();
+    let order = reading_order(&pdf).unwrap();
+    assert!(order.ends_with(&["BlockQuote", "P"]));
+}
+
+#[test]
+fn the_pdf_keeps_the_slide_image_and_the_number_in_the_body() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let source = b"---\ndefault_master: image-right\ntitle: One tide\nlang: en\n---\n\
+        # One tide\n\n1\n\n![Tide 1](tide.svg)\n";
+    let decor = r#"
+[[masters.image-right.decor]]
+kind = "image"
+path = "tide.svg"
+region = { x = "0pt", y = "0pt", width = "24pt", height = "24pt" }
+"#;
+    let theme = format!("{}{decor}", sivi_theme::PLAIN);
+    let picture = fixture("pass-images")
+        .with_file_name("assets")
+        .join("tide.svg");
+    let image = sivi::io::read(&picture).unwrap();
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &deck, source).unwrap();
+    sivi::publish::publish(&mut disk, &dir.path().join("tide.svg"), &image).unwrap();
+    sivi::publish::publish(&mut disk, &dir.path().join("theme.toml"), theme.as_bytes()).unwrap();
+
+    let pdf = tagged_pdf(&deck, dir.path().to_str()).unwrap();
+    assert_eq!(reading_order(&pdf).unwrap(), ["H1", "P", "Figure"]);
+    assert_eq!(pdf.matches("/Type/StructElem/S/Figure/P ").count(), 1);
+    assert!(pdf.contains("/Alt(Tide 1)"));
+}
+
+#[test]
+fn the_first_title_keeps_its_byline_after_the_subtitle() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let source =
+        b"---\ndefault_master: title\ntitle: Test\nauthor: Lee\ndate: 2026-10-13\nlang: en\n---\n\
+        # One\n\nA caption\n\n---\n# Two\n\nAnother caption\n";
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &deck, source).unwrap();
+    for theme in ["plain", "studio", "editorial"] {
+        let pdf = tagged_pdf(&deck, Some(theme)).unwrap();
+        assert_eq!(
+            reading_order(&pdf).unwrap(),
+            ["H1", "P", "P", "P", "H1", "P"]
+        );
+    }
+    let pdf = tagged_pdf(&deck, Some("blank")).unwrap();
+    assert_eq!(reading_order(&pdf).unwrap(), ["H1", "P", "H1", "P"]);
+}
+
 #[test]
 fn every_master_builds_once_each_to_the_same_bytes_twice() {
     let dir = tempfile::tempdir().unwrap();

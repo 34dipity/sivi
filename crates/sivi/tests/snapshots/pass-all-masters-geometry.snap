@@ -2,11 +2,11 @@
 source: crates/sivi/tests/geometry.rs
 expression: rows
 ---
-1 text 60896 446441 29787 15135 fill #5f6368 "sivi"
-1 text 779739 446099 118407 15512 fill #5f6368 "2026-10-13"
 1 text 64313 186791 674601 45562 fill #1f1f1f "Every master of the plain "
 1 text 60469 244391 166898 42023 fill #1f1f1f "theme"
 1 text 60293 301195 608098 22782 fill #5f6368 "A deck that passes through each master once"
+1 text 60896 446441 29787 15135 fill #5f6368 "sivi"
+1 text 779739 446099 118407 15512 fill #5f6368 "2026-10-13"
 2 text 888073 500433 10152 14853 fill #5f6368 "2"
 2 text 61875 238930 318328 41484 fill #1f1f1f "Section one"
 3 text 887528 500441 10618 15135 fill #5f6368 "3"

@@ -546,6 +546,29 @@ fn a_clip_limits_glyph_ink_but_preserves_the_advance_and_the_labelled_frame() {
 }
 
 #[test]
+fn pdf_roles_preserve_the_labelled_frames() {
+    let paragraph = "[#block(width: 120pt, par([A quotation])) <sivi-b-0>]";
+    let layout = |quote: &str, number: &str| {
+        let source = format!(
+            "{PAGE}#show quote.where(block: true): set pad(x: 0pt)\n\
+             #place(top + left, block(width: 120pt, {quote}))\n\
+             #place(top + left, dy: 50pt, [#block(width: 40pt, {number}) <sivi-b-1>])"
+        );
+        measure(&build(&source).unwrap().document, &boxes(2)).unwrap()
+    };
+    let plain = layout(paragraph, "[2]");
+    let quote = format!("quote(block: true, quotes: false, {paragraph})");
+    let tagged = layout(&quote, "pdf.artifact(kind: \"page-number\", [2])");
+    assert_eq!(tagged, plain);
+    let items = tagged.by_owner();
+    assert_eq!(
+        items[&Some(BoxIndex(0))][0].text.as_deref(),
+        Some("A quotation")
+    );
+    assert_eq!(items[&Some(BoxIndex(1))][0].text.as_deref(), Some("2"));
+}
+
+#[test]
 fn the_pdf_bytes_depend_on_the_inputs_alone() {
     let source = format!("{PAGE}{}", scaffold(0, 0, (10, 10, 200), &["#lorem(10)"]));
     let settings = PdfSettings {

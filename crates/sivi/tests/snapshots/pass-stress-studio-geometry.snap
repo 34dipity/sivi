@@ -3,8 +3,6 @@ source: crates/sivi/tests/geometry.rs
 expression: rows
 ---
 1 shape 60000 120000 48000 6000 fill #5ef2c2
-1 text 62052 447025 127332 13500 fill #9aa0b4 "Platform team"
-1 text 809280 447745 89838 12816 fill #9aa0b4 "2026-12-18"
 1 text 62744 245176 219688 52192 fill #f3f4f8 "配信基盤"
 1 text 287696 251168 48664 43344 fill #f3f4f8 "の"
 1 text 344424 246520 159712 51576 fill #f3f4f8 "四半期"
@@ -23,6 +21,8 @@ expression: rows
 1 text 446472 315192 19704 18312 fill #9aa0b4 "で"
 1 text 468936 313224 20808 21624 fill #9aa0b4 "測"
 1 text 496272 314184 62496 19152 fill #9aa0b4 "ること"
+1 text 62052 447025 127332 13500 fill #9aa0b4 "Platform team"
+1 text 809280 447745 89838 12816 fill #9aa0b4 "2026-12-18"
 2 shape 60000 180000 48000 6000 fill #5ef2c2
 2 text 890100 501745 9216 12708 fill #9aa0b4 "2"
 2 text 62688 234184 105952 51352 fill #f3f4f8 "計測"

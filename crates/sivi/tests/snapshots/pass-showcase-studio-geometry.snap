@@ -3,10 +3,10 @@ source: crates/sivi/tests/geometry.rs
 expression: rows
 ---
 1 shape 60000 120000 48000 6000 fill #5ef2c2
-1 text 60468 447097 26262 13428 fill #9aa0b4 "sivi"
-1 text 806886 447745 92844 12816 fill #9aa0b4 "2026-10-14"
 1 text 60728 239968 195440 46872 fill #f3f4f8 "Studio"
 1 text 61128 315792 534936 22512 fill #9aa0b4 "Zen Kaku Gothic New and Montserrat on deep navy"
+1 text 60468 447097 26262 13428 fill #9aa0b4 "sivi"
+1 text 806886 447745 92844 12816 fill #9aa0b4 "2026-10-14"
 2 shape 60000 180000 48000 6000 fill #5ef2c2
 2 text 890100 501745 9216 12708 fill #9aa0b4 "2"
 2 text 61624 238524 297696 42448 fill #f3f4f8 "01 Launch"

@@ -29,6 +29,9 @@ When a new class of bug appears, the fix adds a rule here, not only a patch.
 | A generated file matches what its generator writes | A catalog, a table, or a trace that contradicts its source | `cargo xtask gen --check` inside `cargo xtask check`, and `cargo xtask proofs` for the Quint traces |
 | A documentation link names an item that exists | A reader sent to an item someone renamed or removed | `cargo doc` with warnings denied inside `cargo xtask check` |
 
+The [PDF structure tests](../crates/sivi/tests/decks.rs) check the reading order of slide content.
+Page numbers and decorative graphics must stay out of the structure, even when a slide contains the same number or image.
+
 ## Machine-wide checks and review
 
 Some development machines provide a structural catalog outside the repository.

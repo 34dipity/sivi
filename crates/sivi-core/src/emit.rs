@@ -221,12 +221,27 @@ pub fn bleed(theme: &Theme) -> Length {
     reach
 }
 
+fn is_field_below_foreground(decor: &Decor, slots: &[Slot]) -> bool {
+    let Decor::Field { region, .. } = decor else {
+        return false;
+    };
+    slots
+        .iter()
+        .filter(|slot| slot.layer == Layer::Front)
+        .all(|slot| {
+            slot.region
+                .bottom()
+                .is_some_and(|end| end <= region.origin.y)
+        })
+}
+
 struct Emitter<'a> {
     theme: &'a Theme,
     deck: &'a Deck,
     boxes: &'a LineBoxes,
     source: String,
     expected: Expected,
+    shown_fields: Vec<Field>,
     assets: Vec<AssetUse>,
     files: Vec<GeneratedFile>,
     errors: Vec<Diagnostic>,
@@ -344,6 +359,7 @@ impl Emitter<'_> {
             ));
         }
         self.push("#set par(justify: false, spacing: 0pt)\n");
+        self.push("#show quote.where(block: true): set pad(x: 0pt)\n");
         if let Some(title) = &self.deck.head.title {
             self.push(&format!("#set document(title: {})\n", lit(title.as_str())));
         }
@@ -390,17 +406,23 @@ impl Emitter<'_> {
             bound.index.0,
             SlideLabel::new(bound.index)
         ));
-        // The backdrops go down first, then the decor, then the content, so each lies over what came before.
+        let first_trailing_field = master
+            .decor
+            .iter()
+            .rposition(|decor| !is_field_below_foreground(decor, &master.slots))
+            .map_or(0, |index| index.saturating_add(1));
+        let mut byline = String::new();
         for layer in [Layer::Back, Layer::Front] {
             if layer == Layer::Front {
-                for (order, decor) in master.decor.iter().enumerate() {
-                    let placed = ExpectedBox {
-                        slide: bound.index,
-                        holds: Held::Decor(order),
-                        bounds: decor.region(),
-                    };
-                    self.decor(placed, decor, slide.number);
+                let mut decor = master.decor.iter().enumerate();
+                for (order, item) in decor.by_ref().take(first_trailing_field) {
+                    self.decor(bound.index, order, item, slide.number);
                 }
+                let start = self.source.len();
+                for (order, item) in decor {
+                    self.decor(bound.index, order, item, slide.number);
+                }
+                byline = self.source.split_off(start);
             }
             for (number, region) in bound.regions.iter().enumerate() {
                 let (Some(slot), Ok(index)) =
@@ -423,6 +445,7 @@ impl Emitter<'_> {
                 });
             }
         }
+        self.push(&byline);
     }
 
     /// The value of a head field, when the deck sets it.
@@ -453,11 +476,14 @@ impl Emitter<'_> {
     }
 
     /// Puts `drawn` down over the middle of the area of `placed`, under the label of its box.
-    fn place(&mut self, placed: ExpectedBox, drawn: &str) {
+    fn place(&mut self, placed: ExpectedBox, drawn: &str, artifact: Option<&str>) {
         let Rect { origin, size } = placed.bounds;
         let label = self.promise(placed);
+        let tag = artifact.map_or_else(String::new, |kind| {
+            format!("  drawn = pdf.artifact(kind: {}, drawn)\n", lit(kind))
+        });
         self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let drawn = {drawn}\n  context {{\n    let shift = calc.max(0pt, ({height} - measure(width: {width}, drawn).height) * {MIDDLE_SHIFT})\n    place(top + left, dy: shift, [#block(width: {width}, drawn) <{label}>])\n  }}\n}}))\n",
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let drawn = {drawn}\n{tag}  context {{\n    let shift = calc.max(0pt, ({height} - measure(width: {width}, drawn).height) * {MIDDLE_SHIFT})\n    place(top + left, dy: shift, [#block(width: {width}, drawn) <{label}>])\n  }}\n}}))\n",
             origin.x,
             origin.y,
             width = size.width,
@@ -465,7 +491,12 @@ impl Emitter<'_> {
         ));
     }
 
-    fn decor(&mut self, placed: ExpectedBox, decor: &Decor, number: usize) {
+    fn decor(&mut self, slide: SlideIndex, order: usize, decor: &Decor, number: usize) {
+        let placed = ExpectedBox {
+            slide,
+            holds: Held::Decor(order),
+            bounds: decor.region(),
+        };
         let Size { width, height } = placed.bounds.size;
         let drawn = match decor {
             Decor::Rect { color, .. } => {
@@ -499,7 +530,18 @@ impl Emitter<'_> {
                 self.line(text, *align, &format!("text({})", lit(&value)))
             }
         };
-        self.place(placed, &drawn);
+        let artifact = match decor {
+            Decor::PageNumber { .. } => Some("page-number"),
+            Decor::Image { .. } | Decor::Rect { .. } => Some("other"),
+            Decor::Field { field, .. } if self.shown_fields.contains(field) => {
+                Some("pagination-other")
+            }
+            Decor::Field { field, .. } => {
+                self.shown_fields.push(*field);
+                None
+            }
+        };
+        self.place(placed, &drawn, artifact);
     }
 
     /// The gap between the blocks of a region, resolved against the slot's text size.
@@ -557,7 +599,7 @@ impl Emitter<'_> {
             holds: Held::Backdrop(region_index),
             bounds,
         };
-        self.place(placed, &picture);
+        self.place(placed, &picture, None);
     }
 
     fn region(&mut self, placement: Placement<'_>) {
@@ -720,7 +762,7 @@ impl Emitter<'_> {
             style,
             align,
             &format!(
-                "block(width: 100%, inset: (left: {indent}), outset: (left: {outset}), stroke: (left: {width} + {bar}), {inner})"
+                "block(width: 100%, inset: (left: {indent}), outset: (left: {outset}), stroke: (left: {width} + {bar}), quote(block: true, quotes: false, {inner}))"
             ),
         )
     }
@@ -1149,6 +1191,7 @@ pub fn typst_source(
         boxes,
         source: String::new(),
         expected: Expected::default(),
+        shown_fields: Vec::new(),
         assets: Vec::new(),
         files: Vec::new(),
         errors: Vec::new(),
@@ -1529,6 +1572,102 @@ mod tests {
         let labelled = "place(top + left, dy: shift, [#block(width: 400.000pt, drawn) <sivi-b-";
         assert_eq!(source.matches(labelled).count(), 2, "{source}");
         assert_eq!(emitted.expected.boxes.len(), 11);
+    }
+
+    #[test]
+    fn only_repeated_fields_become_artifacts() {
+        use crate::theme::Field;
+
+        let (mut theme, mut deck) = (theme(), sample());
+        let shared = crate::text::ShortText::new("Local sample").unwrap();
+        deck.head.title = Some(shared.clone());
+        deck.head.author = Some(shared);
+        let page = theme.masters.last_mut().unwrap();
+        for field in [Field::Title, Field::Author, Field::Date] {
+            page.decor.push(Decor::Field {
+                region: region(2 * HEIGHT_MILLIPOINTS),
+                text: style("meta"),
+                align: Align::Left,
+                field,
+            });
+        }
+        let bound = bind(&deck, &theme).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let (first, second) = emitted.source.as_str().split_once("#pagebreak()").unwrap();
+        for (source, repeats) in [(first, 0), (second, 2)] {
+            assert_eq!(source.matches("par(text(\"Local sample\"))").count(), 2);
+            assert_eq!(source.matches("kind: \"page-number\"").count(), 1);
+            assert_eq!(
+                source.matches("kind: \"pagination-other\"").count(),
+                repeats
+            );
+            assert_eq!(source.matches("drawn = pdf.artifact(").count(), repeats + 1);
+        }
+    }
+
+    #[test]
+    fn only_the_last_fields_clear_of_the_foreground_follow_the_content() {
+        use crate::theme::{Field, Layer};
+
+        let mut deck = sample();
+        deck.head.author = Some(crate::text::ShortText::new("Lee").unwrap());
+        let end = 2 * HEIGHT_MILLIPOINTS;
+        let byline = |y| Decor::Field {
+            region: region(y),
+            text: style("meta"),
+            align: Align::Left,
+            field: Field::Author,
+        };
+        let line = Decor::Rect {
+            region: region(end),
+            color: style("ink"),
+        };
+        let picture = Decor::Image {
+            region: region(end),
+            path: String::from("tide.svg"),
+        };
+        let title = Held::Region(RegionIndex(0));
+        let body = Held::Region(RegionIndex(1));
+        let (first, second, third) = (Held::Decor(0), Held::Decor(1), Held::Decor(2));
+        let cases = [
+            (vec![byline(end)], vec![title, body, first], 0),
+            (vec![byline(end - 1)], vec![first, title, body], 0),
+            (
+                vec![byline(end), picture],
+                vec![first, second, title, body],
+                2,
+            ),
+            (
+                vec![byline(end), line, byline(end + 1)],
+                vec![first, second, title, body, third],
+                2,
+            ),
+        ];
+        for (decor, order, graphics) in cases {
+            let mut theme = theme();
+            let page = theme.masters.last_mut().unwrap();
+            page.decor = decor;
+            page.slots.push(Slot {
+                region: region(end + 2),
+                layer: Layer::Back,
+                accepts: BlockKindSet::EMPTY.with(crate::ir::BlockKind::Image),
+                ..slot("backdrop")
+            });
+            let bound = bind(&deck, &theme).unwrap();
+            let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+            let label = |held| emitted.expected.find(SlideIndex(0), held).unwrap().0;
+            assert_eq!(label(first), BoxIndex(0));
+            let positions = order.into_iter().map(|held| {
+                let name = crate::protocol::BoxLabel::new(label(held));
+                let marker = alloc::format!("<{name}>");
+                emitted.source.as_str().find(&marker).unwrap()
+            });
+            assert!(positions.is_sorted());
+            assert_eq!(
+                emitted.source.as_str().matches("kind: \"other\"").count(),
+                graphics
+            );
+        }
     }
 
     #[test]

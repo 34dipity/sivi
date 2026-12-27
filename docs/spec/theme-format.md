@@ -105,6 +105,13 @@ An `image` table shapes an image that fills a slot alone; an image in a stack wi
 
 The `align` of a `page_number` or a `field` replaces the `align` of its text style.
 
+The PDF structure includes each `field` the first time it appears.
+Later copies, page numbers, and decorative images and shapes are [artifacts](https://typst.app/docs/reference/pdf/artifact/).
+Use an image slot for a picture that needs alternative text.
+
+To place a byline after the slide content in the [reading order](https://typst.app/docs/guides/accessibility/), put its fields last in `decor` and below all front slots.
+The compiler draws overlapping regions in their original order.
+
 ## What the loader refuses
 
 | Code | Fault |
