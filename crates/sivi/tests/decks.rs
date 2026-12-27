@@ -180,6 +180,127 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
     assert_eq!(outcome.product, None);
 }
 
+fn table_deck(separator: &str, first: &str, second: &str) -> anyhow::Result<tempfile::TempDir> {
+    table_with_rows(&format!(
+        "| A | B |\n| {separator} | {separator} |\n| {first} | {second} |\n| C | D |\n"
+    ))
+}
+
+fn table_with_rows(rows: &str) -> anyhow::Result<tempfile::TempDir> {
+    let directory = tempfile::tempdir()?;
+    let source =
+        format!("---\ndefault_master: bullets\ntitle: Table\nlang: en\n---\n# Widths\n\n{rows}");
+    sivi::publish::publish(
+        &mut sivi::publish::Disk::default(),
+        &directory.path().join("deck.md"),
+        source.as_bytes(),
+    )?;
+    Ok(directory)
+}
+
+#[test]
+fn the_pdf_tags_only_the_two_data_columns_in_each_row() {
+    for (first, second) in [
+        ("W".repeat(28), String::from("N")),
+        ("i".repeat(28), "N".repeat(24)),
+        ("WWWW ".repeat(7), "NNNN ".repeat(6)),
+        (String::new(), String::new()),
+        (
+            "W".repeat(16),
+            format!("{}{}", "N".repeat(16), "E".repeat(18)),
+        ),
+    ] {
+        let directory = table_deck("---", &first, &second).unwrap();
+        let path = directory.path().join("deck.md");
+        let pdf = tagged_pdf(&path, Some("plain")).unwrap();
+        assert_eq!(pdf.matches("/Type/StructElem/S/Table/P ").count(), 1);
+        assert_eq!(pdf.matches("/Type/StructElem/S/TR/P ").count(), 3);
+        assert_eq!(pdf.matches("/Type/StructElem/S/TH/P ").count(), 2);
+        assert_eq!(pdf.matches("/Type/StructElem/S/TD/P ").count(), 4);
+    }
+}
+
+#[test]
+fn a_word_crossing_a_column_boundary_fails_in_every_alignment() {
+    let cases = [
+        ("W".repeat(28), "N".repeat(24), "114.305pt"),
+        (
+            "W".repeat(24),
+            format!("{}{}", "N".repeat(9), "E".repeat(15)),
+            "0.018pt",
+        ),
+    ];
+    for (first, second, by) in cases {
+        for align in [":---", ":---:", "---:"] {
+            let directory = table_deck(align, &first, &second).unwrap();
+            let outcome = run(&Request {
+                deck: &directory.path().join("deck.md"),
+                theme: Some("plain"),
+                sink: Sink::Nothing,
+                timestamp: None,
+                fonts_dir: None,
+            });
+            let errors: Vec<_> = outcome
+                .diagnostics
+                .iter()
+                .filter(|item| item.severity() == sivi_core::diagnostic::Severity::Error)
+                .collect();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, Code::HorizontalOverflow);
+            assert!(errors[0].message.ends_with(by));
+            assert!(outcome.product.is_none());
+        }
+    }
+}
+
+#[test]
+fn a_wide_table_entry_points_to_its_row_in_the_deck() {
+    let directory = table_deck("---:", &"N".repeat(24), &"W".repeat(28)).unwrap();
+    let outcome = run(&Request {
+        deck: &directory.path().join("deck.md"),
+        theme: Some("plain"),
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    });
+    let span = outcome
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == Code::HorizontalOverflow)
+        .and_then(|diagnostic| diagnostic.primary.as_ref())
+        .map(|label| label.span);
+    assert_eq!(span.map(|s| (s.start.line, s.end.line)), Some((10, 10)));
+}
+
+#[test]
+fn the_widest_overflow_identifies_a_table_cell_in_the_header_or_body() {
+    let short = "W".repeat(26);
+    let long = "W".repeat(32);
+    let neighbor = "N".repeat(24);
+    for (head, last, line) in [(&long, &short, 8), (&short, &long, 11)] {
+        let directory = table_with_rows(&format!(
+            "| {head} | B |\n| --- | --- |\n| {short} | {neighbor} |\n| {last} | D |\n"
+        ))
+        .unwrap();
+        let outcome = run(&Request {
+            deck: &directory.path().join("deck.md"),
+            theme: Some("plain"),
+            sink: Sink::Nothing,
+            timestamp: None,
+            fonts_dir: None,
+        });
+        let mut errors = outcome
+            .diagnostics
+            .iter()
+            .filter(|item| item.code == Code::HorizontalOverflow);
+        let error = errors.next().unwrap();
+        assert!(errors.next().is_none());
+        assert_eq!(error.primary.as_ref().unwrap().span.start.line, line);
+        assert!(error.message.starts_with("a table cell in slot "));
+        assert!(error.helps.iter().all(|help| !help.contains("image")));
+    }
+}
+
 #[test]
 fn a_wide_code_line_does_not_push_the_last_line_out_of_the_slot() {
     let directory = tempfile::tempdir().unwrap();

@@ -48,7 +48,15 @@ Typst paints the band once per shaped run, and a run ends where the script chang
 An `underline` is `true` for the plain line in the text color, or a table of `color`, `opacity`, `thickness`, `offset` below the baseline, `extent`, and `behind`, which lays the line behind the glyphs and across their descenders.
 An `opacity` needs a `color` beside it, since the plain line takes the text color.
 
-A table draws one line in the color `rule` under each row and no other line.
+Typst sizes table columns from the cell contents.
+The top and bottom insets of each cell equal `padding`.
+The gap between columns is twice `padding`.
+The outer edges have no horizontal padding.
+The only border is a line in the color `rule` under each row.
+It crosses the gaps and stops at the last column, leaving any spare space to the right.
+
+When text exceeds its cell width by more than 0.010 pt, [E0402](../diagnostics.md#e0402) identifies the row with the largest excess.
+
 A quotation sets its text `indent` from the left edge of its region, and its `bar` fills the first `bar_width` of the region.
 
 A style sets text in a bundled family, a family of the theme's own `fonts`, or a family of the font catalog, which `sivi fonts list` shows and `sivi fonts install` places in the library.

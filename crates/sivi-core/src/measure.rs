@@ -33,6 +33,8 @@ pub enum Held {
     Region(RegionIndex),
     /// The block at a position of that content.
     Block(RegionIndex, usize),
+    /// A table cell by region, block, and row, with the header at row zero.
+    Cell(RegionIndex, usize, usize),
     /// The picture bound to a region behind the content.
     Backdrop(RegionIndex),
     /// The decor at this position of the master.
