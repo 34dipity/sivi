@@ -105,8 +105,6 @@ pub enum Code {
     MultiplePages,
     /// E0404: a text of the decor that passes its box.
     DecorOverflow,
-    /// E0405: more lines than the slot allows.
-    TooManyLines,
     /// E0501: a theme file that is not TOML.
     ThemeToml,
     /// E0502: a theme with an unknown schema or key.
@@ -165,8 +163,6 @@ pub enum Code {
     Publish,
     /// W0101: a slide with no content.
     EmptySlide,
-    /// W0102: a region filled beyond ninety-five percent.
-    NearlyFull,
     /// W0103: an image below one hundred forty-four pixels per inch.
     LowResolution,
     /// W0104: a code language the highlighter does not know.
@@ -193,7 +189,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in the order of the catalog.
-    pub const ALL: [Self; 84] = [
+    pub const ALL: [Self; 82] = [
         Self::Internal,
         Self::NotUtf8,
         Self::UnclosedFrontMatter,
@@ -236,7 +232,6 @@ impl Code {
         Self::HorizontalOverflow,
         Self::MultiplePages,
         Self::DecorOverflow,
-        Self::TooManyLines,
         Self::ThemeToml,
         Self::ThemeSchema,
         Self::ThemeValue,
@@ -266,7 +261,6 @@ impl Code {
         Self::PdfExport,
         Self::Publish,
         Self::EmptySlide,
-        Self::NearlyFull,
         Self::LowResolution,
         Self::UnknownLanguage,
         Self::MissingAlt,
@@ -326,7 +320,6 @@ impl Code {
             Self::HorizontalOverflow => "E0402",
             Self::MultiplePages => "E0403",
             Self::DecorOverflow => "E0404",
-            Self::TooManyLines => "E0405",
             Self::ThemeToml => "E0501",
             Self::ThemeSchema => "E0502",
             Self::ThemeValue => "E0503",
@@ -356,7 +349,6 @@ impl Code {
             Self::PdfExport => "E0904",
             Self::Publish => "E0905",
             Self::EmptySlide => "W0101",
-            Self::NearlyFull => "W0102",
             Self::LowResolution => "W0103",
             Self::UnknownLanguage => "W0104",
             Self::MissingAlt => "W0105",
@@ -512,6 +504,19 @@ mod tests {
     use crate::span::Span;
     use alloc::string::String;
     use alloc::vec;
+
+    #[test]
+    fn the_catalog_omits_the_line_estimate_and_fill_warning() {
+        let codes = Code::ALL.map(Code::as_str);
+        assert_eq!(
+            codes
+                .iter()
+                .find(|&&code| matches!(code, "E0405" | "W0102")),
+            None
+        );
+        assert!(codes.contains(&"E0404"));
+        assert!(codes.contains(&"W0103"));
+    }
 
     #[test]
     fn codes_spell_their_severity_and_read_back() {
