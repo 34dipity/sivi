@@ -27,6 +27,14 @@ When a release changes, check its archive checksum and any required Rust toolcha
 For Verus, also check the full commit ID.
 Run the affected verifiers before merging.
 
+The [Rust recipe](../../xtask/proofs/rust/Dockerfile) has a [build stage for each verifier](../adr/independent-verifier-stages.md).
+The worker stage builds `xtask` and fetches the locked crates for all six workspaces.
+Each verifier stage copies the worker and its registry after installing its tools.
+The container checks use the `boundary` stage without installing a verifier.
+The image tag changes with the selected stage, the build inputs, or the tool pins.
+Editing a project guide leaves the tag intact.
+The runner still compares the full source digest after each verifier finishes.
+
 For a Quint dependency update, inspect the full lockfile change.
 Run `sha256sum xtask/proofs/quint/package-lock.json` and update `LOCK_SHA256` in the tool manifest.
 The native tests and image build compare the lockfile bytes with the recorded checksum.

@@ -870,12 +870,16 @@ fn timed_arguments(image: &str, arguments: &[OsString], deadline: &str) -> Resul
     Ok(result)
 }
 
-/// The image tag binds its recipe and the dependency lockfiles it consumes.
+/// Detects changes anywhere in the source tree during verification.
 ///
 /// # Errors
 ///
-/// Reports missing image inputs.
+/// Reports unreadable verification inputs.
 pub fn source_digest(root: &Path) -> Result<String> {
+    digest_matching(root, |_| true)
+}
+
+fn digest_matching(root: &Path, include: impl Fn(&str) -> bool) -> Result<String> {
     let listing = tool::capture(
         tool::repository(root).args([
             "ls-files",
@@ -888,7 +892,7 @@ pub fn source_digest(root: &Path) -> Result<String> {
     )?;
     let mut paths: Vec<&str> = listing
         .split('\0')
-        .filter(|path| !path.is_empty())
+        .filter(|path| !path.is_empty() && include(path))
         .collect();
     paths.sort_unstable();
     paths.dedup();
@@ -910,14 +914,44 @@ pub fn source_digest(root: &Path) -> Result<String> {
 }
 
 const TOOL_MANIFEST: &str = "verification/tools.toml";
+const WORKER_INPUTS: [&str; 16] = [
+    "Cargo.toml",
+    "Cargo.lock",
+    ".cargo/config.toml",
+    "xtask/",
+    "crates/sivi-core/",
+    "crates/sivi-theme/",
+    "crates/sivi-markdown/",
+    "crates/sivi-typst/Cargo.toml",
+    "crates/sivi-typst/src/lib.rs",
+    "crates/sivi/Cargo.toml",
+    "crates/sivi/src/lib.rs",
+    "crates/sivi/src/main.rs",
+    "fuzz/",
+    "themes/",
+    "fonts/catalog.toml",
+    TOOL_MANIFEST,
+];
+const DOCKER_IGNORE: &str = ".dockerignore";
 
-/// Bind the Rust image to the checkout and the build arguments embedded in the builder.
+fn worker_input(path: &str) -> bool {
+    path == DOCKER_IGNORE
+        || WORKER_INPUTS.iter().any(|&input| {
+            if input.ends_with('/') {
+                path.starts_with(input)
+            } else {
+                path == input
+            }
+        })
+}
+
+/// Bind the Rust image to its build inputs and the pins in the builder.
 ///
 /// # Errors
 ///
 /// Reports missing source inputs or a builder compiled from a different tool manifest.
 pub fn rust_image(root: &Path) -> Result<String> {
-    let source = source_digest(root)?;
+    let source = digest_matching(root, worker_input)?;
     ensure!(
         fs::read(&root.join(TOOL_MANIFEST))? == include_bytes!("../../verification/tools.toml"),
         "{TOOL_MANIFEST} changed since the builder was compiled"
@@ -972,7 +1006,8 @@ pub fn require_worker() -> Result<()> {
 ///
 /// Reports incomplete or failed verification and preserves the job's outputs.
 pub fn rust_worker(campaign: &Campaign<'_>, words: &[&str], patch: Option<&str>) -> Result<()> {
-    let output = rust_output(campaign, words, RustStage::Proofs, patch)?;
+    let stage = RustStage::for_worker(campaign.pending.get(), words)?;
+    let output = rust_output(campaign, words, stage, patch)?;
     ensure!(
         output.status.success(),
         worker::refusal(format!(
@@ -1096,14 +1131,29 @@ pub(crate) fn job(root: &Path, prefix: &str) -> Result<PathBuf> {
 #[derive(Clone, Copy, Debug)]
 enum RustStage {
     Boundary,
-    Proofs,
+    Proofs(Verifier),
 }
 
 impl RustStage {
+    fn for_worker(pending: Option<(Verifier, Duration)>, words: &[&str]) -> Result<Self> {
+        let (verifier, _) = pending.context("missing Rust verifier")?;
+        ensure!(verifier != Verifier::Quint, "Quint needs its own worker");
+        let matches = match words {
+            ["proof-worker", name, ..] => *name == verifier.name(),
+            ["fuzz-worker", _, _] => verifier == Verifier::Fuzz,
+            _ => false,
+        };
+        ensure!(
+            matches,
+            "worker command does not match the selected verifier"
+        );
+        Ok(Self::Proofs(verifier))
+    }
+
     const fn name(self) -> &'static str {
         match self {
             Self::Boundary => "boundary",
-            Self::Proofs => "proofs",
+            Self::Proofs(verifier) => verifier.name(),
         }
     }
 }
@@ -1115,10 +1165,7 @@ fn rust_output(
     patch: Option<&str>,
 ) -> Result<Output> {
     let root = campaign.root;
-    let image = match stage {
-        RustStage::Proofs => rust_image(root)?,
-        RustStage::Boundary => format!("sivi-proof-boundary:{}", source_digest(root)?),
-    };
+    let image = format!("{}-{}", rust_image(root)?, stage.name());
     campaign.build_stage(
         &image,
         Recipe {
@@ -1274,6 +1321,104 @@ mod tests {
     use std::ffi::OsString;
 
     #[test]
+    fn the_worker_copies_exactly_the_inputs_in_its_cache_key() {
+        let recipe = include_str!("../proofs/rust/Dockerfile");
+        let (worker, _) = recipe.split_once("FROM worker AS boundary").unwrap();
+        let copies: Vec<_> = worker
+            .lines()
+            .filter_map(|line| line.strip_prefix("COPY "))
+            .map(|args| {
+                let (source, target) = args.split_once(' ').unwrap();
+                assert_eq!(source, target);
+                source
+            })
+            .collect();
+        assert_eq!(copies, super::WORKER_INPUTS);
+        assert!(!worker.contains("ADD "));
+    }
+
+    #[test]
+    fn the_worker_command_must_match_the_pending_verifier() {
+        use super::{RustStage, Verifier};
+        let mut names = std::collections::BTreeSet::from([RustStage::Boundary.name()]);
+        RustStage::for_worker(None, &["proof-worker", "miri"]).unwrap_err();
+
+        for selected in Verifier::ALL {
+            let pending = Some((selected, std::time::Duration::ZERO));
+            for requested in Verifier::ALL {
+                let command = ["proof-worker", requested.name()];
+                let stage = RustStage::for_worker(pending, &command);
+                if selected == requested && selected != Verifier::Quint {
+                    let target = stage.unwrap().name();
+                    assert_eq!(target, selected.name());
+                    assert!(names.insert(target));
+                } else {
+                    stage.unwrap_err();
+                }
+            }
+            let replay = RustStage::for_worker(pending, &["fuzz-worker", "fixture", "0"]);
+            assert_eq!(replay.is_ok(), selected == Verifier::Fuzz);
+            RustStage::for_worker(pending, &["proof-worker"]).unwrap_err();
+            RustStage::for_worker(pending, &["proof-boundary", "oom"]).unwrap_err();
+        }
+    }
+
+    #[test]
+    fn only_worker_inputs_invalidate_the_rust_image() {
+        let source = tempfile::tempdir().unwrap();
+        let root = source.path();
+        crate::tool::succeed(
+            crate::tool::repository(root).args(["init", "--quiet"]),
+            "git",
+        )
+        .unwrap();
+        crate::fs::write(
+            &root.join("verification/tools.toml"),
+            include_bytes!("../../verification/tools.toml"),
+        )
+        .unwrap();
+
+        let original = super::rust_image(root).unwrap();
+        for unrelated in [
+            "docs/verification/proofs.md",
+            "fixtures/example/deck.pdf",
+            "xtask-copy/src/lib.rs",
+            "verification/tools.toml.bak",
+        ] {
+            let before = super::source_digest(root).unwrap();
+            crate::fs::write(&root.join(unrelated), b"guide").unwrap();
+            assert_eq!(super::rust_image(root).unwrap(), original);
+            assert_ne!(super::source_digest(root).unwrap(), before);
+        }
+
+        for input in [
+            "Cargo.toml",
+            "Cargo.lock",
+            ".cargo/config.toml",
+            ".dockerignore",
+            "xtask/src/containers.rs",
+            "xtask/proofs/rust/Dockerfile",
+            "xtask/proofs/fuzz-fixture/Cargo.lock",
+            "xtask/proofs/kani-negative/Cargo.lock",
+            "xtask/proofs/miri-fixture/Cargo.lock",
+            "xtask/proofs/mutants-fixture/Cargo.lock",
+            "fuzz/Cargo.lock",
+            "crates/sivi-core/src/lib.rs",
+            "crates/sivi-theme/src/lib.rs",
+            "crates/sivi-markdown/src/lib.rs",
+            "crates/sivi-typst/Cargo.toml",
+            "crates/sivi/Cargo.toml",
+            "fonts/catalog.toml",
+            "themes/code/schemes.toml",
+        ] {
+            crate::fs::write(&root.join(input), b"old").unwrap();
+            let before = super::rust_image(root).unwrap();
+            crate::fs::write(&root.join(input), b"new").unwrap();
+            assert_ne!(super::rust_image(root).unwrap(), before, "{input}");
+        }
+    }
+
+    #[test]
     fn the_rust_image_rejects_a_stale_builder() {
         let source = tempfile::tempdir().unwrap();
         let root = source.path();
@@ -1419,7 +1564,31 @@ mod tests {
             assert!(!worker.contains(expensive), "{expensive}");
         }
         assert_eq!(super::RustStage::Boundary.name(), "boundary");
-        assert_eq!(super::RustStage::Proofs.name(), "proofs");
+    }
+
+    #[test]
+    fn each_rust_verifier_has_an_independent_build_target() {
+        let recipe = include_str!("../proofs/rust/Dockerfile");
+        assert!(!recipe.contains("FROM tools AS proofs"));
+        let targets = [
+            ("tools", "kani", "KANI_VERSION"),
+            ("nightly", "miri", "NEXTEST_VERSION"),
+            ("nightly", "fuzz", "FUZZ_VERSION"),
+            ("tools", "mutants", "MUTANTS_VERSION"),
+            ("tools", "verus", "VERUS_VERSION"),
+        ];
+        for (base, target, tool) in targets {
+            let marker = format!("FROM {base} AS {target}\n");
+            let (_, tail) = recipe.split_once(&marker).unwrap();
+            let stage = tail.split("\nFROM ").next().unwrap();
+            for (_, _, pin) in targets {
+                assert_eq!(stage.contains(pin), pin == tool);
+            }
+            assert!(stage.contains("COPY --from=worker /opt/sivi/registry "));
+            assert!(stage.contains("COPY --from=worker /usr/local/bin/sivi-proof-worker "));
+            assert!(stage.contains("ENV CARGO_NET_OFFLINE=true"));
+            assert!(!stage.contains("COPY --from=worker /source "));
+        }
     }
 
     #[test]

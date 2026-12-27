@@ -39,7 +39,7 @@ Reviewers check the same rules on machines without the catalog.
 
 Three rules rely on review on every machine.
 Every diagnostic has a fixture deck or theme that earns it.
-Each verifier owns one class of property, which [the portfolio record](adr/verification-portfolio.md) assigns.
+Each verifier checks the class of properties that [the portfolio record](adr/one-verifier-per-class-of-property.md) assigns to it.
 The test of a fix fails without the fix.
 
 `cargo xtask gen --check` compares the README and the license files with `repository.toml` where the `dotfiles` command exists.

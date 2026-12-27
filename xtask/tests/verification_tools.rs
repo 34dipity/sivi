@@ -97,6 +97,27 @@ fn the_nightly_pin_names_a_calendar_date() {
 }
 
 #[test]
+fn shared_stages_keep_verifier_installation_in_the_leaf_targets() {
+    let recipe = include_str!("../proofs/rust/Dockerfile");
+    for name in ["worker", "boundary", "tools", "nightly"] {
+        let (_, tail) = recipe.split_once(&format!(" AS {name}\n")).unwrap();
+        let stage = tail.split("\nFROM ").next().unwrap();
+        let arguments: Vec<_> = stage
+            .lines()
+            .filter_map(|line| line.strip_prefix("ARG "))
+            .collect();
+        if name == "nightly" {
+            assert_eq!(arguments, ["NIGHTLY"]);
+        } else {
+            assert_eq!(arguments, Vec::<&str>::new());
+        }
+        for install in ["ADD ", "cargo install", "rustup component add"] {
+            assert!(!stage.contains(install), "{name} contains {install}");
+        }
+    }
+}
+
+#[test]
 fn the_recipes_consume_their_pins_without_defaults() {
     for (recipe, arguments) in [
         (
