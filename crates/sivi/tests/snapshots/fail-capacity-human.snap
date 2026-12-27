@@ -11,7 +11,7 @@ error[E0306]: no slot of master `bullets` has room for this list block
    | |___________^ this block exceeds every slot that accepts it
    |
    = note: slide 1, master `bullets`
-   = note: slot `body` takes at most 2 levels of nesting (`max_depth`); this block has 3
+   = note: slot `body` sets `max_depth` to 2, but the list has depth 3
    = help: shorten the block, split the slide, or use a master with a larger slot
 
 error: aborting due to 1 errors
