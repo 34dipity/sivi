@@ -14,8 +14,8 @@ use crate::length::{Length, Rect, Size};
 use crate::mark_rules;
 use crate::measure::{Expected, ExpectedBox, ExpectedRegion, Held};
 use crate::protocol::{
-    BOX_PREFIX, BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex,
-    SLIDE_KEY, SlideIndex, SlideLabel,
+    BOX_PREFIX, BoxIndex, BoxLabel, MeasureLabel, REQUIRED_KEY, RegionIndex, SLIDE_KEY, SlideIndex,
+    SlideLabel,
 };
 use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
@@ -626,10 +626,6 @@ impl Emitter<'_> {
                 parts.push(self.held(placed, &content));
             }
         }
-        let Ok(split_points) = u32::try_from(parts.len()) else {
-            self.internal(format!("slide {} holds too many blocks", slide.number));
-            return;
-        };
         if parts.is_empty() {
             return;
         }
@@ -644,7 +640,7 @@ impl Emitter<'_> {
             bounds,
         });
         self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}, stack(dir: ttb, spacing: {gap}, ..parts.slice(0, k))).height)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height, {PREFIXES_KEY}: prefixes)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
             bounds.origin.x,
             bounds.origin.y,
             parts.join(", ")
@@ -652,7 +648,6 @@ impl Emitter<'_> {
         self.expected.regions.push(ExpectedRegion {
             slide: slide_index,
             region: region_index,
-            split_points,
         });
     }
 
@@ -1427,10 +1422,21 @@ mod tests {
         );
         assert_eq!(emitted.expected.slides, 2);
         assert_eq!(emitted.expected.regions.len(), 3);
-        assert_eq!(emitted.expected.regions[2].split_points, 2);
+        let measurements = source
+            .lines()
+            .filter(|line| line.contains("measure(width: ") && !line.contains(", drawn)"));
+        assert_eq!(measurements.count(), emitted.expected.regions.len());
+        assert!(!source.contains("parts.slice"));
+        assert!(!source.contains("prefixes"));
         assert_eq!(emitted.expected.regions[1].slide, SlideIndex(0));
         assert_eq!(emitted.expected.regions[1].region, RegionIndex(1));
-        assert_eq!(emitted.expected.regions[1].split_points, 2);
+        for target in &emitted.expected.regions[1..] {
+            let blocks = emitted.expected.boxes.iter().filter(|placed| {
+                placed.slide == target.slide
+                    && matches!(placed.holds, Held::Block(r, _) if r == target.region)
+            });
+            assert_eq!(blocks.count(), 2);
+        }
         let held = Held::Region(RegionIndex(1));
         let (_, placed) = emitted.expected.find(SlideIndex(0), held).unwrap();
         assert_eq!(placed.bounds, region(HEIGHT_MILLIPOINTS));

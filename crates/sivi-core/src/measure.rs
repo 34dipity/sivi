@@ -73,8 +73,6 @@ impl Expected {
 pub struct ExpectedRegion {
     pub slide: SlideIndex,
     pub region: RegionIndex,
-    /// How many split points the content has, which is how many prefixes the marker carries.
-    pub split_points: u32,
 }
 
 /// Cumulative heights after each split point of a region's content, which never decrease.

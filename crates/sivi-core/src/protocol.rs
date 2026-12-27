@@ -42,9 +42,6 @@ pub const SLIDE_KEY: &str = "slide";
 /// The key of the required height in a measurement marker's dictionary.
 pub const REQUIRED_KEY: &str = "required";
 
-/// The key of the cumulative heights after each split point in a measurement marker's dictionary.
-pub const PREFIXES_KEY: &str = "prefixes";
-
 impl SlideLabel {
     #[must_use]
     pub fn new(slide: SlideIndex) -> Self {
