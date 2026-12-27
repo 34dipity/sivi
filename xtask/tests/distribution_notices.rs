@@ -23,3 +23,47 @@ fn archive_licenses_match_the_project_and_bundled_assets() {
         assert_eq!(text.as_bytes(), fs::read(&root.join(path)).unwrap());
     }
 }
+
+#[test]
+fn missing_and_unreadable_licenses_block_packaging() {
+    let checkout = tempfile::tempdir().unwrap();
+    let root = checkout.path();
+    let write = |name: &str, text: &[u8]| fs::write(&root.join(name), text).unwrap();
+    let manifest = "fonts/manifest.toml";
+    let license = "themes/code/LICENSE";
+    let paths = [
+        "LICENSE-APACHE",
+        "LICENSE-MIT",
+        "themes/code/schemes.toml",
+        license,
+    ];
+    let source = xtask::root().unwrap();
+    for path in paths {
+        write(path, &fs::read(&source.join(path)).unwrap());
+    }
+    let invalid = |reason: &str| {
+        let result = dist::licenses(root);
+        assert!(matches!(result, Err(error) if error.to_string().contains(reason)));
+    };
+    write(manifest, b"font=[]\nlicense=[]");
+    invalid("missing bundled fonts");
+    write("fonts/sans.ttf", b"face");
+    let face = "[[font]]\nfile='sans.ttf'\nfamily='Sans'\nsha256='hash'\nlicense='OFL.txt'\nsource='source'";
+    let change = |name: &str| {
+        write(
+            manifest,
+            format!("{face}\n[[license]]\nfile={name:?}\nsha256='hash'").as_bytes(),
+        );
+    };
+    for name in ["../LICENSE-MIT", "dir/file", "C:\\LICENSE", "file\nname"] {
+        change(name);
+        invalid("invalid font asset");
+    }
+    change("OFL.txt");
+    let path = "fonts/OFL.txt";
+    invalid("OFL.txt");
+    write(path, &[0xff]);
+    invalid("OFL.txt");
+    write(path, b" \n");
+    invalid("empty license");
+}

@@ -43,6 +43,10 @@ pub fn licenses(root: &Path) -> Result<BTreeMap<String, String>> {
     file(root, code_themes::SCHEMES)?;
     let assets: fonts::Manifest =
         toml::from_str(&fs::read_to_string(&root.join(fonts::MANIFEST))?)?;
+    ensure!(
+        !assets.font.is_empty() && !assets.license.is_empty(),
+        "missing bundled fonts or licenses"
+    );
     for face in &assets.font {
         font(root, &face.file)?;
     }
