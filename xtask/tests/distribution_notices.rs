@@ -168,3 +168,36 @@ fn only_unambiguous_licenses_for_the_compiled_packages_count() {
         render(&input).unwrap_err();
     }
 }
+
+#[test]
+fn typst_and_the_notice_generator_use_the_same_syntax_package() {
+    use serde::Deserialize;
+    use std::collections::BTreeSet;
+
+    #[derive(Deserialize)]
+    struct Lock {
+        package: Vec<Entry>,
+    }
+
+    #[derive(Deserialize)]
+    struct Entry {
+        name: String,
+        #[serde(default)]
+        dependencies: Vec<String>,
+    }
+
+    let root = xtask::root().unwrap();
+    let lock: Lock =
+        toml::from_str(&fs::read_to_string(&root.join("Cargo.lock")).unwrap()).unwrap();
+    let sources = |name: &str| {
+        lock.package
+            .iter()
+            .filter(|entry| entry.name == name)
+            .flat_map(|entry| &entry.dependencies)
+            .filter(|dep| dep.split_whitespace().next() == Some("two-face"))
+            .collect::<BTreeSet<_>>()
+    };
+    let compiler = sources("typst-library");
+    assert_eq!(compiler.len(), 1);
+    assert_eq!(sources("xtask"), compiler);
+}

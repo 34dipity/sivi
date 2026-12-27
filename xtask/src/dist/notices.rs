@@ -60,6 +60,39 @@ pub fn third_party_notices(root: &Path, build: &Build) -> Result<String> {
     let mut output =
         format!("Dependency licenses\n\n{resolved}Notices from dependency sources\n\n");
     write_files(&mut output, build.packages())?;
+    output.push_str(&syntax_licenses(build.packages())?);
+    Ok(output)
+}
+
+fn syntax_licenses(packages: &BTreeMap<String, Package>) -> Result<String> {
+    use two_face::acknowledgement::{listing, url};
+    let mut sources = packages.values().filter(|p| p.name == SYNTAX_PACKAGE);
+    let package = sources.next().context("missing syntax package")?;
+    ensure!(
+        sources.next().is_none()
+            && package.source.is_some()
+            && url().contains(&format!("/v{}/", package.version)),
+        "ambiguous or mismatched syntax package"
+    );
+    let notices = listing();
+    ensure!(
+        !notices.for_syntaxes().is_empty(),
+        "missing syntax licenses"
+    );
+    let mut output = format!("Syntax definitions from {}\n\n", package.key());
+    for entry in notices.for_syntaxes() {
+        let path = crate::portable(&entry.rel_path);
+        ensure!(
+            !entry.text.trim().is_empty()
+                && !entry.text.contains('\0')
+                && !path.contains(char::is_control)
+                && !path.contains(':')
+                && path.starts_with("syntaxes/")
+                && path.split('/').all(|s| !matches!(s, "" | "." | "..")),
+            "invalid syntax notice"
+        );
+        writeln!(output, "{path}\n\n{}\n", entry.text)?;
+    }
     Ok(output)
 }
 
@@ -68,6 +101,44 @@ mod tests {
     use super::write_files;
     use crate::{dist::Package, fs};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn embedded_syntaxes_keep_each_license_for_the_compiled_version() {
+        use super::syntax_licenses;
+        use two_face::acknowledgement::{listing, url};
+
+        let version = url()
+            .split('/')
+            .find_map(|word| word.strip_prefix('v'))
+            .unwrap();
+        let package = |number: &str| {
+            serde_json::from_value::<Package>(serde_json::json!({
+                "id":"syntax", "name":"two-face", "version":number, "source":"registry",
+                "manifest_path":"Cargo.toml", "targets":[{"kind":["lib"]}]
+            }))
+            .unwrap()
+        };
+        let compiled = package(version);
+        let mut packages = BTreeMap::from([(compiled.key(), compiled)]);
+        let output = syntax_licenses(&packages).unwrap();
+        let notices = listing();
+        assert_ne!(notices.for_syntaxes(), []);
+        for license in notices.for_syntaxes() {
+            let expected = format!(
+                "{}\n\n{}\n\n",
+                crate::portable(&license.rel_path),
+                license.text
+            );
+            assert!(output.contains(&expected));
+        }
+
+        let wrong = package("0.0.0");
+        packages.insert(wrong.key(), wrong);
+        syntax_licenses(&packages).unwrap_err();
+        packages.remove(&format!("two-face@{version}"));
+        syntax_licenses(&packages).unwrap_err();
+        syntax_licenses(&BTreeMap::new()).unwrap_err();
+    }
 
     #[test]
     fn syntax_sources_include_the_bat_notice() {
