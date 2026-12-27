@@ -242,6 +242,42 @@ fn text_leaves_land_inside_the_region_that_placed_them() {
 }
 
 #[test]
+fn raw_line_labels_follow_typst_line_breaks() {
+    let breaks = [
+        r"\u{a}",
+        r"\u{b}",
+        r"\u{c}",
+        r"\u{d}",
+        r"\u{85}",
+        r"\u{2028}",
+        r"\u{2029}",
+        r"\u{d}\u{a}",
+    ];
+    for separator in breaks {
+        let rules = r#"#show raw: set text(size: 10pt)
+#show raw.line: it => [#box(it)#label("sivi-b-" + str(it.number - 1))]
+"#;
+        let source =
+            format!(r#"{PAGE}{rules}#raw(block: true, lang: "rust", "a{separator}bc{separator}")"#);
+        let compiled = build(&source).unwrap();
+        let found = sivi_typst::frames::read(&compiled.document).unwrap();
+        let widths: Vec<_> = found
+            .boxes
+            .iter()
+            .map(|(&index, line)| (index, line.frame.size.width))
+            .collect();
+        assert_eq!(
+            widths,
+            vec![
+                (BoxIndex(0), pt(6)),
+                (BoxIndex(1), pt(12)),
+                (BoxIndex(2), pt(0))
+            ]
+        );
+    }
+}
+
+#[test]
 fn a_raw_block_reports_each_highlighted_line_including_blank_lines() {
     let markers = r#"#metadata((slide: 0)) <sivi-slide-0>
 #metadata((required: 30pt, prefixes: (30pt,))) <sivi-m-0-0>
