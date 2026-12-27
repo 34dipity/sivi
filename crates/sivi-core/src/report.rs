@@ -1101,7 +1101,7 @@ mod tests {
     use crate::length::{Length, Point, Rect, Size};
     use crate::measure::{
         Expected, ExpectedBox, Held, ItemKind, Leaf, Measurement, MissingGlyph, PageCount,
-        PageNumber, PlacedBox, Prefixes, RegionMeasure,
+        PageNumber, PlacedBox, RegionMeasure,
     };
     use crate::protocol::{BoxIndex, RegionIndex, SlideIndex};
     use crate::span::Span;
@@ -1261,7 +1261,6 @@ mod tests {
             slide: SlideIndex(0),
             region: RegionIndex(0),
             required: mp(required),
-            prefixes: Prefixes::default(),
         }
     }
 
@@ -2299,7 +2298,7 @@ mod tests {
         let bound = bind(&deck, &theme).unwrap();
         let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
         let first = region(20_000);
-        let mut second = first.clone();
+        let mut second = first;
         second.slide = SlideIndex(1);
         let mut measured = measurement(vec![first, second], Vec::new());
         measured.pages = PageCount(2);
@@ -2449,7 +2448,7 @@ mod tests {
             let mut actual = complete.clone();
             actual.regions = records
                 .into_iter()
-                .map(|index| complete.regions[index].clone())
+                .map(|index| complete.regions[index])
                 .collect();
             let problems = report(&deck, &actual);
             let slides: Vec<_> = problems
@@ -2484,7 +2483,7 @@ mod tests {
         let mut input = repeated(1, Vec::new());
         let mut right = region(30_000);
         right.region = RegionIndex(1);
-        input.regions.insert(0, right.clone());
+        input.regions.insert(0, right);
         let (_, _, mut complete) = layout(&theme, &deck, &input);
         assert_eq!(report_on(&theme, &deck, &complete), Vec::new());
 
@@ -2500,9 +2499,9 @@ mod tests {
             "measurement `sivi-m-0-1` for slot `right` occurs more than once"
         );
 
-        let mut unknown = input.regions[0].clone();
+        let mut unknown = input.regions[0];
         unknown.region = RegionIndex(2);
-        input.regions.push(unknown.clone());
+        input.regions.push(unknown);
         let unexpected = report_on(&theme, &deck, &input);
         assert_eq!(unexpected.len(), 1);
         assert_eq!(unexpected[0].code, Code::Internal);

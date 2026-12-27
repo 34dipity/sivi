@@ -126,14 +126,12 @@ impl Prefixes {
 }
 
 /// What the adapter measured for one bound region.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct RegionMeasure {
     pub slide: SlideIndex,
     pub region: RegionIndex,
     /// The height the content needs at the region's width.
     pub required: Length,
-    /// The cumulative heights after each split point, for the split suggestion.
-    pub prefixes: Prefixes,
 }
 
 /// The frame that a placed box got in the layout.

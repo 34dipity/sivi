@@ -69,8 +69,7 @@ fn scaffold(slide: u32, region: u32, place: (i64, i64, i64), parts: &[&str]) -> 
            let body = parts.join()\n\
            context {{\n\
              let m = measure(width: {width}pt, body)\n\
-             let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}pt, parts.slice(0, k).join()).height)\n\
-             [#metadata((required: m.height, prefixes: prefixes)) <sivi-m-{slide}-{region}>]\n\
+             [#metadata((required: m.height)) <sivi-m-{slide}-{region}>]\n\
            }}\n\
            body\n\
          }}))\n"
@@ -123,7 +122,7 @@ fn typst_recovers_the_original_text_from_each_string_literal() {
 }
 
 #[test]
-fn measure_at_the_region_width_reports_the_required_height_and_rising_prefixes() {
+fn measure_at_the_region_width_reports_the_full_stack_height() {
     let source = format!(
         "{PAGE}{}",
         scaffold(
@@ -135,18 +134,13 @@ fn measure_at_the_region_width_reports_the_required_height_and_rising_prefixes()
     );
     let compiled = build(&source).unwrap();
     let expected = expecting(1, vec![region(0, 0, 3)]);
-    let measurement = measure(&compiled.document, &expected).unwrap();
+    let result = measure(&compiled.document, &expected);
+    assert_eq!(result.as_ref().map(|m| m.regions.len()), Ok(1));
+    let measurement = result.unwrap();
     let [region] = measurement.regions.as_slice() else {
         panic!("one region")
     };
     assert!(region.required > pt(50), "{}", region.required);
-    let prefixes = region.prefixes.as_slice();
-    assert_eq!(prefixes.len(), 3);
-    assert!(
-        prefixes[0] < prefixes[1] && prefixes[1] < prefixes[2],
-        "{prefixes:?}"
-    );
-    assert_eq!(prefixes[2], region.required);
     assert_eq!(measurement.pages, PageCount(1));
     assert_eq!(measurement.slide_pages, [(SlideIndex(0), PageNumber(1))]);
     assert!(compiled.warnings.is_empty(), "{:?}", compiled.warnings);

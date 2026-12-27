@@ -3,10 +3,9 @@
 use crate::convert;
 use crate::frames;
 use sivi_core::length::Length;
-use sivi_core::measure::{Expected, Measurement, PageCount, PageNumber, Prefixes, RegionMeasure};
+use sivi_core::measure::{Expected, Measurement, PageCount, PageNumber, RegionMeasure};
 use sivi_core::protocol::{
-    BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY,
-    SlideIndex, SlideLabel,
+    BoxIndex, BoxLabel, MeasureLabel, REQUIRED_KEY, RegionIndex, SLIDE_KEY, SlideIndex, SlideLabel,
 };
 use std::fmt;
 use typst::foundations::{Content, Dict, Label, Selector, Value};
@@ -25,8 +24,6 @@ pub enum ReadBackError {
     MalformedMarker { label: String, reason: String },
     /// A measured length is not finite or lies beyond what the core represents.
     Unrepresentable { label: String, points: f64 },
-    /// A cumulative height list decreases, which no layout produces.
-    NotMonotonic { label: String, index: usize },
     /// A laid-out item has a box the core cannot represent.
     UnrepresentableItem { page: PageNumber, points: f64 },
     /// A repeated pattern paints a laid-out item, and the core knows colors and gradients alone.
@@ -48,10 +45,6 @@ impl fmt::Display for ReadBackError {
             Self::Unrepresentable { label, points } => write!(
                 formatter,
                 "the marker <{label}> carries the length {points}pt, which cannot be represented"
-            ),
-            Self::NotMonotonic { label, index } => write!(
-                formatter,
-                "the marker <{label}> carries a cumulative height that decreases at index {index}"
             ),
             Self::UnrepresentableItem { page, points } => write!(
                 formatter,
@@ -131,16 +124,6 @@ fn length(value: &Value, label: &str) -> Result<Length, ReadBackError> {
     })
 }
 
-fn lengths(value: &Value, label: &str) -> Result<Vec<Length>, ReadBackError> {
-    let Value::Array(array) = value else {
-        return Err(malformed(
-            label,
-            format!("a {} where an array belongs", value.ty()),
-        ));
-    };
-    array.iter().map(|item| length(item, label)).collect()
-}
-
 fn field<'a>(dict: &'a Dict, key: &str, label: &str) -> Result<&'a Value, ReadBackError> {
     dict.get(key)
         .map_err(|_absent| malformed(label, format!("no `{key}` entry")))
@@ -208,28 +191,10 @@ pub fn regions(
         let content = marker(document, name)?;
         let dict = dictionary(&content, name)?;
         let required = length(field(dict, REQUIRED_KEY, name)?, name)?;
-        let heights = lengths(field(dict, PREFIXES_KEY, name)?, name)?;
-        let split_points = usize::try_from(region.split_points)
-            .map_err(|_overflow| malformed(name, "too many split points"))?;
-        if heights.len() != split_points {
-            return Err(malformed(
-                name,
-                format!(
-                    "{} prefixes where {} split points were placed",
-                    heights.len(),
-                    region.split_points
-                ),
-            ));
-        }
-        let prefixes = Prefixes::new(heights).map_err(|error| ReadBackError::NotMonotonic {
-            label: name.to_owned(),
-            index: error.index,
-        })?;
         regions.push(RegionMeasure {
             slide: region.slide,
             region: RegionIndex(region.region.0),
             required,
-            prefixes,
         });
     }
     Ok(regions)
