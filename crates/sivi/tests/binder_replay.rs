@@ -392,7 +392,7 @@ fn the_figure_master_requires_its_image_after_the_title() {
 }
 
 #[test]
-fn comparison_sections_enforce_both_list_limits() {
+fn comparison_sections_limit_depth_and_admit_long_lists() {
     let slots = master("comparison").unwrap();
     let mut state = BindState::default();
     for section in 1..=2 {
@@ -409,15 +409,14 @@ fn comparison_sections_enforce_both_list_limits() {
         };
         assert!(matches!(decide("Table"), Ok(Step::Bound { .. })));
         assert!(matches!(decide("ListBlock"), Ok(Step::Bound { .. })));
-        for name in ["LongList", "DeepList"] {
-            assert!(matches!(
-                decide(name),
-                Ok(Step::Refused {
-                    code: Code::CapacityExceeded,
-                    ..
-                })
-            ));
-        }
+        assert!(matches!(decide("LongList"), Ok(Step::Bound { .. })));
+        assert!(matches!(
+            decide("DeepList"),
+            Ok(Step::Refused {
+                code: Code::CapacityExceeded,
+                ..
+            })
+        ));
         assert!(matches!(
             decide("Quote"),
             Ok(Step::Refused {

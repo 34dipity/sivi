@@ -56,7 +56,7 @@ module binder_model {
     not(CAPACITY) or capacity(s) == NONE or count < capacity(s)
 
   def admits(s: int, count: int, k: Kind): bool = accepts(s, k) and hasRoom(s, count)
-    and (master != "comparison" or (k != LongList and k != DeepList))
+    and (master != "comparison" or k != DeepList)
 
   def choose(count: int -> int, lastSlot: int, k: Kind): int = {
     val follower = firstSlot(SLOTS.filter(s => follows(s) == lastSlot))
@@ -206,6 +206,8 @@ module binder_model {
   val sectionRefused = refusal == "E0305"
   val secondSection = master == "comparison" and phase == InSection(2) and bound == 2
   val refusedCapacity = refusal == "E0306"
+  val longListBound = master == "comparison" and input == Block(LongList) and bound != NONE
+  val depthRefused = master == "comparison" and input == Block(DeepList) and refusedCapacity
   val refusedNoSlot = refusal == "E0303"
   val sectionBound = bound == 4
   val titleRefused = refusal == "E0307"
@@ -226,9 +228,9 @@ module binder {
     .then(readBlock(Table))
     .then(readSection)
     .then(all { assert(secondSection), readBlock(DeepList) })
-    .then(all { assert(refusedCapacity), readBlock(LongList) })
-    .then(all { assert(refusedCapacity), readBlock(ListBlock) })
-    .then(all { assert(filled.get(1) == 1 and filled.get(2) == 1), init })
+    .then(all { assert(depthRefused), readBlock(LongList) })
+    .then(all { assert(longListBound and secondSection and filled.get(2) == 1), readBlock(ListBlock) })
+    .then(all { assert(filled.get(1) == 1 and filled.get(2) == 2), init })
 
   run fallbackTest = startWith("synthetic")
     .then(readBlock(ListBlock))

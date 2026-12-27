@@ -169,7 +169,7 @@ mod tests {
     const BODY_TOP_MILLIPOINTS: i64 = 156_000;
     const BODY_LINE_HEIGHT: Thousandths = Thousandths(1450);
     const PARAGRAPH_GAP: Thousandths = Thousandths(600);
-    const BULLET_ITEMS: u32 = 8;
+    const BULLET_DEPTH: u32 = 2;
     const STRONG_WEIGHT: u16 = 700;
 
     fn codes(text: &str) -> Vec<Code> {
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!(bullets.slots[1].binds, Binding::Flow);
         assert!(bullets.slots[1].accepts.contains(BlockKind::List));
         assert!(!bullets.slots[1].accepts.contains(BlockKind::Code));
-        assert_eq!(bullets.slots[1].capacity.items, Some(BULLET_ITEMS));
+        assert_eq!(bullets.slots[1].capacity.depth, Some(BULLET_DEPTH));
         assert_eq!(
             bullets.slots[1].region.origin.y.millipoints(),
             BODY_TOP_MILLIPOINTS
@@ -325,8 +325,8 @@ mod tests {
             "text.meta.color",
         ),
         (
-            "height = \"324pt\" }\ntext = \"body\"\nmax_items = 8",
-            "height = \"324pt\" }\ntext = \"bodyy\"\nmax_items = 8",
+            "height = \"324pt\" }\ntext = \"body\"",
+            "height = \"324pt\" }\ntext = \"bodyy\"",
             Code::UndefinedReference,
             "masters.bullets.slots.body.text",
         ),
