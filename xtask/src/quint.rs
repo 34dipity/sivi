@@ -50,15 +50,22 @@ const TLC_REPORT: &str = "3";
 /// Where the committed traces live.
 pub const TRACES: &str = "specs/traces";
 
-/// The image name for the definition files, which changes with any of them.
+/// The image tag covers the definition files and build arguments.
 ///
 /// # Errors
 ///
 /// Returns an error when a definition file cannot be read.
 pub fn image(root: &Path) -> Result<String> {
-    let mut bytes = Vec::new();
+    image_with_pins(root, env!("SIVI_QUINT_ARGS"))
+}
+
+fn image_with_pins(root: &Path, pins: &str) -> Result<String> {
+    let mut bytes = pins.as_bytes().to_vec();
+    bytes.push(0);
     for input in IMAGE_INPUTS {
-        bytes.extend(fs::read(&root.join(IMAGE_DIRECTORY).join(input))?);
+        let data = fs::read(&root.join(IMAGE_DIRECTORY).join(input))?;
+        bytes.extend(data.len().to_le_bytes());
+        bytes.extend(data);
     }
     let digest = crate::fonts::digest(&bytes);
     Ok(format!(
@@ -529,8 +536,21 @@ mod tests {
             super::QUINT_VERSION
         );
         let recipe = include_str!("../proofs/quint/Dockerfile");
-        let release = format!("ARG APALACHE_VERSION={}", super::APALACHE_VERSION);
-        assert!(recipe.lines().any(|line| line == release));
+        let pins = env!("SIVI_QUINT_ARGS");
+        let release = format!("APALACHE_VERSION={}", super::APALACHE_VERSION);
+        assert!(
+            pins.split_ascii_whitespace()
+                .any(|argument| argument == release)
+        );
+        assert!(recipe.contains("/v${APALACHE_VERSION}/apalache-${APALACHE_VERSION}.tgz"));
+        let root = crate::root().unwrap();
+        let expected = super::image(&root).unwrap();
+        assert_eq!(expected, super::image_with_pins(&root, pins).unwrap());
+        let other_pins = pins.replace(&release, "APALACHE_VERSION=0.0.0");
+        assert_ne!(
+            expected,
+            super::image_with_pins(&root, &other_pins).unwrap()
+        );
     }
 
     #[test]
