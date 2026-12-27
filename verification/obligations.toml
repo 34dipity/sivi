@@ -81,7 +81,7 @@ harnesses = [
 verifier = "kani"
 source = "crates/sivi-core/src/slot_rules.rs"
 harnesses = [
-  { name = "proofs::a_slot_admits_a_block_exactly_when_the_kind_and_every_measure_fit", covers = 3, contract = "admits accepts a block exactly when the slot accepts its kind, has room for one more block, and every measure stays within its capacity, and otherwise names which failed", input_domain = "every slot grammar, count, and block", bound = "complete" },
+  { name = "proofs::a_slot_checks_kind_block_count_and_list_depth", covers = 5, contract = "admits checks kind, the total block count in the slot, and list depth, returning the first cause of refusal", input_domain = "every slot grammar, count, and block", bound = "complete" },
   { name = "proofs::the_follower_of_the_last_slot_comes_first_and_the_first_flow_slot_otherwise", covers = 5, contract = "choose names a flow slot that admits the block, the follower of the last slot when it admits, else the first in order, and reports Full or NoSlot exactly as the admitting slots allow", input_domain = "every master of three slots, every fill count, every last slot, and every block", bound = "three slots" },
 ]
 
