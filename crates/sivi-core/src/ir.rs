@@ -170,6 +170,7 @@ impl List {
 /// One item: a paragraph of inlines and an optional nested list.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ListItem {
+    /// The marker and its paragraph, excluding any nested list.
     pub span: Span,
     pub inlines: Vec<Inline>,
     pub nested: Option<List>,

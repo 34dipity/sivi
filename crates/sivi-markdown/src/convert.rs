@@ -484,8 +484,10 @@ impl<'a> Converter<'a> {
             ));
             return None;
         }
+        let paragraph = children.first()?;
+        let end = self.span(paragraph.data.borrow().sourcepos).end;
         Some(ListItem {
-            span,
+            span: Span::new(span.start, end),
             inlines,
             nested,
         })
@@ -975,6 +977,26 @@ mod tests {
             messages,
             vec!["an image shares its paragraph with other content"]
         );
+    }
+
+    #[test]
+    fn each_item_spans_its_marker_and_paragraph_without_the_nested_list() {
+        let converted = slide("- Parent\n  国\n    1. Child\n- Last\n");
+        assert_eq!(codes(&converted), Vec::<Code>::new());
+        let BlockBody::List(list) = &converted.slide.blocks[0].body else {
+            panic!("expected a list");
+        };
+        let parent = &list.items[0];
+        let child = &parent.nested.as_ref().unwrap().items[0];
+        assert_eq!(
+            parent.span,
+            Span::new(LineColumn::new(10, 1), LineColumn::new(11, 5))
+        );
+        assert_eq!(
+            child.span,
+            Span::new(LineColumn::new(12, 5), LineColumn::new(12, 12))
+        );
+        assert_eq!(list.items[1].span, Span::line(13, 6));
     }
 
     #[test]
