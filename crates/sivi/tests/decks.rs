@@ -287,6 +287,40 @@ fn a_word_crossing_a_column_boundary_fails_in_every_alignment() {
 }
 
 #[test]
+fn a_wide_list_paragraph_points_only_to_its_item() {
+    let head = "---\ntheme: plain\ndefault_master: bullets\ntitle: Items\nlang: en\n---\n# Items";
+    let text = "W".repeat(80);
+    let wide = text.as_str();
+    for (parent, child, last, line) in [
+        (wide, "B", "C", 9),
+        ("A", wide, "C", 10),
+        ("A", "B", wide, 11),
+        (wide, wide, "C", 10),
+        (wide, "B", wide, 9),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deck.md");
+        let mut disk = sivi::publish::Disk::default();
+        let source = format!("{head}\n\n- {parent}\n    1. {child}\n- {last}\n");
+        sivi::publish::publish(&mut disk, &path, source.as_bytes()).unwrap();
+        let outcome = run(&Request {
+            deck: &path,
+            theme: None,
+            sink: Sink::Nothing,
+            timestamp: None,
+            fonts_dir: None,
+        });
+        assert_eq!(outcome.diagnostics.len(), 1);
+        let error = &outcome.diagnostics[0];
+        assert_eq!(error.code, Code::HorizontalOverflow);
+        let span = error.primary.as_ref().unwrap().span;
+        assert_eq!((span.start.line, span.end.line), (line, line));
+        assert!(error.message.starts_with("a list item in slot "));
+        assert!(error.helps.iter().all(|help| !help.contains("image")));
+    }
+}
+
+#[test]
 fn a_wide_table_entry_points_to_its_row_in_the_deck() {
     let directory = table_deck("---:", &"N".repeat(24), &"W".repeat(28)).unwrap();
     let outcome = run(&Request {

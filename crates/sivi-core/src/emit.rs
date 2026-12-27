@@ -899,14 +899,26 @@ impl Emitter<'_> {
     }
 
     fn list(&mut self, outer: ExpectedBox, list: &List) -> String {
+        let Held::Block(region, part) = outer.holds else {
+            self.internal(String::from("a list has no enclosing block"));
+            return String::new();
+        };
         let theme = self.theme;
         let mut items = Vec::new();
         for item in &list.items {
-            let mut body = self.inlines(&item.inlines);
-            if let Some(nested) = &item.nested {
-                body = format!("{body} + {}", self.list(outer, nested));
-            }
-            items.push(self.held(outer, &body));
+            let placed = ExpectedBox {
+                holds: Held::ListItem(region, part, item.span),
+                ..outer
+            };
+            let text = self.inlines(&item.inlines);
+            let body = if let Some(nested) = &item.nested {
+                let label = self.promise(placed);
+                let child = self.list(outer, nested);
+                format!("[#box(width: {FULL}, {text}) <{label}>] + {child}")
+            } else {
+                self.held(placed, &text)
+            };
+            items.push(body);
         }
         let spacing = format!(
             "indent: 0pt, body-indent: {}, spacing: {}, tight: true",
@@ -1588,7 +1600,9 @@ mod tests {
             .boxes
             .iter()
             .filter(|placed| placed.slide == SlideIndex(0) && placed.holds == list);
-        assert_eq!(owned.count(), 2);
+        assert_eq!(owned.count(), 1);
+        let item = Held::ListItem(RegionIndex(1), 1, Span::line(1, 1));
+        assert!(emitted.expected.find(SlideIndex(0), item).is_some());
         let labels = source.matches("<sivi-b-").count();
         assert_eq!(emitted.expected.boxes.len(), labels, "{source}");
     }
@@ -1989,8 +2003,8 @@ mod tests {
         let inner = list(ListKind::Bullet, None);
         let outer = list(ListKind::Ordered { start: 1 }, Some(inner));
         let source = source_of(BlockBody::List(outer)).unwrap();
-        for marker in ["list", "enum"] {
-            let column = alloc::format!("{marker}.item([#block(width: 100%, ");
+        for (marker, container) in [("list", "block"), ("enum", "box")] {
+            let column = alloc::format!("{marker}.item([#{container}(width: 100%, ");
             assert_eq!(source.matches(&column).count(), 1);
         }
         let quote = source_of(BlockBody::Quote(Paragraph { inlines: words() })).unwrap();

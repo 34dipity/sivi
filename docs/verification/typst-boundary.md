@@ -100,6 +100,20 @@ The header has index zero.
 The [deck tests](../../crates/sivi/tests/decks.rs) count header and data cells in the PDF.
 They check the reported width in all three alignments and the row with the largest overflow.
 
+## List items
+
+The [Markdown reader](../../crates/sivi-markdown/src/convert.rs) keeps the source range from the marker through the end of the paragraph.
+The range excludes any nested list.
+
+Each item has a label on the frame around its paragraph.
+A parent item uses an inline [box](https://typst.app/docs/reference/layout/box/) before the child list.
+A separate block would remove the gap before a [tight list](https://typst.app/docs/reference/model/list/#parameters-tight).
+The test `the_parent_paragraph_stops_before_the_nested_list` checks the heights and positions of a paragraph on two lines, two child items, and a sibling.
+
+[E0402](../diagnostics.md#e0402) points to the item with the largest excess width.
+If two items exceed their available widths by the same amount, the report names the first in source order.
+The test `a_wide_list_paragraph_points_only_to_its_item` exercises both cases.
+
 ## Code lines
 The emitter puts each [`raw.line`](https://typst.app/docs/reference/text/raw/#definitions-line) in a box and labels it by its position in the fenced block.
 It gives the block room beyond the slot so a space inside a long line does not break the line.

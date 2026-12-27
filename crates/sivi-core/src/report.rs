@@ -79,22 +79,24 @@ struct Site<'a> {
     boxes: Vec<BlockFrame<'a>>,
 }
 
-enum BlockContent {
+#[derive(Clone, Copy)]
+enum BlockContent<'a> {
     Whole,
+    ListItem(&'a Span),
     TableCell(usize),
     CodeLine(usize),
 }
 
 struct BlockFrame<'a> {
     part: usize,
-    content: BlockContent,
+    content: BlockContent<'a>,
     frame: Rect,
     items: Vec<&'a Leaf>,
 }
 
-struct Excess {
+struct Excess<'a> {
     by: Length,
-    row: Option<usize>,
+    content: BlockContent<'a>,
 }
 
 impl Site<'_> {
@@ -154,23 +156,23 @@ impl Site<'_> {
     /// How far each block passes the two sides of its box together.
     ///
     /// A shape passes a side only beyond `bleed`.
-    fn excesses(&self, bleed: Length, padding: Length) -> BTreeMap<usize, Excess> {
+    fn excesses(&self, bleed: Length, padding: Length) -> BTreeMap<usize, Excess<'_>> {
         let room = self.code_room(padding);
         let mut widest = BTreeMap::new();
         for item in &self.boxes {
             let part = item.part;
             let drawn = Leaf::excess(&item.items, item.frame, bleed);
-            let (by, row) = match item.content {
-                BlockContent::Whole => (drawn, None),
-                BlockContent::TableCell(row) => (drawn, Some(row)),
-                BlockContent::CodeLine(_) => {
-                    (drawn.max(item.frame.size.width.saturating_sub(room)), None)
+            let content = item.content;
+            let by = match content {
+                BlockContent::Whole | BlockContent::TableCell(_) | BlockContent::ListItem(_) => {
+                    drawn
                 }
+                BlockContent::CodeLine(_) => drawn.max(item.frame.size.width.saturating_sub(room)),
             };
             if fit(by, Length::ZERO, EPSILON) != Fit::Fits {
-                let known = widest.entry(part).or_insert(Excess { by, row });
+                let known = widest.entry(part).or_insert(Excess { by, content });
                 if by > known.by {
-                    *known = Excess { by, row };
+                    *known = Excess { by, content };
                 }
             }
         }
@@ -308,6 +310,9 @@ impl<'a> Reporter<'a> {
         let boxes = drawn.filter_map(|(position, (held, drawn))| {
             let (around, part, content) = match held.holds {
                 Held::Block(indexed, part) => (indexed, part, BlockContent::Whole),
+                Held::ListItem(indexed, part, ref span) => {
+                    (indexed, part, BlockContent::ListItem(span))
+                }
                 Held::CodeLine(indexed, part, line) => {
                     (indexed, part, BlockContent::CodeLine(line))
                 }
@@ -514,7 +519,9 @@ impl<'a> Reporter<'a> {
             .filter(|item| item.part == part)
             .filter_map(|item| match item.content {
                 BlockContent::CodeLine(line) => Some((line, item.frame.size.width)),
-                BlockContent::Whole | BlockContent::TableCell(_) => None,
+                BlockContent::Whole | BlockContent::TableCell(_) | BlockContent::ListItem(_) => {
+                    None
+                }
             });
         if let Some((line, width)) = lines.max_by_key(|(_, width)| *width) {
             let room = site.code_room(self.theme.code.padding);
@@ -649,16 +656,16 @@ impl<'a> Reporter<'a> {
                 self.too_many_lines(&site);
             }
         }
-        for (part, Excess { by, row }) in excesses {
+        for (part, Excess { by, content }) in excesses {
             match site.block(part).map(|block| block.body.kind()) {
                 Some(BlockKind::Code) => self.code_width(&site, part, by),
-                _ => self.item_width(&site, part, by, row),
+                _ => self.item_width(&site, part, by, content),
             }
         }
     }
 
     /// The page must contain the full stroke even where a mark can leave its slot.
-    fn page_edges(&mut self, site: &Site<'_>, excesses: &BTreeMap<usize, Excess>) {
+    fn page_edges(&mut self, site: &Site<'_>, excesses: &BTreeMap<usize, Excess<'_>>) {
         let page = Rect::new(Point::default(), self.theme.page.size);
         let mut marks = BTreeMap::new();
         for BlockFrame { part, items, .. } in &site.boxes {
@@ -742,7 +749,9 @@ impl<'a> Reporter<'a> {
                     .resolution_warning(path)?
                     .note(String::from("the theme names the image"))
             }
-            Held::Region(_) | Held::Cell(..) | Held::CodeLine(..) => return None,
+            Held::Region(_) | Held::Cell(..) | Held::CodeLine(..) | Held::ListItem(..) => {
+                return None;
+            }
         };
         Some(warning.on_slide(self.reference(held.slide)?))
     }
@@ -774,7 +783,11 @@ impl<'a> Reporter<'a> {
         let boxes = expected.zip(&self.measured.measurement.boxes).enumerate();
         for (index, (held, placed)) in boxes {
             let decor = match held.holds {
-                Held::Region(_) | Held::Block(..) | Held::Cell(..) | Held::CodeLine(..) => continue,
+                Held::Region(_)
+                | Held::Block(..)
+                | Held::Cell(..)
+                | Held::CodeLine(..)
+                | Held::ListItem(..) => continue,
                 Held::Backdrop(_) => None,
                 Held::Decor(order) => self.decor_of(held.slide, order),
             };
@@ -874,27 +887,33 @@ impl<'a> Reporter<'a> {
         );
     }
 
-    fn item_width(&mut self, site: &Site<'_>, part: usize, by: Length, row: Option<usize>) {
+    fn item_width(&mut self, site: &Site<'_>, part: usize, by: Length, content: BlockContent<'_>) {
         let span = site.block(part).map_or_else(
             || site.first_span(),
-            |block| match (&block.body, row) {
-                (BlockBody::Table(table), Some(index)) => core::iter::once(&table.header)
-                    .chain(&table.rows)
-                    .nth(index)
-                    .map_or(block.span, |line| line.span),
+            |block| match (&block.body, content) {
+                (BlockBody::List(_), BlockContent::ListItem(span)) => *span,
+                (BlockBody::Table(table), BlockContent::TableCell(index)) => {
+                    core::iter::once(&table.header)
+                        .chain(&table.rows)
+                        .nth(index)
+                        .map_or(block.span, |line| line.span)
+                }
                 _ => block.span,
             },
         );
-        let (subject, help) = if row.is_some() {
-            (
+        let (subject, help) = match content {
+            BlockContent::ListItem(_) => (
+                "a list item",
+                "shorten the item or use a master with a wider slot",
+            ),
+            BlockContent::TableCell(_) => (
                 "a table cell",
                 "shorten the entry or use a master with a wider slot",
-            )
-        } else {
-            (
+            ),
+            BlockContent::Whole | BlockContent::CodeLine(_) => (
                 "content",
                 "shorten the text, resize the image, or use a master with a wider slot",
-            )
+            ),
         };
         self.diagnostics.push(
             Diagnostic::new(

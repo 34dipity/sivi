@@ -11,23 +11,23 @@ error[E0402]: content in slot `body` exceeds its available width by 22.480pt
   = note: slide 1, master `right`
   = help: shorten the text, resize the image, or use a master with a wider slot
 
-error[E0402]: content in slot `body` exceeds its available width by 38.558pt
+error[E0402]: a list item in slot `body` exceeds its available width by 38.558pt
  --> ../../fixtures/decks/fail-column-width/deck.md:9:1
   |
 9 | - an_identifier_wider_than_its_column
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
   |
   = note: slide 1, master `right`
-  = help: shorten the text, resize the image, or use a master with a wider slot
+  = help: shorten the item or use a master with a wider slot
 
-error[E0402]: content in slot `body` exceeds its available width by 51.039pt
+error[E0402]: a list item in slot `body` exceeds its available width by 51.039pt
   --> ../../fixtures/decks/fail-column-width/deck.md:11:1
    |
 11 | 1. an_identifier_wider_than_its_column
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
    |
    = note: slide 1, master `right`
-   = help: shorten the text, resize the image, or use a master with a wider slot
+   = help: shorten the item or use a master with a wider slot
 
 error[E0402]: content in slot `body` exceeds its available width by 22.480pt
   --> ../../fixtures/decks/fail-column-width/deck.md:16:1
@@ -38,14 +38,14 @@ error[E0402]: content in slot `body` exceeds its available width by 22.480pt
    = note: slide 2, master `center`
    = help: shorten the text, resize the image, or use a master with a wider slot
 
-error[E0402]: content in slot `body` exceeds its available width by 38.558pt
+error[E0402]: a list item in slot `body` exceeds its available width by 38.558pt
   --> ../../fixtures/decks/fail-column-width/deck.md:18:1
    |
 18 | - an_identifier_wider_than_its_column
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the content is too wide here
    |
    = note: slide 2, master `center`
-   = help: shorten the text, resize the image, or use a master with a wider slot
+   = help: shorten the item or use a master with a wider slot
 
 error[E0402]: content in slot `body` exceeds its available width by 106.516pt
   --> ../../fixtures/decks/fail-column-width/deck.md:20:1
