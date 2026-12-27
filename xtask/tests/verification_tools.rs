@@ -22,3 +22,24 @@ fn the_builder_and_worker_share_the_tool_manifest() {
         assert_eq!(actual, *expected);
     }
 }
+
+#[path = "../build.rs"]
+pub mod builder;
+
+#[test]
+fn a_build_needs_complete_and_well_formed_pins() {
+    let source = include_str!("../../verification/tools.toml");
+    builder::settings(source).unwrap();
+    builder::settings(&format!("{source}\nEXTRA_VERSION = \"0.0.1\"\n")).unwrap_err();
+    for line in source.lines().filter(|line| line.contains(" = ")) {
+        let (name, _) = line.split_once(" = ").unwrap();
+        assert!(
+            builder::settings(&source.replace(line, "")).is_err(),
+            "{name}"
+        );
+        for invalid in ["", "latest", "1.0\\nrustc-env=OTHER", "../image"] {
+            let changed = source.replace(line, &format!("{name} = \"{invalid}\""));
+            assert!(builder::settings(&changed).is_err(), "{name} = {invalid}");
+        }
+    }
+}
