@@ -1606,6 +1606,71 @@ mod tests {
     }
 
     #[test]
+    fn only_the_last_fields_clear_of_the_foreground_follow_the_content() {
+        use crate::theme::{Field, Layer};
+
+        let mut deck = sample();
+        deck.head.author = Some(crate::text::ShortText::new("Lee").unwrap());
+        let end = 2 * HEIGHT_MILLIPOINTS;
+        let byline = |y| Decor::Field {
+            region: region(y),
+            text: style("meta"),
+            align: Align::Left,
+            field: Field::Author,
+        };
+        let line = Decor::Rect {
+            region: region(end),
+            color: style("ink"),
+        };
+        let picture = Decor::Image {
+            region: region(end),
+            path: String::from("tide.svg"),
+        };
+        let title = Held::Region(RegionIndex(0));
+        let body = Held::Region(RegionIndex(1));
+        let (first, second, third) = (Held::Decor(0), Held::Decor(1), Held::Decor(2));
+        let cases = [
+            (vec![byline(end)], vec![title, body, first], 0),
+            (vec![byline(end - 1)], vec![first, title, body], 0),
+            (
+                vec![byline(end), picture],
+                vec![first, second, title, body],
+                2,
+            ),
+            (
+                vec![byline(end), line, byline(end + 1)],
+                vec![first, second, title, body, third],
+                2,
+            ),
+        ];
+        for (decor, order, graphics) in cases {
+            let mut theme = theme();
+            let page = theme.masters.last_mut().unwrap();
+            page.decor = decor;
+            page.slots.push(Slot {
+                region: region(end + 2),
+                layer: Layer::Back,
+                accepts: BlockKindSet::EMPTY.with(crate::ir::BlockKind::Image),
+                ..slot("backdrop")
+            });
+            let bound = bind(&deck, &theme).unwrap();
+            let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+            let label = |held| emitted.expected.find(SlideIndex(0), held).unwrap().0;
+            assert_eq!(label(first), BoxIndex(0));
+            let positions = order.into_iter().map(|held| {
+                let name = crate::protocol::BoxLabel::new(label(held));
+                let marker = alloc::format!("<{name}>");
+                emitted.source.as_str().find(&marker).unwrap()
+            });
+            assert!(positions.is_sorted());
+            assert_eq!(
+                emitted.source.as_str().matches("kind: \"other\"").count(),
+                graphics
+            );
+        }
+    }
+
+    #[test]
     fn a_page_number_takes_the_alignment_of_its_decor_and_not_of_its_text_style() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
