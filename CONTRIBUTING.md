@@ -33,7 +33,7 @@ The workflow also runs native tests on `macos-26` and `windows-2025`.
 The workflow publishes nothing, and a failed or inconclusive check blocks release acceptance.
 Use `workflow_dispatch` to run the release checks independently of tags and pull requests.
 
-The [proof inventory](docs/verification/proofs.md) lists Kani, Verus, model checks, Miri, fuzz corpus replays, mutation testing, and each negative control.
+The [proof inventory](docs/verification/proofs.md) lists Kani, Quint, Miri, fuzz corpus replays, mutation testing, and each negative control.
 The project prepares and runs the tools and their Rust toolchains in pinned containers with resource limits.
 
 ## Native archives

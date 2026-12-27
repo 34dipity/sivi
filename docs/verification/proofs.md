@@ -7,7 +7,7 @@ Push hooks and pull-request CI run only the fast gate.
 The [focused workflow](../../CONTRIBUTING.md#on-demand-heavy-checks) runs one verifier without qualifying a release.
 Unrun heavy checks remain unverified until a candidate run supplies their evidence.
 
-The [structure check](../../xtask/src/structure.rs) compares the manifest with the Kani harnesses and Verus specifications in each rule module.
+The [structure check](../../xtask/src/structure.rs) compares the manifest with the Kani harnesses in each rule module.
 The staged check and the Kani worker use the same comparison.
 Both checks reject an empty set of rule modules.
 Each rule module needs one Kani declaration.
@@ -15,7 +15,6 @@ The [native tests](../adr/one-kani-control-for-the-rule-suite.md) check fixed in
 Each rule module must define an enabled `rejects_*` unit test.
 The check excludes ignored tests and tests inside `#[cfg(kani)]` modules.
 Each harness needs a contract, an input domain, and a bound.
-Every Verus specification needs a contract.
 Reviewers check whether each description matches the proof.
 
 The [tool manifest](../../verification/tools.toml) pins the releases, base images, and archive checksums.
@@ -24,7 +23,6 @@ Renovate proposes updates for review.
 For base images, update the `FROM` instructions and the manifest together.
 The native tests require identical image names, tags, and digests.
 When a release changes, check its archive checksum and any required Rust toolchain.
-For Verus, also check the full commit ID.
 Run the affected verifiers before merging.
 
 The [Rust recipe](../../xtask/proofs/rust/Dockerfile) has a [build stage for each verifier](../adr/independent-verifier-stages.md).
@@ -42,8 +40,12 @@ Run the hosted Quint check before merging the update.
 
 Kani checks each rule module's symbolic harnesses and declared covers.
 The [negative fixture](../../xtask/proofs/kani-negative/src/lib.rs) must fail on `NEGATIVE_FIXTURE_CONTROL`.
-Verus checks the functions listed under `verus` for inputs of any size with `--no-cheating`.
-The specification in `xtask/proofs/verus-negative` states the opposite of its function.
+
+[Split decisions](../../crates/sivi-core/src/split_rules.rs) accept a slice or an [exact-size iterator](https://doc.rust-lang.org/core/iter/trait.ExactSizeIterator.html) of nondecreasing bottom edges.
+Kani checks one step at every index and checks complete sequences through six units.
+The [loop bound](https://model-checking.github.io/kani/tutorial-loop-unwinding.html) limits the sequence claim.
+A native test uses 131,073 units and checks how much input remains after each stop.
+Long examples leave other lengths unproved.
 
 Quint checks binder and interface invariants, state counts, witnesses, and traces.
 The negative controls are `binder_probe` and `ui_probe`.
@@ -100,25 +102,56 @@ The interface must keep quitting one key away, run one build at a time, and keep
 
 ## What each rule module proves
 
-| Module | Bounded Kani proofs | Unbounded Verus proofs |
-| --- | --- | --- |
-| `fit_rules` | the exact excess test and monotonicity of `fit` for all signed lengths and nonnegative tolerances, `overrun` at both ends of boxes within `BOUND`, and the exact difference for `pages` | `fit` agrees with the tolerance comparison for differences that fit in a signed length |
-| `split_rules` | the longest fitting prefix for up to six parts | the longest fitting prefix for any number of parts |
-| `geometry_rules` | three regions in either layer: a layout is valid exactly when no region is degenerate or outside and no two front regions overlap, so a backdrop may lie under anything; overlap is symmetric | — |
-| `escape_rules` | every character's spelling reads back to the character and holds no raw control character or quote | — |
-| `softbreak_rules` | a soft break vanishes exactly between two East Asian characters, for every pair | — |
-| `deck_rules` | a line is a separator, a code fence, a key and value, a blank, or content exactly as the deck format says; a fence closes only with its marker at its length or more; a table row declares its cells as GFM counts them, for lines of up to six bytes | — |
-| `front_matter_rules` | identifiers, dates, and language tags follow their grammars, complete for dates and tags and up to seven bytes for identifiers; every key is allowed exactly where it belongs | — |
-| `subset_rules` | what passes is exactly the Markdown subset, and raw markup never does, for every node kind | — |
-| `theme_rules` | section numbers are one to their count each once; a `follows` chain ends inside its master or the fault is named, for three slots; a backdrop is exactly a flow slot of one image, over every binding, set of kinds, and capacity; a line box fits exactly when the pitch covers the face | — |
-| `slot_rules` | a slot admits a block exactly when the kind and every measure fit; the follower of the last slot comes first and the first flow slot otherwise, for three slots | — |
-| `master_rules` | the edit distance is zero only between equal names, symmetric, and bounded, for names of up to four bytes | — |
-| `publish_rules` | Kani checks the order of sync and rename, termination from each stage, and cleanup on failure. | None |
-| `home_rules` | the data directory stands on the first usable variable in precedence, with the tail its base owns, and an empty variable never names a directory, for every combination of unset, empty, and set variables on either kind of host | — |
-| `mark_rules` | an opacity has an alpha exactly within clear to solid, the byte nearest to the exact scaling, never decreasing as the opacity grows, with clear and solid at the ends, for every pair of opacities | — |
-| `color_rules` | the light table rises and every channel reads back; every color has a luminance within one; the ratio of any two luminances lies from one to twenty-one and is one for equal luminances; a channel over another lies between the two and is either one at the ends; the symmetry of a contrast and the Oklab form of every gray are held by tests, since the root searches lie beyond the solver's budget | — |
-| `palette_rules` | the hues of every harmony lie within the turn, start at the seed, read as the harmony says, and form at most three families; three hues form at least one family and at most three, one when they lie within the span | — |
-| `ui_rules` | both streams must be terminals before the interface opens; the quit key leaves every state quitting; a build starts only when none runs or the one that ran has ended; every selection stays within its count after every event, over every state and event | — |
+### Layout
+
+`fit_rules` checks excess and monotonicity over all signed lengths and nonnegative tolerances.
+It also checks both ends of boxes within `BOUND` and the exact difference between page counts.
+`split_rules` checks one split decision at every index and the longest fitting prefix through six units.
+`geometry_rules` checks three regions in either layer.
+Each region must have area and fit the page.
+Overlap is symmetric and a backdrop can lie under any region.
+Two front regions must never overlap.
+
+### Input
+
+`escape_rules` round-trips each character without exposing raw control characters or quotes.
+`softbreak_rules` removes a soft break exactly between two East Asian characters.
+`deck_rules` classifies separators, code fences, key-value pairs, blanks and content on lines of up to six bytes.
+It checks matching fence closures and cell counts under GitHub Flavored Markdown.
+`front_matter_rules` checks dates, language tags, identifiers through seven bytes, and the permitted context for each key.
+`subset_rules` checks membership in the Markdown subset for every node kind and rejects raw markup.
+
+### Themes
+
+`theme_rules` checks consecutive section numbers without repeats and follows slot references to termination or a named fault for three slots.
+It checks that each backdrop holds one image in a flow slot and that the line pitch accommodates the font.
+`slot_rules` admits blocks exactly when the kind and measures fit.
+For three slots, the follower of the last slot takes priority over the first flow slot.
+`master_rules` checks edit distance for names through four bytes.
+The distance stays symmetric and reaches zero only for equal names.
+It lies between the length difference and the length of the longer name.
+
+### Color
+
+`mark_rules` checks that alpha rounds to the nearest byte and never decreases from clear to solid.
+`color_rules` checks a rising light table, channel round trips, and luminance from zero to one.
+Contrast ranges from 1 to 21 and equals 1 for equal luminances.
+Channel blends stay between their inputs and match each endpoint at the corresponding opacity limit.
+`palette_rules` checks harmony within a turn from the seed, at most three families, and symmetric hue distances of at most half a turn.
+Three hues within the span of the first form one family.
+
+### Publication and interaction
+
+`publish_rules` checks sync before rename, termination from each stage, and cleanup on failure.
+`home_rules` checks that the first usable variable determines the directory and the suffix for each host.
+The cases include unset, empty, and populated variables.
+`ui_rules` requires terminal input and output before opening.
+It checks that quitting persists, builds never overlap, and selections remain valid after every event in every state.
+
+### Native checks
+
+Native tests check contrast symmetry and the Oklab representation of gray.
+The root searches exceed the solver budget.
 
 The [publication tests](../../crates/sivi/src/publish.rs) interrupt the file operations after creation, writing, sync, and rename.
 The target holds the old bytes until the rename and the complete replacement afterward.
@@ -147,14 +180,16 @@ Both call the same [parser checks](../../fuzz/fuzz_targets/).
 When adding a target, include its name in a native test group and [register its check](../../fuzz/replay.rs).
 The worker replays the product inputs before checking the fixture panic.
 
-| Target | Entry point | Properties |
-| --- | --- | --- |
-| `deck_scanner` | `sivi_markdown::scanner::parse` | no panic; every slide's text covers exactly the lines it spans; the scan is deterministic |
-| `front_matter` | `sivi_core::front_matter::parse` | no panic; a refusal names a diagnostic |
-| `markdown_ir` | `sivi_markdown::parse` | no panic; the model is withheld exactly on an error; slides are numbered in order; the parse is deterministic |
-| `theme_units` | `sivi_theme::units::parse` | no panic; a unit that reads prints back to text that reads to the same unit |
-| `theme_toml` | `sivi_theme::parse` | no panic; a theme that loads has masters with slots; a refusal names a diagnostic; the load is deterministic |
-| `image_header` | `sivi_core::image::dimensions` | no panic; a header reads the same twice; a header that names pixels holds more than a signature |
-| `schemes_toml` | `sivi_theme::schemes::parse` | no panic; every accepted entry is found by its slug and spells its colors as `#rrggbb`; a refusal names a reason; the read is deterministic |
+Each target must finish without a panic.
 
-The Typst layout engine is an external boundary; `docs/verification/typst-boundary.md` lists the assumptions and the tests that keep them.
+`deck_scanner` checks that `sivi_markdown::scanner::parse` returns the same result on each run and each slide covers its exact line span.
+`front_matter` requires a diagnostic when `sivi_core::front_matter::parse` rejects input.
+`markdown_ir` checks that `sivi_markdown::parse` returns consistent results, numbers slides in order, and withholds the model exactly on error.
+
+`theme_units` checks that `sivi_theme::units::parse` reads a printed unit back to the same value.
+`theme_toml` checks that `sivi_theme::parse` returns consistent results and either supplies masters with slots or reports a diagnostic.
+
+`image_header` checks that `sivi_core::image::dimensions` reads the same dimensions twice and requires more than a signature to report pixels.
+`schemes_toml` checks deterministic results from `sivi_theme::schemes::parse`, lookup by slug, `#rrggbb` colors, and a reason for each rejection.
+
+The [Typst boundary](typst-boundary.md) describes the layout assumptions and their tests.
