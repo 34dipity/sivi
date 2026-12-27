@@ -250,6 +250,25 @@ fn a_word_crossing_a_column_boundary_fails_in_every_alignment() {
 }
 
 #[test]
+fn a_wide_table_entry_points_to_its_row_in_the_deck() {
+    let directory = table_deck("---:", &"N".repeat(24), &"W".repeat(28)).unwrap();
+    let outcome = run(&Request {
+        deck: &directory.path().join("deck.md"),
+        theme: Some("plain"),
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    });
+    let span = outcome
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == Code::HorizontalOverflow)
+        .and_then(|diagnostic| diagnostic.primary.as_ref())
+        .map(|label| label.span);
+    assert_eq!(span.map(|s| (s.start.line, s.end.line)), Some((10, 10)));
+}
+
+#[test]
 fn a_wide_code_line_does_not_push_the_last_line_out_of_the_slot() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("deck.md");

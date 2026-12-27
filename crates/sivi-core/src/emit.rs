@@ -942,8 +942,15 @@ impl Emitter<'_> {
         }
     }
 
-    fn cell(&mut self, outer: ExpectedBox, content: &str) -> String {
-        let label = self.promise(outer);
+    fn cell(&mut self, outer: ExpectedBox, row: usize, content: &str) -> String {
+        let Held::Block(region, part) = outer.holds else {
+            self.internal(String::from("a table cell has no enclosing block"));
+            return String::new();
+        };
+        let label = self.promise(ExpectedBox {
+            holds: Held::Cell(region, part, row),
+            ..outer
+        });
         format!("[#block({content}) <{label}>]")
     }
 
@@ -964,13 +971,13 @@ impl Emitter<'_> {
             let inner = self.inlines(cell);
             let weight = theme.tables.header_weight.value();
             let content = format!("text(weight: {weight}, {inner})");
-            header.push(self.cell(outer, &content));
+            header.push(self.cell(outer, 0, &content));
         }
         let mut cells = alloc::vec![line.clone()];
-        for row in &table.rows {
+        for (index, row) in table.rows.iter().enumerate() {
             for cell in &row.cells {
                 let content = self.inlines(cell);
-                cells.push(self.cell(outer, &content));
+                cells.push(self.cell(outer, index.saturating_add(1), &content));
             }
             cells.push(line.clone());
         }

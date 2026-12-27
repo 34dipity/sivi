@@ -45,8 +45,19 @@ struct Site<'a> {
     measure: &'a RegionMeasure,
     /// The frame that the content got on the page.
     frame: Rect,
-    /// The box of each block: the position of the block, its frame, and the items it drew.
-    boxes: Vec<(usize, Rect, Vec<&'a Leaf>)>,
+    boxes: Vec<BlockFrame<'a>>,
+}
+
+struct BlockFrame<'a> {
+    part: usize,
+    row: Option<usize>,
+    frame: Rect,
+    items: Vec<&'a Leaf>,
+}
+
+struct Excess {
+    by: Length,
+    row: Option<usize>,
 }
 
 impl Site<'_> {
@@ -106,20 +117,25 @@ impl Site<'_> {
     /// How far each block passes the two sides of its box together.
     ///
     /// A shape passes a side only beyond `bleed`.
-    fn excesses(&self, bleed: Length, padding: Length) -> BTreeMap<usize, Length> {
+    fn excesses(&self, bleed: Length, padding: Length) -> BTreeMap<usize, Excess> {
         let natural = self.measure.natural_widths.iter().map(|(part, width)| {
             let part = usize::try_from(*part).unwrap_or(usize::MAX);
-            (part, width.saturating_sub(self.code_room(padding)))
+            (part, width.saturating_sub(self.code_room(padding)), None)
         });
-        let drawn = self
-            .boxes
-            .iter()
-            .map(|(part, frame, items)| (*part, Leaf::excess(items, *frame, bleed)));
+        let drawn = self.boxes.iter().map(|item| {
+            (
+                item.part,
+                Leaf::excess(&item.items, item.frame, bleed),
+                item.row,
+            )
+        });
         let mut widest = BTreeMap::new();
-        for (part, by) in natural.chain(drawn) {
+        for (part, by, row) in natural.chain(drawn) {
             if fit(by, Length::ZERO, EPSILON) != Fit::Fits {
-                let known = widest.entry(part).or_insert(by);
-                *known = by.max(*known);
+                let known = widest.entry(part).or_insert(Excess { by, row });
+                if by > known.by {
+                    *known = Excess { by, row };
+                }
             }
         }
         widest
@@ -254,12 +270,19 @@ impl<'a> Reporter<'a> {
         let (index, placed) = expected.find(measure.slide, Held::Region(measure.region))?;
         let drawn = expected.boxes.iter().zip(&measurement.boxes).enumerate();
         let boxes = drawn.filter_map(|(position, (held, drawn))| {
-            let Held::Block(around, part) = held.holds else {
-                return None;
+            let (around, part, row) = match held.holds {
+                Held::Block(indexed, part) => (indexed, part, None),
+                Held::Cell(indexed, part, row) => (indexed, part, Some(row)),
+                Held::Region(_) | Held::Backdrop(_) | Held::Decor(_) => return None,
             };
             let own = held.slide == measure.slide && around == measure.region;
             let items = self.items.get(&Some(BoxIndex(position)));
-            own.then(|| (part, drawn.frame, items.cloned().unwrap_or_default()))
+            own.then(|| BlockFrame {
+                part,
+                row,
+                frame: drawn.frame,
+                items: items.cloned().unwrap_or_default(),
+            })
         });
         Some(Site {
             slide,
@@ -586,19 +609,19 @@ impl<'a> Reporter<'a> {
                 self.too_many_lines(&site);
             }
         }
-        for (part, by) in excesses {
+        for (part, Excess { by, row }) in excesses {
             match site.block(part).map(|block| block.body.kind()) {
                 Some(BlockKind::Code) => self.code_width(&site, part, by),
-                _ => self.item_width(&site, part, by),
+                _ => self.item_width(&site, part, by, row),
             }
         }
     }
 
     /// The page must contain the full stroke even where a mark can leave its slot.
-    fn page_edges(&mut self, site: &Site<'_>, excesses: &BTreeMap<usize, Length>) {
+    fn page_edges(&mut self, site: &Site<'_>, excesses: &BTreeMap<usize, Excess>) {
         let page = Rect::new(Point::default(), self.theme.page.size);
         let mut marks = BTreeMap::new();
-        for (part, _, items) in &site.boxes {
+        for BlockFrame { part, items, .. } in &site.boxes {
             if excesses.contains_key(part) {
                 continue;
             }
@@ -681,7 +704,7 @@ impl<'a> Reporter<'a> {
         let boxes = expected.zip(&self.measured.measurement.boxes).enumerate();
         for (index, (held, placed)) in boxes {
             let decor = match held.holds {
-                Held::Region(_) | Held::Block(..) => continue,
+                Held::Region(_) | Held::Block(..) | Held::Cell(..) => continue,
                 Held::Backdrop(_) => None,
                 Held::Decor(order) => self.decor_of(held.slide, order),
             };
@@ -781,10 +804,17 @@ impl<'a> Reporter<'a> {
         );
     }
 
-    fn item_width(&mut self, site: &Site<'_>, part: usize, by: Length) {
-        let span = site
-            .block(part)
-            .map_or_else(|| site.first_span(), |block| block.span);
+    fn item_width(&mut self, site: &Site<'_>, part: usize, by: Length, row: Option<usize>) {
+        let span = site.block(part).map_or_else(
+            || site.first_span(),
+            |block| match (&block.body, row) {
+                (BlockBody::Table(table), Some(index)) => core::iter::once(&table.header)
+                    .chain(&table.rows)
+                    .nth(index)
+                    .map_or(block.span, |line| line.span),
+                _ => block.span,
+            },
+        );
         self.diagnostics.push(
             Diagnostic::new(
                 Code::HorizontalOverflow,
