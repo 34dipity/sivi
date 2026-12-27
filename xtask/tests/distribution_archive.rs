@@ -149,6 +149,37 @@ fn extraction_requires_the_exact_paths_permissions_and_bytes() {
 }
 
 #[test]
+fn corrupt_payloads_and_conflicting_local_names_invalidate_the_archive() {
+    use std::io::Cursor;
+    use xtask::dist::{encode, unpack};
+    for target in Target::ALL {
+        let expected = sample_entries(target).unwrap();
+        let bytes = encode(target, &expected).unwrap();
+        let directory = unpack(target, &bytes, &expected).unwrap();
+        let name = target.executable_name();
+        assert_eq!(
+            xtask::fs::read(&directory.path().join(name)).unwrap(),
+            expected[name]
+        );
+
+        let mut archive = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        let entry = archive.by_name(name).unwrap();
+        let start = usize::try_from(entry.data_start().unwrap()).unwrap();
+        let header = usize::try_from(entry.header_start()).unwrap();
+        let mut corrupt = bytes.clone();
+        corrupt[start] ^= 0xff;
+        unpack(target, &corrupt, &expected).unwrap_err();
+        let mut local_name = bytes.clone();
+        let offset = local_name[header..start]
+            .windows(name.len())
+            .position(|word| word == name.as_bytes())
+            .unwrap();
+        local_name[header + offset] = b'x';
+        unpack(target, &local_name, &expected).unwrap_err();
+    }
+}
+
+#[test]
 fn archive_entries_require_the_executable_and_each_kind_of_license() {
     use std::collections::BTreeMap;
     use xtask::dist::archive_files;
