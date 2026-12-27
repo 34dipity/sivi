@@ -15,7 +15,7 @@ use crate::mark_rules;
 use crate::measure::{Expected, ExpectedBox, ExpectedRegion, Held};
 use crate::protocol::{
     BOX_PREFIX, BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex,
-    SLIDE_KEY, SlideIndex, SlideLabel, WIDTHS_KEY,
+    SLIDE_KEY, SlideIndex, SlideLabel,
 };
 use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
@@ -126,13 +126,6 @@ const SHADOW_BANDS: i64 = 3;
 const FULL: &str = "100%";
 /// The scrim at its clear end.
 const CLEAR: Thousandths = Thousandths(0);
-
-/// One part of a region's content, measured on its own for the split suggestion.
-struct Part {
-    code: String,
-    /// The label of the marker that records the width of each line in a code block.
-    code_label: Option<String>,
-}
 
 /// One bound region to place.
 #[derive(Clone, Copy)]
@@ -629,9 +622,8 @@ impl Emitter<'_> {
                 holds: Held::Block(region_index, parts.len()),
                 bounds: slot.region,
             };
-            if let Some(mut part) = self.part(placed, slot, block, sole) {
-                part.code = self.held(placed, &part.code);
-                parts.push(part);
+            if let Some(content) = self.part(placed, slot, block, sole) {
+                parts.push(self.held(placed, &content));
             }
         }
         let Ok(split_points) = u32::try_from(parts.len()) else {
@@ -645,11 +637,6 @@ impl Emitter<'_> {
         let (width, height) = (bounds.size.width, bounds.size.height);
         let gap = self.gap(slot);
         let label = MeasureLabel::new(slide_index, region_index);
-        let codes: Vec<&str> = parts.iter().map(|part| part.code.as_str()).collect();
-        let widths: Vec<&str> = parts
-            .iter()
-            .map(|part| part.code_label.as_deref().unwrap_or("none"))
-            .collect();
         let factor = shift_factor(slot.valign);
         let held = self.promise(ExpectedBox {
             slide: slide_index,
@@ -657,11 +644,10 @@ impl Emitter<'_> {
             bounds,
         });
         self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}, stack(dir: ttb, spacing: {gap}, ..parts.slice(0, k))).height)\n    let widths = ({},)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height, {PREFIXES_KEY}: prefixes, {WIDTHS_KEY}: widths)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let parts = ({},)\n  let body = stack(dir: ttb, spacing: {gap}, ..parts)\n  context {{\n    let m = measure(width: {width}, body)\n    let prefixes = range(1, parts.len() + 1).map(k => measure(width: {width}, stack(dir: ttb, spacing: {gap}, ..parts.slice(0, k))).height)\n    let shift = calc.max(0pt, ({height} - m.height) * {factor})\n    [#metadata(({REQUIRED_KEY}: m.height, {PREFIXES_KEY}: prefixes)) <{label}>]\n    place(top + left, dy: shift, [#block(width: {width}, body) <{held}>])\n  }}\n}}))\n",
             bounds.origin.x,
             bounds.origin.y,
-            codes.join(", "),
-            widths.join(", ")
+            parts.join(", ")
         ));
         self.expected.regions.push(ExpectedRegion {
             slide: slide_index,
@@ -670,7 +656,13 @@ impl Emitter<'_> {
         });
     }
 
-    fn part(&mut self, outer: ExpectedBox, slot: &Slot, block: &Block, sole: bool) -> Option<Part> {
+    fn part(
+        &mut self,
+        outer: ExpectedBox,
+        slot: &Slot,
+        block: &Block,
+        sole: bool,
+    ) -> Option<String> {
         let theme = self.theme;
         let Some(style) = theme.text_style(&slot.text) else {
             self.internal(format!(
@@ -679,7 +671,6 @@ impl Emitter<'_> {
             ));
             return None;
         };
-        let mut code_label = None;
         let code = match &block.body {
             BlockBody::Heading(heading) => self.heading(slot, style, heading),
             BlockBody::Paragraph(paragraph) => {
@@ -690,11 +681,7 @@ impl Emitter<'_> {
                 let inner = self.list(outer, list);
                 self.styled(style, slot.align, &inner)
             }
-            BlockBody::Code(code) => {
-                let (placed, label) = self.code(outer, style, code);
-                code_label = Some(label);
-                placed
-            }
+            BlockBody::Code(code) => self.code(outer, style, code),
             BlockBody::Quote(paragraph) => self.quote(outer, style, slot.align, paragraph),
             BlockBody::Image(image) => self.image(image, &slot.image, slot.region, sole),
             BlockBody::Table(table) => {
@@ -709,7 +696,7 @@ impl Emitter<'_> {
                 self.styled(table_style, slot.align, &inner)
             }
         };
-        Some(Part { code, code_label })
+        Some(code)
     }
 
     fn heading(&mut self, slot: &Slot, style: &TextStyle, heading: &Heading) -> String {
@@ -786,12 +773,7 @@ impl Emitter<'_> {
             }));
     }
 
-    fn code(
-        &mut self,
-        outer: ExpectedBox,
-        style: &TextStyle,
-        code: &CodeBlock,
-    ) -> (String, String) {
+    fn code(&mut self, outer: ExpectedBox, style: &TextStyle, code: &CodeBlock) -> String {
         let theme = self.theme;
         let leading = self.leading(
             theme.code.font.primary(),
@@ -819,9 +801,8 @@ impl Emitter<'_> {
         });
         // The raw element sets its own font, so only a show-set rule reaches it.
         let first = self.expected.boxes.len();
-        let label = format!("<sivi-code-{first}>");
         let rules = format!(
-            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw: it => context [#metadata(({WIDTHS_KEY}: it.lines.map(line => measure(line).width))) {label}#it]; show raw.line: it => [#box(it)#label(\"{BOX_PREFIX}\" + str({first} + it.number - 1))];{scheme_rule}",
+            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw.line: it => [#box(it)#label(\"{BOX_PREFIX}\" + str({first} + it.number - 1))];{scheme_rule}",
             self.families(&theme.code.font),
             theme.code.size
         );
@@ -833,12 +814,9 @@ impl Emitter<'_> {
             .join("\n");
         self.code_labels(outer, &text);
         let raw = format!("raw(block: true{lang}, {})", lit(&text));
-        (
-            format!(
-                "{{ {rules} block(width: 100%, fill: {background}, inset: {}, block(width: {UNCUT}, {raw})) }}",
-                theme.code.padding
-            ),
-            label,
+        format!(
+            "{{ {rules} block(width: 100%, fill: {background}, inset: {}, block(width: {UNCUT}, {raw})) }}",
+            theme.code.padding
         )
     }
 
@@ -1874,13 +1852,21 @@ mod tests {
             };
             let bound = bind(&deck, &theme).unwrap();
             let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
-            let inner = emitted.expected.boxes.iter().filter(|item| {
-                !matches!(
-                    item.holds,
-                    Held::Region(_) | Held::Block(..) | Held::Decor(_)
-                )
-            });
-            assert_eq!(inner.count(), lines);
+            let declared = emitted
+                .expected
+                .boxes
+                .iter()
+                .filter_map(|item| {
+                    let Held::CodeLine(_, _, line) = item.holds else {
+                        return None;
+                    };
+                    Some(line)
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(declared, (0..lines).collect::<Vec<_>>());
+            let source = emitted.source.as_str();
+            assert!(!source.contains("measure(line)"));
+            assert!(!source.contains("widths:"));
         }
     }
 
