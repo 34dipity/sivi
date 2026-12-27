@@ -53,6 +53,8 @@ The fast gate runs the [publication tests](../crates/sivi/src/publish.rs) on an 
 Pull-request CI repeats only the fast gate on `ubuntu-26.04`.
 The `required` job judges the results in the workflow itself, without a checkout or a build.
 The [release workflow](../.github/workflows/release-check.yml) splits the candidate checks into independent jobs.
+Each Rust verification job builds the [target stage](adr/independent-verifier-stages.md) for its verifier and shares the worker recipe.
+Quint uses a separate image.
 Each verifier has a [time budget](adr/one-budget-per-verifier.md) that starts when the image is ready.
 The workflow adds native macOS and Windows tests and requires every job to pass before `release-success` can qualify a candidate.
 It publishes nothing.
