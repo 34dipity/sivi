@@ -10,7 +10,6 @@ doc-valid-idents = [
   "GFM",
   "Typst",
   "Kani",
-  "Verus",
   "Quint",
   "OpenType",
   "TrueType",

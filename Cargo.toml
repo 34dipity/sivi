@@ -14,12 +14,7 @@ readme = "README.md"
 unsafe_code = "forbid"
 non_ascii_idents = "deny"
 unfulfilled_lint_expectations = "deny"
-unexpected_cfgs = { level = "deny", check-cfg = [
-  'cfg(kani)',
-  'cfg(verus_keep_ghost)',
-  'cfg(verus_keep_ghost_body)',
-  'cfg(verus_only)',
-] }
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(kani)'] }
 
 unused = { level = "deny", priority = -1 }
 future_incompatible = { level = "deny", priority = -1 }
