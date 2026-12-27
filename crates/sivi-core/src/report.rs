@@ -410,8 +410,16 @@ impl<'a> Reporter<'a> {
         }
     }
 
-    /// The masters whose slot of the same binding would hold `site`'s content.
+    /// Suggest a master for the blocks in the measured slot.
     fn roomier(&self, site: &Site<'_>, required: Length) -> Vec<String> {
+        let destination = if site.region.blocks.len() == site.slide.blocks.len() {
+            String::new()
+        } else {
+            format!(
+                " on a separate slide for the blocks in `{}`",
+                site.slot.name
+            )
+        };
         let mut found = Vec::new();
         for master in &self.theme.masters {
             if master.name != site.master.name
@@ -419,7 +427,7 @@ impl<'a> Reporter<'a> {
                 && slot.region.size.height >= required
             {
                 found.push(format!(
-                    "master `{}` has the slot `{}` of {} that holds it",
+                    "try master `{}` with slot `{}` ({} high){destination}",
                     master.name, slot.name, slot.region.size.height
                 ));
             }
@@ -427,7 +435,7 @@ impl<'a> Reporter<'a> {
         found
     }
 
-    fn vertical_overflow(&mut self, site: &Site<'_>, by: Length) {
+    fn vertical_overflow(&mut self, site: &Site<'_>, by: Length, roomier: Vec<String>) {
         let required = site.measure.required;
         let bounds = site.bounds;
         let mut diagnostic = Diagnostic::new(
@@ -482,12 +490,8 @@ impl<'a> Reporter<'a> {
                 ));
             }
         }
-        let roomier = self.roomier(site, required);
         if roomier.is_empty() {
-            diagnostic = diagnostic.help(format!(
-                "no master in theme `{}` has a slot of {required} or more for this content; split the slide",
-                self.theme.name
-            ));
+            diagnostic = diagnostic.help(String::from("shorten the content or split the slide"));
         }
         for line in roomier {
             diagnostic = diagnostic.help(line);
@@ -623,7 +627,14 @@ impl<'a> Reporter<'a> {
         }
         let excesses = site.excesses(bleed(self.theme), self.theme.code.padding);
         match fit(measure.required, site.bounds.size.height, EPSILON) {
-            Fit::Overflows { by } => self.vertical_overflow(&site, by),
+            Fit::Overflows { by } => {
+                let roomier = if excesses.is_empty() {
+                    self.roomier(&site, measure.required)
+                } else {
+                    Vec::new()
+                };
+                self.vertical_overflow(&site, by, roomier);
+            }
             Fit::Fits => {
                 self.page_edges(&site, &excesses);
                 let images_only = (0..site.region.blocks.len()).all(|part| {
@@ -1402,7 +1413,7 @@ mod tests {
             overflow
                 .helps
                 .iter()
-                .any(|help| help.contains("master `wide` has the slot `body` of 540.000pt")),
+                .any(|help| help == "try master `wide` with slot `body` (540.000pt high)"),
             "{:?}",
             overflow.helps
         );
@@ -2069,7 +2080,7 @@ mod tests {
         helps
             .iter()
             .filter_map(|help| {
-                help.strip_prefix("master `")
+                help.strip_prefix("try master `")
                     .and_then(|rest| rest.split_once('`'))
                     .map(|(name, _)| String::from(name))
             })
