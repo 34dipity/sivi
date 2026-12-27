@@ -16,7 +16,7 @@ use crate::protocol::{BoxIndex, MeasureLabel, RegionIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
 use crate::theme::{Binding, Decor, Master, Slot, Theme, VerticalAlign};
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -837,6 +837,37 @@ impl<'a> Reporter<'a> {
         }
     }
 
+    /// One line can contain several text runs with the same baseline.
+    fn baselines(&mut self) {
+        let Measured {
+            expected,
+            measurement,
+        } = self.measured;
+        let mut reported = BTreeSet::new();
+        for text in measurement
+            .leaves
+            .iter()
+            .filter(|item| item.kind == ItemKind::Text)
+        {
+            let Some(index) = text.owner else { continue };
+            let (Some(held), Some(placed)) =
+                (expected.boxes.get(index.0), measurement.boxes.get(index.0))
+            else {
+                continue;
+            };
+            if matches!(held.holds, Held::Region(_)) {
+                continue;
+            }
+            let by = overrun(text.extent, placed.frame).height;
+            let y = text.extent.origin.y;
+            if by > EPSILON && reported.insert((index, y)) {
+                let message = format!("a text baseline at y = {y} lies {by} outside its frame");
+                let found = Diagnostic::new(Code::OracleDisagreement, message);
+                self.show(Some(held.slide), found.help(String::from(DEFECT)));
+            }
+        }
+    }
+
     /// Reports the first item that belongs to no block and to no decor, because the emitter labels each of them.
     fn unowned(&mut self) {
         let Measured {
@@ -1003,6 +1034,7 @@ pub fn diagnose(
     reporter.regions();
     reporter.unmeasured();
     reporter.unowned();
+    reporter.baselines();
     for image in &measured.measurement.leaves {
         if let Some(warning) = reporter.image_warning(image) {
             reporter.diagnostics.push(warning);
@@ -1691,6 +1723,50 @@ mod tests {
         assert_eq!(codes(40_000, -11, 40_000), vec![Code::OracleDisagreement]);
         assert_eq!(codes(120_000, 0, 120_000), vec![Code::VerticalOverflow]);
         assert_eq!(codes(120_000, 11, 120_000), vec![Code::OracleDisagreement]);
+    }
+
+    #[test]
+    fn each_baseline_stays_inside_its_labelled_frame_within_tolerance() {
+        let slides = (1..=2).map(|n| slide_of(n, "page", vec![paragraph(n, "Égj")]));
+        let deck = deck_of(slides.collect());
+        let (_, expected, mut measured) = layout(&theme(), &deck, &repeated(2, Vec::new()));
+        let (owner, _) = expected
+            .find(SlideIndex(1), Held::Block(RegionIndex(0), 0))
+            .unwrap();
+        let frame = &mut measured.boxes[owner.0].frame;
+        frame.origin.y = mp(50_000);
+        frame.size.height = mp(10_000);
+        for (y, outside) in [
+            (49_989, true),
+            (49_990, false),
+            (50_000, false),
+            (58_800, false),
+            (60_000, false),
+            (60_010, false),
+            (60_011, true),
+        ] {
+            let item = |x, kind| Leaf {
+                page: PageNumber(2),
+                owner: Some(owner),
+                kind,
+                bounds: leaf((x, y - 9_930), (1_000, 11_920)).bounds,
+                ..leaf((x, y), (1_000, 0))
+            };
+            measured.leaves = vec![item(0, ItemKind::Text), item(1_000, ItemKind::Text)];
+            let found = report(&deck, &measured);
+            let actual: Vec<_> = found
+                .iter()
+                .map(|d| (d.code, d.slide.as_ref().map(|s| s.number)))
+                .collect();
+            let wanted = if outside {
+                vec![(Code::OracleDisagreement, Some(2))]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(actual, wanted);
+            measured.leaves = vec![item(0, ItemKind::Shape), item(1_000, ItemKind::Image)];
+            assert_eq!(report(&deck, &measured), Vec::new());
+        }
     }
 
     #[test]

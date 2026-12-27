@@ -644,6 +644,33 @@ fn a_labelled_block_keeps_its_whole_height_only_where_the_area_around_it_has_roo
 }
 
 #[test]
+fn a_text_baseline_can_fall_outside_its_labelled_frame() {
+    let style = r#"#set text(font: "Zen Kaku Gothic New", size: 10pt, weight: 700, top-edge: 8.8pt, bottom-edge: -1.2pt, fallback: false)"#;
+    for (shift, y) in [
+        ("-8.811", 49_989),
+        ("-8.810", 49_990),
+        ("-8.800", 50_000),
+        ("0", 58_800),
+        ("1.200", 60_000),
+        ("1.210", 60_010),
+        ("1.211", 60_011),
+    ] {
+        let body = format!("place(top + left, dy: {shift}pt, [Égj])");
+        let frame = format!("#box(width: 100pt, height: 10pt, {body}) <sivi-b-0>");
+        let source = format!("{PAGE}{style}\n#place(top + left, dx: 10pt, dy: 50pt, [{frame}])");
+        let measured = measure(&build(&source).unwrap().document, &boxes(1)).unwrap();
+        assert_eq!(measured.boxes[0].frame, rect(10, 50, 100, 10));
+        assert_eq!(measured.leaves.len(), 1);
+        let text = &measured.leaves[0];
+        assert_eq!(text.owner, Some(BoxIndex(0)));
+        assert_eq!(text.extent.origin.y, Length::from_millipoints(y));
+        assert_eq!(text.extent.size.height, Length::ZERO);
+        assert!(text.bounds.origin.y < text.extent.origin.y);
+        assert!(text.bounds.bottom().unwrap() > text.extent.origin.y);
+    }
+}
+
+#[test]
 fn a_clip_limits_glyph_ink_but_preserves_the_advance_and_the_labelled_frame() {
     let body = "#block(width: 80pt)[WWWW] <sivi-b-0>";
     let read = |clip| {

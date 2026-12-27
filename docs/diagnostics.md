@@ -77,7 +77,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0610](#e0610) | error | `FontNotInstalled` | a catalog family the theme sets text in that is not installed |
 | [E0901](#e0901) | error | `TypstCompile` | the generated Typst source failed to compile |
 | [E0902](#e0902) | error | `MarkerMissing` | a marker or a box missing or malformed, or an item outside every box |
-| [E0903](#e0903) | error | `OracleDisagreement` | a frame that differs from its measure, or a shape or a picture that passes its box |
+| [E0903](#e0903) | error | `OracleDisagreement` | a frame that differs from its measure or a baseline, shape, or picture outside its box |
 | [E0904](#e0904) | error | `PdfExport` | the PDF export failed |
 | [E0905](#e0905) | error | `Publish` | the output could not be published |
 | [W0101](#w0101) | warning | `EmptySlide` | a slide with no content |
@@ -437,7 +437,7 @@ A marker or a box missing or malformed, or an item outside every box.
 ## E0903
 
 `OracleDisagreement`, an error.
-A frame that differs from its measure, or a shape or a picture that passes its box.
+A frame that differs from its measure or a baseline, shape, or picture outside its box.
 
 ## E0904
 

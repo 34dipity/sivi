@@ -157,7 +157,7 @@ pub enum Code {
     TypstCompile,
     /// E0902: a marker or a box missing or malformed, or an item outside every box.
     MarkerMissing,
-    /// E0903: a frame that differs from its measure, or a shape or a picture that passes its box.
+    /// E0903: a frame that differs from its measure or a baseline, shape, or picture outside its box.
     OracleDisagreement,
     /// E0904: the PDF export failed.
     PdfExport,

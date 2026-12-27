@@ -216,6 +216,10 @@ mod tests {
             meaning(Code::HorizontalOverflow),
             "content wider than its available space or a mark beyond either side of the page."
         );
+        assert_eq!(
+            meaning(Code::OracleDisagreement),
+            "a frame that differs from its measure or a baseline, shape, or picture outside its box."
+        );
     }
 
     #[test]
