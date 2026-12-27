@@ -99,3 +99,20 @@ fn the_extracted_compiler_must_report_its_version_and_repeat_the_pdf() {
     let result = fixture_digest(&version, document, changed);
     assert!(matches!(result, Err(e) if e.to_string().contains("different")));
 }
+
+#[test]
+fn the_archive_check_requires_the_fixture_and_a_working_compiler() {
+    use std::path::Path;
+    use xtask::dist::check_executable;
+
+    let empty = tempfile::tempdir().unwrap();
+    let compiler = Path::new(env!("CARGO_BIN_EXE_xtask"));
+    let missing = check_executable(empty.path(), compiler);
+    assert!(matches!(missing, Err(e) if e.to_string().contains("pass-basic")));
+    let root = xtask::root().unwrap();
+    let incompatible = check_executable(&root, compiler);
+    assert!(matches!(incompatible, Err(e) if e.to_string().contains("--version")));
+    let absent = empty.path().join("absent");
+    let unavailable = check_executable(&root, &absent);
+    assert!(matches!(unavailable, Err(e) if e.to_string().contains("--version")));
+}

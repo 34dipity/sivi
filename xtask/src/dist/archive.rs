@@ -8,7 +8,7 @@ use crate::tool::{self, Tool};
 use anyhow::{Context, Result};
 pub use linux::verify_elf;
 use std::path::Path;
-pub use verify::fixture_digest;
+pub use verify::{check_executable, fixture_digest};
 
 /// Checks static linking for Linux archives on the native runner.
 ///

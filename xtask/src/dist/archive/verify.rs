@@ -1,7 +1,8 @@
 //! Both invocations must produce the same PDF bytes.
 
-use crate::fonts;
+use crate::{fonts, fs, tool};
 use anyhow::{Result, ensure};
+use std::path::Path;
 
 const VERSION: &str = concat!("sivi ", env!("CARGO_PKG_VERSION"));
 const HEADER: &[u8] = b"%PDF-";
@@ -23,4 +24,35 @@ pub fn fixture_digest(version: &str, first: &[u8], second: &[u8]) -> Result<Stri
     );
     ensure!(first == second, "fixture builds produced different PDFs");
     Ok(fonts::digest(first))
+}
+
+const FIXTURE: &str = "fixtures/decks/pass-basic/deck.md";
+const DECK: &str = "deck.md";
+
+/// Builds the same deck in two fresh directories using the extracted executable.
+///
+/// # Errors
+///
+/// Reports an absent fixture or compiler, a failed build, or different PDF bytes.
+pub fn check_executable(root: &Path, path: &Path) -> Result<String> {
+    let fixture = fs::read(&root.join(FIXTURE))?;
+    let version_check = tempfile::tempdir()?;
+    let mut compiler = tool::packaged(path, version_check.path())?;
+    let version = tool::capture(compiler.arg("--version"), "sivi --version")?;
+    let build = || -> Result<Vec<u8>> {
+        let workspace = tempfile::tempdir()?;
+        let directory = workspace.path();
+        fs::write_new(&directory.join(DECK), &fixture, fs::DOCUMENT_MODE)?;
+        let mut command = tool::packaged(path, directory)?;
+        command.args(["build", "--deny-warnings", DECK, "--output", "-"]);
+        let output = tool::output(&mut command, "sivi build")?;
+        ensure!(
+            output.status.success(),
+            "sivi build failed with {}:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(output.stdout)
+    };
+    fixture_digest(&version, &build()?, &build()?)
 }
