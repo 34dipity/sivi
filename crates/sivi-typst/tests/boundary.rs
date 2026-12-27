@@ -279,7 +279,10 @@ fn raw_line_labels_follow_typst_line_breaks() {
     ];
     for separator in breaks {
         let rules = r#"#show raw: set text(size: 10pt)
-#show raw.line: it => [#box(it)#label("sivi-b-" + str(it.number - 1))]
+#show raw.line: it => {
+  let part = if it.text == "" { box(width: 0pt, hide(sym.space.nobreak)) } else { box(it) }
+  [#part#label("sivi-b-" + str(it.number - 1))]
+}
 "#;
         let source =
             format!(r#"{PAGE}{rules}#raw(block: true, lang: "rust", "a{separator}bc{separator}")"#);
@@ -305,8 +308,11 @@ fn raw_line_labels_follow_typst_line_breaks() {
 fn a_raw_block_reports_each_highlighted_line_including_blank_lines() {
     let markers = r#"#metadata((slide: 0)) <sivi-slide-0>
 #metadata((required: 30pt)) <sivi-m-0-0>
-#show raw: set text(size: 10pt)
-#show raw.line: it => [#box(it)#label("sivi-b-" + str(it.number - 1))]
+#show raw: set text(size: 10pt, top-edge: "ascender", bottom-edge: "descender")
+#show raw.line: it => {
+  let part = if it.text == "" { box(width: 0pt, hide(sym.space.nobreak)) } else { box(it) }
+  [#part#label("sivi-b-" + str(it.number - 1))]
+}
 #block(width: 1000pt, raw(block: true, lang: "rust", "let\n\n  main\n"))
 "#;
     let compiled = build(&format!("{PAGE}{markers}")).unwrap();
@@ -322,7 +328,10 @@ fn a_raw_block_reports_each_highlighted_line_including_blank_lines() {
         items
             .boxes
             .iter()
-            .map(|item| item.frame.size.width)
+            .map(|item| {
+                assert_eq!(item.frame.size.height, Length::from_millipoints(13_200));
+                item.frame.size.width
+            })
             .collect::<Vec<_>>()
     });
     assert_eq!(widths, Ok(vec![pt(18), pt(0), pt(36), pt(0)]));
