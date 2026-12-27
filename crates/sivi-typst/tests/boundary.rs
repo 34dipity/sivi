@@ -1080,6 +1080,60 @@ fn raster_in_window(fit: &str, height: &str) -> Result<Leaf, String> {
 }
 
 #[test]
+fn a_stack_shares_height_only_after_reserving_a_box_per_picture() {
+    for (room, required, share, printed) in
+        [(56, 80, 24, 48), (120, 120, 44, 88), (160, 160, 64, 100)]
+    {
+        let source = format!(
+            r#"{PAGE}#metadata((slide: 0)) <sivi-slide-0>
+#place(top + left, block(width: 100pt, height: 1000000000pt, {{
+  let picture(h) = image("deck/ten.png", width: 100%, height: h, fit: "contain")
+  let parts(h) = (
+    [#block(width: 100%, picture(h)) <sivi-b-0>],
+    [#block(width: 100%, height: 24pt) <sivi-b-1>],
+    [#block(width: 100%, picture(h)) <sivi-b-2>],
+  )
+  context {{
+    let all(h) = stack(dir: ttb, spacing: 4pt, ..parts(h))
+    let base = measure(width: 100pt, all(24pt)).height
+    let required = calc.max({room}pt, base)
+    let body = all(24pt + (required - base) / 2)
+    [#metadata((required: required)) <sivi-m-0-0>]
+    place(top + left, [#block(width: 100pt, body) <sivi-b-3>])
+  }}
+}}))"#
+        );
+        let picture = Asset {
+            path: String::from("deck/ten.png"),
+            bytes: TEN_PIXELS.to_vec(),
+        };
+        let world = SiviWorld::new(&source, vec![picture], Vec::new()).unwrap();
+        let compiled = compile(&world).unwrap();
+        let mut expected = boxes(4);
+        expected.slides = 1;
+        expected.regions.push(region(0, 0));
+        let found = measure(&compiled.document, &expected).unwrap();
+        assert_eq!(found.regions[0].required, pt(required));
+        assert_eq!(found.boxes[0].frame, rect(0, 0, 100, share));
+        assert_eq!(
+            found.boxes[1].frame,
+            rect(0, share.saturating_add(4), 100, 24)
+        );
+        assert_eq!(
+            found.boxes[2].frame,
+            rect(0, share.saturating_add(32), 100, share)
+        );
+        assert_eq!(found.boxes[3].frame, rect(0, 0, 100, required));
+        let widths: Vec<_> = found
+            .leaves
+            .iter()
+            .filter_map(|leaf| leaf.raster.map(|r| r.width))
+            .collect();
+        assert_eq!(widths, [pt(printed); 2]);
+    }
+}
+
+#[test]
 fn a_crop_keeps_the_printed_scale_of_an_image_inside_the_same_window() {
     let contained = raster_in_window("contain", "2.5pt").unwrap();
     let covered = raster_in_window("cover", "5pt").unwrap();

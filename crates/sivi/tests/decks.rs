@@ -171,6 +171,37 @@ fn pictures_share_space_on_either_side_of_a_caption() {
 }
 
 #[test]
+fn a_split_keeps_each_picture_whole_at_the_limit_of_the_reserve() {
+    let body = "![Day](tide.png)\n\nOne line.\n\n![Night](tide.png)";
+    for (room, moving) in [
+        ("62.389pt", Some(2)),
+        ("62.390pt", Some(1)),
+        ("100.789pt", Some(1)),
+        ("100.790pt", None),
+    ] {
+        let theme =
+            sivi_theme::PLAIN.replace("height = \"440pt\"", &format!("height = \"{room}\""));
+        let dir = picture_deck(body, &theme).unwrap();
+        let outcome = check_pictures(dir.path());
+        let mut other = outcome
+            .diagnostics
+            .iter()
+            .filter(|d| d.code != Code::LowResolution);
+        assert_eq!(outcome.product.is_none(), moving.is_some());
+        if let Some(count) = moving {
+            let error = other.next().unwrap();
+            assert_eq!(error.code, Code::VerticalOverflow);
+            assert!(error.notes[0].ends_with("content needs 100.800pt"));
+            assert_eq!(
+                error.helps[0],
+                format!("move the last {count} of the 3 blocks to another slide")
+            );
+        }
+        assert_eq!(other.count(), 0);
+    }
+}
+
+#[test]
 fn a_reused_raster_reports_both_printed_widths() {
     let header = "---\ndefault_master: figure\ntitle: Tide\nlang: en";
     let figure = "---\nmaster: figure\n---\n# Coast\n\n![Day](tide.png)";
