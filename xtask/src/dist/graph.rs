@@ -67,11 +67,18 @@ impl Package {
         format!("{}@{}", self.name, self.version)
     }
 
-    #[must_use]
-    pub fn has_build_script(&self) -> bool {
-        self.targets
-            .iter()
-            .any(|target| target.kind == ["custom-build"])
+    fn has_target(&self, kind: &str) -> bool {
+        self.targets.iter().any(|target| target.kind == [kind])
+    }
+
+    fn matches(&self, roles: &BTreeSet<Role>, binary: &str) -> bool {
+        let compiled = roles.iter().any(|role| *role != Role::BuildScript);
+        let executable =
+            self.id != binary || (self.has_target("bin") && roles.contains(&Role::Target));
+        compiled
+            && executable
+            && self.has_target("custom-build") == roles.contains(&Role::BuildScript)
+            && self.has_target("proc-macro") == roles.contains(&Role::ProceduralMacro)
     }
 }
 
@@ -153,7 +160,7 @@ fn active(deps: &[Dependency], child: &Package, parent: &Package) -> Result<bool
         }
     }
     ensure!(build, "unknown edge from {} to {}", parent.id, child.id);
-    Ok(parent.has_build_script())
+    Ok(parent.has_target("custom-build"))
 }
 
 /// Cargo can report a build dependency even when the package disables its build script.
@@ -243,8 +250,8 @@ pub fn reconcile(products: Products, source: &str, tree: &str) -> Result<Build> 
             .get(&package.id)
             .with_context(|| format!("missing artifact for {}", package.id))?;
         ensure!(
-            package.has_build_script() == roles.contains(&Role::BuildScript),
-            "build script mismatch for {}",
+            package.matches(roles, id),
+            "Cargo target mismatch for {}",
             package.id
         );
     }
@@ -263,6 +270,34 @@ pub fn reconcile(products: Products, source: &str, tree: &str) -> Result<Build> 
 mod tests {
     use super::catalog;
     use serde_json::json;
+
+    #[test]
+    fn an_artifact_must_match_the_package_target_kind() {
+        let location = "target/test/release/sivi";
+        let binary = json!({
+            "reason": "compiler-artifact", "package_id": "app",
+            "target": {"kind": ["bin"], "name": "sivi"},
+            "executable": location, "filenames": [location]
+        });
+        let done = r#"{"reason":"build-finished","success":true}"#;
+        let report = format!("{binary}\n{done}");
+        let check = |kind| {
+            let source = json!({
+                "packages": [{
+                    "id":"app", "name":"sivi", "version":"1",
+                    "manifest_path":"Cargo.toml", "targets":[{"kind":[kind]}]
+                }],
+                "resolve":{"nodes":[{"id":"app","deps":[]}]}
+            });
+            let built = crate::dist::products(&report).unwrap();
+            super::reconcile(built, &source.to_string(), "0|sivi v1")
+        };
+        check("bin").unwrap();
+        for kind in ["proc-macro", "lib", "custom-build"] {
+            let result = check(kind);
+            assert!(matches!(result, Err(e) if e.to_string().contains("target mismatch")));
+        }
+    }
 
     #[test]
     fn the_tree_must_match_the_compiled_package_ids() {
