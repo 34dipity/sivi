@@ -26,6 +26,40 @@ fn check(name: &str) -> sivi::build::Outcome {
     })
 }
 
+fn tagged_pdf(deck: &Path, theme: Option<&str>) -> Option<String> {
+    let outcome = run(&Request {
+        deck,
+        theme,
+        sink: Sink::Stdout,
+        timestamp: None,
+        fonts_dir: None,
+    });
+    assert!(outcome.product.is_some(), "{outcome:#?}");
+    let bytes = outcome.product?.bytes?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Follow the document's child references in the compact PDFs that the pinned Typst exports.
+fn reading_order(pdf: &str) -> Option<Vec<&str>> {
+    let document = pdf.split_once("/Type/StructElem/S/Document/P ")?.1;
+    let children = document.split_once("/K[")?.1.split_once(']')?.0;
+    children
+        .split_terminator(" 0 R")
+        .map(|id| {
+            let marker = format!("\n{} 0 obj\n<</Type/StructElem/S/", id.trim());
+            let item = pdf.split_once(&marker)?.1;
+            Some(item.split_once("/P ")?.0)
+        })
+        .collect()
+}
+
+#[test]
+fn the_pdf_identifies_the_quotation_before_its_speaker() {
+    let pdf = tagged_pdf(&fixture("pass-basic"), None).unwrap();
+    let order = reading_order(&pdf).unwrap();
+    assert!(order.ends_with(&["BlockQuote", "P"]));
+}
+
 #[test]
 fn every_master_builds_once_each_to_the_same_bytes_twice() {
     let dir = tempfile::tempdir().unwrap();

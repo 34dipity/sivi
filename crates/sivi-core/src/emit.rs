@@ -344,6 +344,7 @@ impl Emitter<'_> {
             ));
         }
         self.push("#set par(justify: false, spacing: 0pt)\n");
+        self.push("#show quote.where(block: true): set pad(x: 0pt)\n");
         if let Some(title) = &self.deck.head.title {
             self.push(&format!("#set document(title: {})\n", lit(title.as_str())));
         }
@@ -720,7 +721,7 @@ impl Emitter<'_> {
             style,
             align,
             &format!(
-                "block(width: 100%, inset: (left: {indent}), outset: (left: {outset}), stroke: (left: {width} + {bar}), {inner})"
+                "block(width: 100%, inset: (left: {indent}), outset: (left: {outset}), stroke: (left: {width} + {bar}), quote(block: true, quotes: false, {inner}))"
             ),
         )
     }
