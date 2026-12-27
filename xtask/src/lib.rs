@@ -22,7 +22,6 @@ pub mod quint;
 pub mod report;
 pub mod structure;
 pub mod tool;
-pub mod verus;
 pub mod worker;
 
 use anyhow::{Context, Result};

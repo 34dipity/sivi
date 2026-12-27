@@ -4,7 +4,7 @@ use crate::containers::{self, Campaign};
 use crate::obligations::{self, Harness, Manifest, Obligation};
 use crate::structure::{self, CORE, Harnesses};
 use crate::tool::{self, FUZZ_VERSION, KANI_VERSION, MUTANTS_VERSION, Tool};
-use crate::{fs, portable, verus};
+use crate::{fs, portable};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -421,7 +421,6 @@ pub fn declaration_findings(
         }
     }
     findings.extend(contract_findings(discovered, manifest));
-    findings.extend(specification_findings(discovered, manifest));
     findings
 }
 
@@ -457,49 +456,6 @@ fn contract_findings(discovered: &[(String, Harnesses)], manifest: &Manifest) ->
                 }
             }
         }
-    }
-    findings
-}
-
-/// Every way the manifest disagrees with the Verus specifications the rule modules carry.
-fn specification_findings(discovered: &[(String, Harnesses)], manifest: &Manifest) -> Vec<String> {
-    let mut findings = Vec::new();
-    let specified: Vec<String> = discovered
-        .iter()
-        .flat_map(|(source, found)| {
-            found
-                .specifications
-                .iter()
-                .map(|name| qualify(source, name))
-        })
-        .collect();
-    let mut declared = Vec::new();
-    for obligation in &manifest.obligation {
-        let Obligation::Verus { source, functions } = obligation else {
-            continue;
-        };
-        if source != verus::SOURCE {
-            findings.push(format!(
-                "the manifest declares a Verus obligation over {source}, but the driver verifies {}",
-                verus::SOURCE
-            ));
-        }
-        for function in functions {
-            if function.contract.trim().is_empty() {
-                findings.push(format!(
-                    "{source}: {} needs a nonempty contract",
-                    function.name
-                ));
-            }
-            declared.push(function.name.clone());
-        }
-    }
-    if sorted(&declared) != sorted(&specified) {
-        findings.push(format!(
-            "the core carries Verus specifications on {} but the manifest declares {}",
-            specified.join(", "),
-            declared.join(", ")
-        ));
     }
     findings
 }
@@ -557,7 +513,7 @@ fn verify_kani(root: &Path) -> Result<()> {
                     ..harness.clone()
                 })
                 .collect::<Vec<_>>(),
-            Obligation::Verus { .. } | Obligation::Quint(_) => Vec::new(),
+            Obligation::Quint(_) => Vec::new(),
         })
         .collect();
     let harnesses: Vec<&Harness> = qualified.iter().collect();
@@ -1799,7 +1755,6 @@ path = "fuzz_targets/sample.rs"
             Harnesses {
                 proofs: vec!["fits".to_owned()],
                 has_example: true,
-                specifications: vec!["fit".to_owned()],
                 ..Harnesses::default()
             },
         )]
@@ -1834,11 +1789,6 @@ harnesses = [{ name = "fits", covers = 1, contract = "yes", input_domain = "any"
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [{ name = "fits", covers = 1, contract = "  ", input_domain = "", bound = " " }]
-
-[[obligation]]
-verifier = "verus"
-source = "crates/sivi-core/src/lib.rs"
-functions = [{ name = "fit_rules::fit", contract = "" }]
 "#,
         )
         .unwrap();
@@ -1848,7 +1798,6 @@ functions = [{ name = "fit_rules::fit", contract = "" }]
         for field in ["contract", "input_domain", "bound"] {
             assert!(report.contains(&format!("fits needs a nonempty {field}")));
         }
-        assert!(report.contains("fit_rules::fit needs a nonempty contract"));
     }
 
     #[test]
@@ -1860,11 +1809,6 @@ functions = [{ name = "fit_rules::fit", contract = "" }]
 verifier = "kani"
 source = "crates/sivi-core/src/fit_rules.rs"
 harnesses = [{ name = "fits", covers = 1, contract = "c", input_domain = "i", bound = "b" }]
-
-[[obligation]]
-verifier = "verus"
-source = "crates/sivi-core/src/lib.rs"
-functions = [{ name = "fit_rules::fit", contract = "c" }]
 "#,
         )
         .unwrap();
@@ -1897,33 +1841,14 @@ functions = [{ name = "fit_rules::fit", contract = "c" }]
     }
 
     #[test]
-    fn the_inventory_holds_the_verus_specifications_to_the_manifest() {
-        let unspecified: Manifest = toml::from_str(
-            r#"
-[[obligation]]
-verifier = "kani"
-source = "crates/sivi-core/src/fit_rules.rs"
-harnesses = [{ name = "fits", covers = 1, contract = "c", input_domain = "i", bound = "b" }]
-
+    fn the_manifest_rejects_a_retired_verifier() {
+        let source = r#"
 [[obligation]]
 verifier = "verus"
-source = "crates/sivi-core/src/fit_rules.rs"
-functions = [{ name = "fit_rules::other", contract = "c" }]
-"#,
-        )
-        .unwrap();
-        let mismatched = declaration_findings(&discovered(), &unspecified);
-        assert!(
-            mismatched
-                .iter()
-                .any(|finding| finding.contains("but the driver verifies")),
-            "{mismatched:?}"
-        );
-        assert!(
-            mismatched
-                .iter()
-                .any(|finding| finding.contains("carries Verus specifications on fit_rules::fit")),
-            "{mismatched:?}"
-        );
+source = "crates/sivi-core/src/lib.rs"
+functions = [{ name = "fit_rules::fit", contract = "fits" }]
+"#;
+        let error = toml::from_str::<Manifest>(source).unwrap_err();
+        assert!(error.to_string().contains("unknown variant `verus`"));
     }
 }
