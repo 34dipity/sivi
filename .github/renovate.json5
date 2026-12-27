@@ -59,23 +59,6 @@
     {
       customType: 'regex',
       managerFilePatterns: ['/^verification/tools\\.toml$/'],
-      matchStrings: ['(?:^|\\n)VERUS_VERSION = "(?<currentValue>[^"]+)"'],
-      datasourceTemplate: 'github-releases',
-      depNameTemplate: 'verus-lang/verus',
-      versioningTemplate: 'loose',
-      extractVersionTemplate: '^release/(?<version>.+)$',
-    },
-    {
-      customType: 'regex',
-      managerFilePatterns: ['/^verification/tools\\.toml$/'],
-      matchStrings: ['(?:^|\\n)Z3_VERSION = "(?<currentValue>[^"]+)"'],
-      datasourceTemplate: 'github-releases',
-      depNameTemplate: 'Z3Prover/z3',
-      extractVersionTemplate: '^z3-(?<version>.+)$',
-    },
-    {
-      customType: 'regex',
-      managerFilePatterns: ['/^verification/tools\\.toml$/'],
       matchStrings: ['(?:^|\\n)APALACHE_VERSION = "(?<currentValue>[^"]+)"'],
       datasourceTemplate: 'github-releases',
       depNameTemplate: 'apalache-mc/apalache',
