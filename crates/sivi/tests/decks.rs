@@ -217,6 +217,39 @@ fn the_pdf_tags_only_the_two_data_columns_in_each_row() {
 }
 
 #[test]
+fn a_word_crossing_a_column_boundary_fails_in_every_alignment() {
+    let cases = [
+        ("W".repeat(28), "N".repeat(24), "114.305pt"),
+        (
+            "W".repeat(24),
+            format!("{}{}", "N".repeat(9), "E".repeat(15)),
+            "0.018pt",
+        ),
+    ];
+    for (first, second, by) in cases {
+        for align in [":---", ":---:", "---:"] {
+            let directory = table_deck(align, &first, &second).unwrap();
+            let outcome = run(&Request {
+                deck: &directory.path().join("deck.md"),
+                theme: Some("plain"),
+                sink: Sink::Nothing,
+                timestamp: None,
+                fonts_dir: None,
+            });
+            let errors: Vec<_> = outcome
+                .diagnostics
+                .iter()
+                .filter(|item| item.severity() == sivi_core::diagnostic::Severity::Error)
+                .collect();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, Code::HorizontalOverflow);
+            assert!(errors[0].message.ends_with(by));
+            assert!(outcome.product.is_none());
+        }
+    }
+}
+
+#[test]
 fn a_wide_code_line_does_not_push_the_last_line_out_of_the_slot() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("deck.md");

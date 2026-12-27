@@ -697,7 +697,7 @@ impl Emitter<'_> {
             BlockBody::Quote(paragraph) => self.quote(outer, style, slot.align, paragraph),
             BlockBody::Image(image) => self.image(image, &slot.image, slot.region, sole),
             BlockBody::Table(table) => {
-                let inner = self.table(table);
+                let inner = self.table(outer, table);
                 let Some(table_style) = theme.text_style(&theme.tables.text) else {
                     self.internal(format!(
                         "the tables name the text style `{}`, which the theme lacks",
@@ -942,7 +942,12 @@ impl Emitter<'_> {
         }
     }
 
-    fn table(&mut self, table: &Table) -> String {
+    fn cell(&mut self, outer: ExpectedBox, content: &str) -> String {
+        let label = self.promise(outer);
+        format!("[#block({content}) <{label}>]")
+    }
+
+    fn table(&mut self, outer: ExpectedBox, table: &Table) -> String {
         let theme = self.theme;
         let rule = self.rgb(&theme.tables.rule);
         let line = format!("table.hline(stroke: {TABLE_RULE} + {rule})");
@@ -957,15 +962,15 @@ impl Emitter<'_> {
         let mut header = Vec::new();
         for cell in &table.header.cells {
             let inner = self.inlines(cell);
-            header.push(format!(
-                "text(weight: {}, {inner})",
-                theme.tables.header_weight.value()
-            ));
+            let weight = theme.tables.header_weight.value();
+            let content = format!("text(weight: {weight}, {inner})");
+            header.push(self.cell(outer, &content));
         }
         let mut cells = alloc::vec![line.clone()];
         for row in &table.rows {
             for cell in &row.cells {
-                cells.push(self.inlines(cell));
+                let content = self.inlines(cell);
+                cells.push(self.cell(outer, &content));
             }
             cells.push(line.clone());
         }
