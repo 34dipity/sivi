@@ -185,3 +185,52 @@ fn the_comparison_rejects_links_to_complete_downloads() {
     symlink(&saved, &alias).unwrap();
     compare_archives(&alias).unwrap_err();
 }
+
+#[test]
+fn the_reusable_workflow_builds_each_target_on_its_native_runner() {
+    let root = xtask::root().unwrap();
+    let path = root.join(".github/workflows/package.yml");
+    assert!(xtask::fs::is_file(&path).unwrap());
+    let workflow = xtask::fs::read_to_string(&path).unwrap();
+    assert_eq!(workflow.matches("- os: ").count(), Target::ALL.len());
+    for target in Target::ALL {
+        let runner = match target {
+            Target::MacArm => "macos-26",
+            Target::LinuxX64 => "ubuntu-26.04",
+            Target::LinuxArm => "ubuntu-26.04-arm",
+            Target::WindowsX64 => "windows-2025",
+        };
+        let pair = format!("- os: {runner}\n            target: {target}\n");
+        assert!(workflow.contains(&pair), "{pair}");
+    }
+}
+
+#[test]
+fn the_package_workflow_collects_one_attempt_without_publication() {
+    use xtask::fs;
+
+    let root = xtask::root().unwrap();
+    let path = root.join(".github/workflows/package.yml");
+    assert!(fs::is_file(&path).unwrap());
+    let native = fs::read_to_string(&path).unwrap();
+    assert!(native.contains("\non:\n  workflow_dispatch:\n  workflow_call:\n\npermissions: {}"));
+    assert!(native.contains("actions: read"));
+    assert!(!native.contains(": write"));
+    assert!(!native.contains("secrets:"));
+    assert!(!native.contains("environment:"));
+    let (build, compare) = native.split_once("\n  compare:").unwrap();
+    assert!(build.contains("name: sivi-${{ github.run_attempt }}-${{ matrix.target }}"));
+    assert!(build.contains("run: mise x -- cargo xtask dist\n"));
+    assert!(build.contains("path: target/dist/${{ matrix.target }}/"));
+    assert!(compare.contains("needs: [build]"));
+    assert!(compare.contains(r#"gh run download "$GITHUB_RUN_ID""#));
+    assert!(compare.contains(r#"--name "sivi-$GITHUB_RUN_ATTEMPT-$target""#));
+    assert!(compare.contains(r#"cargo xtask dist compare "$RUNNER_TEMP/archives""#));
+    for target in Target::ALL {
+        let count = compare
+            .lines()
+            .filter(|line| line.trim() == target.triple())
+            .count();
+        assert_eq!(count, 1, "{target}");
+    }
+}
