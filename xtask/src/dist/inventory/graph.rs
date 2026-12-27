@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const SPEC_VERSION: &str = "1.5";
-const TARGET_PROPERTY: &str = "cdx:rustc:sbom:target:triple";
+pub(super) const TARGET_PROPERTY: &str = "cdx:rustc:sbom:target:triple";
 
 fn portable(text: &str) -> bool {
     if text.contains(['\\', '?', '%'])
