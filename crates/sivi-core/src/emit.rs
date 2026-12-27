@@ -454,11 +454,14 @@ impl Emitter<'_> {
     }
 
     /// Puts `drawn` down over the middle of the area of `placed`, under the label of its box.
-    fn place(&mut self, placed: ExpectedBox, drawn: &str) {
+    fn place(&mut self, placed: ExpectedBox, drawn: &str, artifact: Option<&str>) {
         let Rect { origin, size } = placed.bounds;
         let label = self.promise(placed);
+        let tag = artifact.map_or_else(String::new, |kind| {
+            format!("  drawn = pdf.artifact(kind: {}, drawn)\n", lit(kind))
+        });
         self.push(&format!(
-            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let drawn = {drawn}\n  context {{\n    let shift = calc.max(0pt, ({height} - measure(width: {width}, drawn).height) * {MIDDLE_SHIFT})\n    place(top + left, dy: shift, [#block(width: {width}, drawn) <{label}>])\n  }}\n}}))\n",
+            "#place(top + left, dx: {}, dy: {}, block(width: {width}, height: {UNCUT}, {{\n  let drawn = {drawn}\n{tag}  context {{\n    let shift = calc.max(0pt, ({height} - measure(width: {width}, drawn).height) * {MIDDLE_SHIFT})\n    place(top + left, dy: shift, [#block(width: {width}, drawn) <{label}>])\n  }}\n}}))\n",
             origin.x,
             origin.y,
             width = size.width,
@@ -500,7 +503,12 @@ impl Emitter<'_> {
                 self.line(text, *align, &format!("text({})", lit(&value)))
             }
         };
-        self.place(placed, &drawn);
+        let artifact = match decor {
+            Decor::PageNumber { .. } => Some("page-number"),
+            Decor::Image { .. } | Decor::Rect { .. } => Some("other"),
+            Decor::Field { .. } => None,
+        };
+        self.place(placed, &drawn, artifact);
     }
 
     /// The gap between the blocks of a region, resolved against the slot's text size.
@@ -558,7 +566,7 @@ impl Emitter<'_> {
             holds: Held::Backdrop(region_index),
             bounds,
         };
-        self.place(placed, &picture);
+        self.place(placed, &picture, None);
     }
 
     fn region(&mut self, placement: Placement<'_>) {

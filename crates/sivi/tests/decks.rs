@@ -61,6 +61,34 @@ fn the_pdf_identifies_the_quotation_before_its_speaker() {
 }
 
 #[test]
+fn the_pdf_keeps_the_slide_image_and_the_number_in_the_body() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let source = b"---\ndefault_master: image-right\ntitle: One tide\nlang: en\n---\n\
+        # One tide\n\n1\n\n![Tide 1](tide.svg)\n";
+    let decor = r#"
+[[masters.image-right.decor]]
+kind = "image"
+path = "tide.svg"
+region = { x = "0pt", y = "0pt", width = "24pt", height = "24pt" }
+"#;
+    let theme = format!("{}{decor}", sivi_theme::PLAIN);
+    let picture = fixture("pass-images")
+        .with_file_name("assets")
+        .join("tide.svg");
+    let image = sivi::io::read(&picture).unwrap();
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &deck, source).unwrap();
+    sivi::publish::publish(&mut disk, &dir.path().join("tide.svg"), &image).unwrap();
+    sivi::publish::publish(&mut disk, &dir.path().join("theme.toml"), theme.as_bytes()).unwrap();
+
+    let pdf = tagged_pdf(&deck, dir.path().to_str()).unwrap();
+    assert_eq!(reading_order(&pdf).unwrap(), ["H1", "P", "Figure"]);
+    assert_eq!(pdf.matches("/Type/StructElem/S/Figure/P ").count(), 1);
+    assert!(pdf.contains("/Alt(Tide 1)"));
+}
+
+#[test]
 fn every_master_builds_once_each_to_the_same_bytes_twice() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("deck.pdf");
