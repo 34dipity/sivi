@@ -1,6 +1,9 @@
 //! A complete inventory describes dependencies even for components with no children.
 
+mod components;
+
 use anyhow::{Result, ensure};
+pub use components::verify_checksums;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
