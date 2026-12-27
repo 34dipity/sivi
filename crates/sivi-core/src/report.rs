@@ -1468,6 +1468,35 @@ mod tests {
     }
 
     #[test]
+    fn only_visible_ink_that_crosses_the_same_side_of_both_boxes_counts() {
+        let room = leaf((0, 0), (100, 100)).bounds;
+        let run = |sample_y, sample_height, y, width, height| Leaf {
+            sample: Some(leaf((0, sample_y), (0, sample_height)).bounds),
+            ..leaf((0, y), (width, height))
+        };
+        for (text, above, below) in [
+            (run(-10, 90, -5, 10, 100), 0, 0),
+            (run(20, 90, 5, 10, 100), 0, 0),
+            (run(-10, 120, -10, 10, 130), 0, 20),
+            (run(-10, 120, -20, 10, 130), 20, 0),
+            (run(-10, 120, -20, 10, 140), 20, 20),
+            (run(-10, 120, -20, 0, 140), 0, 0),
+            (run(-10, 120, 120, 10, 0), 0, 0),
+        ] {
+            assert_eq!(Leaf::ink_edges(&[&text], room), (mp(above), mp(below)));
+        }
+        let max = i64::MAX;
+        let most = leaf((0, max), (1, 1)).bounds;
+        let tail = run(max, 1, max, 1, 2);
+        assert_eq!(Leaf::ink_edges(&[&tail], most), (mp(0), mp(1)));
+        let head = run(0, 1, i64::MIN, 1, 1);
+        assert_eq!(
+            Leaf::ink_edges(&[&head, &tail], room),
+            (mp(max), mp(i64::MAX - 98))
+        );
+    }
+
+    #[test]
     fn a_leaf_that_fits_has_no_diagnostic() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
         let fits = measurement(

@@ -201,6 +201,10 @@ impl Leaf {
         let (mut above, mut below) = (Length::ZERO, Length::ZERO);
         for item in items {
             let Some(sample) = item.sample else { continue };
+            let ink = item.bounds.size;
+            if !ink.width.is_positive() || !ink.height.is_positive() {
+                continue;
+            }
             if item.bounds.origin.y < sample.origin.y {
                 above = above.max(room.origin.y.saturating_sub(item.bounds.origin.y));
             }
