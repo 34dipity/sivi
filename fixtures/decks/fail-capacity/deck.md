@@ -1,17 +1,11 @@
 ---
 theme: plain
 default_master: bullets
-title: Too many items
+title: Three levels
 lang: en
 ---
-# Nine items where eight fit
+# Three levels in a two-level slot
 
-- One
-- Two
-- Three
-- Four
-- Five
-- Six
-- Seven
-- Eight
-- Nine
+- First
+  - Second
+    - Third
