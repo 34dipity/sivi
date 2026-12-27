@@ -7,11 +7,22 @@ mod graph;
 use anyhow::{Context, Result, ensure};
 use components::package_component;
 pub use components::verify_checksums;
-pub use generate::inventory_workspace;
+use generate::inventory_workspace;
 pub use graph::compose;
 use graph::verify_dependencies;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+/// Generates the Cargo inventory in a separate workspace.
+///
+/// # Errors
+///
+/// Refuses generation without the commit time or with a change to the lockfile.
+pub fn cargo_inventory(root: &Path) -> Result<String> {
+    let workspace = inventory_workspace(root)?;
+    generate::report(root, workspace.path())
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
