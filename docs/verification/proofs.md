@@ -21,6 +21,8 @@ Reviewers check whether each description matches the proof.
 The [tool manifest](../../verification/tools.toml) pins the releases, base images, and archive checksums.
 The [builder and worker](../adr/verification-tools-from-one-manifest.md) use the same pins.
 Renovate proposes updates for review.
+For base images, update the `FROM` instructions and the manifest together.
+The native tests require identical image names, tags, and digests.
 When a release changes, check its archive checksum and any required Rust toolchain.
 For Verus, also check the full commit ID.
 Run the affected verifiers before merging.
