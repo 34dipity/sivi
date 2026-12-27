@@ -9,7 +9,7 @@ use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
 use crate::length::{EPSILON, Length, Point, Rect, Size};
 use crate::measure::{Expected, Held, ItemKind, Leaf, Measurement, PageNumber, RegionMeasure};
-use crate::protocol::{BoxIndex, SlideIndex};
+use crate::protocol::{BoxIndex, MeasureLabel, RegionIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
 use crate::theme::{Binding, Decor, Master, Slot, Theme};
@@ -205,18 +205,25 @@ impl<'a> Reporter<'a> {
         })
     }
 
-    fn site(&self, measure: &'a RegionMeasure) -> Option<Site<'a>> {
-        let slide = self.slide_of(measure.slide)?;
+    fn binding(
+        &self,
+        slide: SlideIndex,
+        region: RegionIndex,
+    ) -> Option<(&'a Master, &'a BoundRegion, &'a Slot)> {
         let bound = self
             .bound
             .slides
             .iter()
-            .find(|bound| bound.index == measure.slide)?;
+            .find(|bound| bound.index == slide)?;
         let master = self.theme.masters.get(bound.master)?;
-        let region = bound
-            .regions
-            .get(usize::try_from(measure.region.0).unwrap_or(usize::MAX))?;
+        let region = bound.regions.get(usize::try_from(region.0).ok()?)?;
         let slot = master.slots.get(region.slot)?;
+        Some((master, region, slot))
+    }
+
+    fn site(&self, measure: &'a RegionMeasure) -> Option<Site<'a>> {
+        let slide = self.slide_of(measure.slide)?;
+        let (master, region, slot) = self.binding(measure.slide, measure.region)?;
         let Measured {
             expected,
             measurement,
@@ -467,6 +474,43 @@ impl<'a> Reporter<'a> {
             .help(String::from("shorten the content, or split the slide"))
             .on_slide(site.reference()),
         );
+    }
+
+    /// Visit regions in the order of the requests and reject ambiguous measurements.
+    fn regions(&mut self) {
+        let mut records = BTreeMap::new();
+        for measure in &self.measured.measurement.regions {
+            records
+                .entry((measure.slide, measure.region))
+                .and_modify(|(_, unique)| *unique = false)
+                .or_insert((measure, true));
+        }
+        for expected in &self.measured.expected.regions {
+            let (slide, region) = (expected.slide, expected.region);
+            let problem = match records.remove(&(slide, region)) {
+                Some((measure, true)) => {
+                    self.region(measure);
+                    continue;
+                }
+                Some((_, false)) => "occurs more than once",
+                None => "is missing",
+            };
+            let label = MeasureLabel::new(slide, region);
+            let slot = self
+                .binding(slide, region)
+                .map_or_else(String::new, |(_, _, slot)| {
+                    format!(" for slot `{}`", slot.name)
+                });
+            let message = format!("measurement `{label}`{slot} {problem}");
+            let diagnostic = Diagnostic::new(Code::MarkerMissing, message);
+            self.show(Some(slide), diagnostic.help(String::from(DEFECT)));
+        }
+        for (slide, region) in records.into_keys() {
+            let label = MeasureLabel::new(slide, region);
+            let message = format!("the adapter returned an unexpected measurement `{label}`");
+            let diagnostic = Diagnostic::new(Code::Internal, message);
+            self.show(Some(slide), diagnostic.help(String::from(DEFECT)));
+        }
     }
 
     fn region(&mut self, measure: &'a RegionMeasure) {
@@ -804,9 +848,7 @@ pub fn diagnose(
         diagnostics: Vec::new(),
     };
     reporter.page_count();
-    for measure in &measured.measurement.regions {
-        reporter.region(measure);
-    }
+    reporter.regions();
     reporter.unmeasured();
     reporter.unowned();
     reporter.missing_glyphs();
@@ -1862,6 +1904,42 @@ mod tests {
                 found[0].message,
                 format!("the page number in the decor is {excess} than its box")
             );
+        }
+    }
+
+    #[test]
+    fn a_region_cannot_take_the_place_of_another() {
+        let deck = deck_of(vec![
+            slide_of(1, "page", vec![paragraph(1, "first")]),
+            slide_of(2, "wide", vec![paragraph(3, "second")]),
+        ]);
+        let (_, _, complete) = layout(&theme(), &deck, &repeated(2, Vec::new()));
+        for (records, affected) in [
+            (vec![1_usize, 0], vec![]),
+            (vec![1], vec![1]),
+            (vec![0, 0], vec![1, 2]),
+            (vec![1, 1], vec![1, 2]),
+            (vec![1, 0, 1], vec![2]),
+            (vec![], vec![1, 2]),
+        ] {
+            let mut actual = complete.clone();
+            actual.regions = records
+                .into_iter()
+                .map(|index| complete.regions[index].clone())
+                .collect();
+            let problems = report(&deck, &actual);
+            let slides: Vec<_> = problems
+                .iter()
+                .map(|d| d.slide.as_ref().unwrap().number)
+                .collect();
+            assert_eq!(slides, affected);
+            for problem in &problems {
+                assert_eq!(problem.code, Code::MarkerMissing);
+                assert_eq!(problem.helps, [super::DEFECT]);
+                assert!(problem.message.contains("slot `body`"));
+                let index = problem.slide.as_ref().unwrap().number.saturating_sub(1);
+                assert!(problem.message.contains(&format!("sivi-m-{index}-0")));
+            }
         }
     }
 
