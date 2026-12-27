@@ -3,6 +3,7 @@
 mod assets;
 mod build;
 mod graph;
+mod notices;
 
 use crate::{
     fs,
@@ -13,6 +14,7 @@ pub use assets::licenses;
 use build::BINARY;
 pub use build::{Products, Role, products};
 pub use graph::{Build, Edges, Package, dependency_tree, reconcile};
+pub use notices::source_notices;
 use std::{fmt, path::Path};
 
 /// A platform covered by the archive checks.

@@ -67,3 +67,39 @@ fn missing_and_unreadable_licenses_block_packaging() {
     write(path, b" \n");
     invalid("empty license");
 }
+
+#[test]
+fn source_notices_keep_nested_paths_and_text() {
+    let source = tempfile::tempdir().unwrap();
+    let root = source.path();
+    let names = [
+        "NOTICE",
+        "AUTHORS",
+        "Licence",
+        "COPYING.md",
+        "UNLICENSE",
+        "copyright.txt",
+        "assets/CGATS_LICENSE.txt",
+        "assets/LICENSE_FOXIT",
+        "src/unicode_tables/LICENSE-UNICODE",
+    ];
+    for name in names {
+        fs::write(&root.join(name), format!("{name}\r\nexact").as_bytes()).unwrap();
+    }
+    for name in [
+        ".cargo/notices.toml",
+        "acknowledgements_full.bin",
+        "licensed.rs",
+    ] {
+        fs::write(&root.join(name), &[0xff]).unwrap();
+    }
+    let notices = dist::source_notices(root).unwrap();
+    assert_eq!(notices.len(), names.len());
+    for name in names {
+        assert_eq!(notices.get(name), Some(&format!("{name}\r\nexact")));
+    }
+    for bad in [b"  \n".as_slice(), &[0xff], b"MIT\0"] {
+        fs::write(&root.join("assets/NOTICE"), bad).unwrap();
+        dist::source_notices(root).unwrap_err();
+    }
+}
