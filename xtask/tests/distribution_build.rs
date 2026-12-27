@@ -102,3 +102,39 @@ fn dependency_paths_keep_their_parents_and_shared_leaves() {
         dependency_tree(root, invalid).unwrap_err();
     }
 }
+
+#[test]
+fn the_binary_path_must_match_the_target_and_release_profile() {
+    use std::path::Path;
+    use xtask::dist::{Target, products};
+    for target in Target::ALL {
+        let validate = |file: &str| {
+            let output = Path::new("out").join(file);
+            let binary = serde_json::json!({
+                "reason": "compiler-artifact", "package_id": "app",
+                "target": {"kind": ["bin"], "name": "sivi"},
+                "executable": output, "filenames": [output]
+            });
+            let done = r#"{"reason":"build-finished","success":true}"#;
+            let built = products(&format!("{binary}\n{done}")).unwrap();
+            built.for_target(target).map(Path::to_path_buf)
+        };
+        let name = if target == Target::WindowsX64 {
+            "sivi.exe"
+        } else {
+            "sivi"
+        };
+        let expected = format!("{target}/release/{name}");
+        assert_eq!(
+            validate(&expected).unwrap(),
+            Path::new("out").join(&expected)
+        );
+        for bad in [
+            format!("{target}/debug/{name}"),
+            format!("{target}/release/other"),
+            format!("another-target/release/{name}"),
+        ] {
+            validate(&bad).unwrap_err();
+        }
+    }
+}

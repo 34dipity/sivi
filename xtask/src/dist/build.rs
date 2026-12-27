@@ -1,5 +1,6 @@
 //! Cargo reports every compilation unit, including cached outputs.
 
+use super::Target;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -7,6 +8,17 @@ use std::path::{Path, PathBuf};
 
 pub(super) const BINARY: &str = "sivi";
 const PROFILE: &str = "release";
+const WINDOWS_BINARY: &str = "sivi.exe";
+
+impl Target {
+    #[must_use]
+    pub const fn executable_name(self) -> &'static str {
+        match self {
+            Self::WindowsX64 => WINDOWS_BINARY,
+            Self::MacArm | Self::LinuxX64 | Self::LinuxArm => BINARY,
+        }
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct CargoTarget {
@@ -86,6 +98,23 @@ impl Products {
     #[must_use]
     pub const fn roles(&self) -> &Roles {
         &self.units
+    }
+
+    /// Selects the reported release executable for the requested target.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an output from another profile or target.
+    pub fn for_target(&self, target: Target) -> Result<&Path> {
+        let expected = Path::new(target.triple())
+            .join(PROFILE)
+            .join(target.executable_name());
+        ensure!(
+            self.path.ends_with(&expected),
+            "expected a release executable at {}",
+            expected.display()
+        );
+        Ok(&self.path)
     }
 }
 
