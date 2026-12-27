@@ -18,14 +18,30 @@ Each harness needs a contract, an input domain, and a bound.
 Every Verus specification needs a contract.
 Reviewers check whether each description matches the proof.
 
-| Verifier | Pinned version | Obligations | Negative control |
-| --- | --- | --- | --- |
-| Kani | 0.68.0 | Each rule module's symbolic harnesses and declared covers | The [negative fixture](../../xtask/proofs/kani-negative/src/lib.rs) must fail on `NEGATIVE_FIXTURE_CONTROL` |
-| Verus | 0.2026.10.04.426d8b0 on Rust 1.98.1 | The functions `verification/obligations.toml` lists under `verus`, verified for inputs of any size with `--no-cheating` | `xtask/proofs/verus-negative`, whose specification states the opposite of its function |
-| Quint | 0.35.0 with Apalache 0.62.4 | Binder and interface invariants, state counts, witnesses, and traces | `binder_probe` and `ui_probe` |
-| Miri | `nightly-2026-08-21` | Parser dependencies in `sivi-markdown` and `sivi-theme` | `xtask/proofs/miri-fixture` reads past a slice |
-| cargo-fuzz | 0.13.2 | Every target of `fuzz/` over its committed corpus | `xtask/proofs/fuzz-fixture`, whose corpus makes its target panic |
-| cargo-mutants | 27.1.0 | One campaign each over `sivi-core`, `sivi-markdown`, and `sivi-theme`, judged by the crate's own tests, with zero missed and zero timed-out mutants; the generated color tables are left out, since a mutated entry is data that the generator check and the light-table proof own | `xtask/proofs/mutants-fixture`, whose test asserts nothing |
+The [tool manifest](../../verification/tools.toml) pins the releases, base images, and archive checksums.
+The [builder and worker](../adr/verification-tools-from-one-manifest.md) use the same pins.
+Renovate proposes updates for review.
+When a release changes, check its archive checksum and any required Rust toolchain.
+For Verus, also check the full commit ID.
+Run the affected verifiers before merging.
+
+Kani checks each rule module's symbolic harnesses and declared covers.
+The [negative fixture](../../xtask/proofs/kani-negative/src/lib.rs) must fail on `NEGATIVE_FIXTURE_CONTROL`.
+Verus checks the functions listed under `verus` for inputs of any size with `--no-cheating`.
+The specification in `xtask/proofs/verus-negative` states the opposite of its function.
+
+Quint checks binder and interface invariants, state counts, witnesses, and traces.
+The negative controls are `binder_probe` and `ui_probe`.
+Miri checks dependencies of the Markdown and theme parsers.
+The fixture in `xtask/proofs/miri-fixture` reads past a slice.
+
+The cargo-fuzz worker replays the committed corpus of each target in `fuzz/`.
+The corpus in `xtask/proofs/fuzz-fixture` makes the fixture panic.
+The cargo-mutants worker must catch every viable mutant in `sivi-core`, `sivi-markdown`, and `sivi-theme`.
+The test in `xtask/proofs/mutants-fixture` has no assertions.
+
+The mutation worker runs one campaign per package with the package's own tests.
+The generator check and the light-table proof cover the generated color tables, so the worker excludes them.
 
 The runner records container identities, resource limits, and exit states under `target/proofs/containers/`.
 A worker checks the [`oom_kill` counter](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files) after its command finishes.

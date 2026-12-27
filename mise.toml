@@ -10,9 +10,6 @@ zizmor = "1.33.1"
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
 "aqua:rustsec/rustsec/cargo-audit" = "0.22.2"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.146"
-"cargo:kani-verifier" = { version = "0.68.0", os = ["macos", "linux"] }
-"cargo:cargo-mutants" = { version = "27.1.0", os = ["macos", "linux"] }
-"cargo:cargo-fuzz" = { version = "0.13.2", os = ["macos", "linux"] }
 "cargo:cargo-insta" = { version = "1.49.0", os = ["macos", "linux"] }
 gh = "2.108.0"
 
