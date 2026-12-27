@@ -1315,7 +1315,11 @@ mod tests {
 
     #[test]
     fn image_recipes_keep_the_verifier_versions_the_gate_requires() {
-        let recipe = include_str!("../proofs/rust/Dockerfile");
+        let mut recipe = include_str!("../proofs/rust/Dockerfile").to_owned();
+        for pin in env!("SIVI_RUST_ARGS").split_ascii_whitespace() {
+            let (name, value) = pin.split_once('=').unwrap();
+            recipe = recipe.replace(&format!("${{{name}}}"), value);
+        }
         assert!(recipe.contains(&format!(
             "kani-verifier --version {}",
             crate::tool::KANI_VERSION
