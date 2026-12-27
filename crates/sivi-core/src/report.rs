@@ -79,9 +79,15 @@ struct Site<'a> {
     boxes: Vec<BlockFrame<'a>>,
 }
 
+enum BlockContent {
+    Whole,
+    TableCell(usize),
+    CodeLine(usize),
+}
+
 struct BlockFrame<'a> {
     part: usize,
-    row: Option<usize>,
+    content: BlockContent,
     frame: Rect,
     items: Vec<&'a Leaf>,
 }
@@ -149,19 +155,18 @@ impl Site<'_> {
     ///
     /// A shape passes a side only beyond `bleed`.
     fn excesses(&self, bleed: Length, padding: Length) -> BTreeMap<usize, Excess> {
-        let natural = self.measure.natural_widths.iter().map(|(part, width)| {
-            let part = usize::try_from(*part).unwrap_or(usize::MAX);
-            (part, width.saturating_sub(self.code_room(padding)), None)
-        });
-        let drawn = self.boxes.iter().map(|item| {
-            (
-                item.part,
-                Leaf::excess(&item.items, item.frame, bleed),
-                item.row,
-            )
-        });
+        let room = self.code_room(padding);
         let mut widest = BTreeMap::new();
-        for (part, by, row) in natural.chain(drawn) {
+        for item in &self.boxes {
+            let part = item.part;
+            let drawn = Leaf::excess(&item.items, item.frame, bleed);
+            let (by, row) = match item.content {
+                BlockContent::Whole => (drawn, None),
+                BlockContent::TableCell(row) => (drawn, Some(row)),
+                BlockContent::CodeLine(_) => {
+                    (drawn.max(item.frame.size.width.saturating_sub(room)), None)
+                }
+            };
             if fit(by, Length::ZERO, EPSILON) != Fit::Fits {
                 let known = widest.entry(part).or_insert(Excess { by, row });
                 if by > known.by {
@@ -301,18 +306,19 @@ impl<'a> Reporter<'a> {
         let (index, placed) = expected.find(measure.slide, Held::Region(measure.region))?;
         let drawn = expected.boxes.iter().zip(&measurement.boxes).enumerate();
         let boxes = drawn.filter_map(|(position, (held, drawn))| {
-            let (around, part, row) = match held.holds {
-                Held::Block(indexed, part) | Held::CodeLine(indexed, part, _) => {
-                    (indexed, part, None)
+            let (around, part, content) = match held.holds {
+                Held::Block(indexed, part) => (indexed, part, BlockContent::Whole),
+                Held::CodeLine(indexed, part, line) => {
+                    (indexed, part, BlockContent::CodeLine(line))
                 }
-                Held::Cell(indexed, part, row) => (indexed, part, Some(row)),
+                Held::Cell(indexed, part, row) => (indexed, part, BlockContent::TableCell(row)),
                 Held::Region(_) | Held::Backdrop(_) | Held::Decor(_) => return None,
             };
             let own = held.slide == measure.slide && around == measure.region;
             let items = self.items.get(&Some(BoxIndex(position)));
             own.then(|| BlockFrame {
                 part,
-                row,
+                content,
                 frame: drawn.frame,
                 items: items.cloned().unwrap_or_default(),
             })
@@ -502,14 +508,15 @@ impl<'a> Reporter<'a> {
             ),
         )
         .at(block.span, String::from("this code block holds the line"));
-        if let Some((line, (_, width))) = site
-            .measure
-            .natural_widths
+        let lines = site
+            .boxes
             .iter()
-            .filter(|(index, _)| usize::try_from(*index) == Ok(part))
-            .enumerate()
-            .max_by_key(|(_, (_, width))| *width)
-        {
+            .filter(|item| item.part == part)
+            .filter_map(|item| match item.content {
+                BlockContent::CodeLine(line) => Some((line, item.frame.size.width)),
+                BlockContent::Whole | BlockContent::TableCell(_) => None,
+            });
+        if let Some((line, width)) = lines.max_by_key(|(_, width)| *width) {
             let room = site.code_room(self.theme.code.padding);
             diagnostic = diagnostic.note(format!(
                 "line {} of the block needs {width} and has {room} available",
@@ -1366,13 +1373,37 @@ mod tests {
         );
     }
 
+    fn code_frames(theme: &Theme, deck: &Deck, widths: &[i64]) -> Measurement {
+        let initial = measurement(vec![region(50_000, &[50_000], &[])], Vec::new());
+        let (_, expected, mut measured) = layout(theme, deck, &initial);
+        for (item, placed) in expected.boxes.iter().zip(&mut measured.boxes) {
+            if let Held::CodeLine(_, _, line) = item.holds {
+                placed.frame.size.width = mp(widths[line]);
+            }
+        }
+        measured
+    }
+
+    #[test]
+    fn equal_code_widths_name_the_last_widest_line_after_a_blank_line() {
+        let deck = deck_of(vec![slide_of(1, "wide", vec![code(1, "first\n\nthird\n")])]);
+        let frames = code_frames(&theme(), &deck, &[510_000, 0, 510_000, 0]);
+        let found = report(&deck, &frames);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, Code::HorizontalOverflow);
+        assert_eq!(
+            found[0].notes[0],
+            "line 3 of the block needs 510.000pt and has 400.000pt available"
+        );
+    }
+
     #[test]
     fn the_code_must_fit_between_the_two_insets() {
         let mut theme = theme();
         theme.code.padding = mp(12_000);
         let deck = deck(vec![code(1, "text")]);
         let check = |width| {
-            let measured = measurement(vec![region(50_000, &[50_000], &[(0, width)])], Vec::new());
+            let measured = code_frames(&theme, &deck, &[width]);
             report_on(&theme, &deck, &measured)
         };
         assert_eq!(check(376_010), []);
@@ -1389,10 +1420,15 @@ mod tests {
     #[test]
     fn a_code_error_names_the_widest_line_even_when_it_has_fewer_characters() {
         let deck = deck(vec![code(1, "more characters\n幅広")]);
-        let wide = measurement(
-            vec![region(50_000, &[50_000], &[(0, 190_000), (0, 800_000)])],
-            vec![leaf((10_000, 30_000), (780_000, 0))],
-        );
+        let lines = code_frames(&theme(), &deck, &[190_000, 800_000]);
+        let (_, expected, mut wide) = layout(&theme(), &deck, &lines);
+        let (second, _) = expected
+            .find(SlideIndex(0), Held::CodeLine(RegionIndex(0), 0, 1))
+            .unwrap();
+        wide.leaves.push(Leaf {
+            owner: Some(second),
+            ..leaf((10_000, 30_000), (780_000, 0))
+        });
         let found = report(&deck, &wide);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].code, Code::HorizontalOverflow);
