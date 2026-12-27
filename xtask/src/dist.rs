@@ -140,6 +140,37 @@ pub fn build(root: &Path, target: Target) -> Result<Build> {
     Ok(checked)
 }
 
+/// Builds the native archive and checks its contents and extracted compiler.
+///
+/// # Errors
+///
+/// Reports a build, packaging, extraction, or verification failure.
+pub fn run(root: &Path) -> Result<()> {
+    let target = Target::for_host(std::env::consts::OS, std::env::consts::ARCH)?;
+    let output = destination(root, target)?;
+    let compiled = build(root, target)?;
+    let executable = compiled.products().for_target(target)?;
+    anyhow::ensure!(
+        fs::entry_kind(executable)? == fs::Kind::File,
+        "expected a regular executable"
+    );
+    let inventory = archive_inventory(root, &compiled, target)?;
+    let files = archive_files(
+        target,
+        fs::read(executable)?,
+        licenses(root)?,
+        third_party_notices(root, &compiled)?,
+    )?;
+    let archive = encode(target, &files)?;
+    let extracted = unpack(target, &archive, &files)?;
+    drop(files);
+    let path = extracted.path().join(target.executable_name());
+    verify_embedded(root, &fs::read(&path)?, &inventory)?;
+    verify_linkage(target, &path)?;
+    let digest = check_executable(root, &path)?;
+    write_outputs(&output, target, (&archive, &inventory), &digest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Role, compile};
