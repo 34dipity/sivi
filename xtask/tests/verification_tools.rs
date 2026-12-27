@@ -45,6 +45,34 @@ fn a_build_needs_complete_and_well_formed_pins() {
 }
 
 #[test]
+fn base_images_require_valid_repository_names_and_tags() {
+    let source = include_str!("../../verification/tools.toml");
+    let lease = env!("SIVI_RUNNER_LEASE_IMAGE");
+    let (_, digest) = lease.split_once('@').unwrap();
+    let valid = |name: &str| {
+        let image = format!("docker.io/{name}@{digest}");
+        builder::settings(&source.replace(lease, &image)).is_ok()
+    };
+    assert!(valid("library/busy.box__test--release:RC_1.2-a"));
+    assert!(valid(&format!("{}:{}", "a".repeat(255), "B".repeat(128))));
+    for name in [
+        "library/BusyBox:1.37.0",
+        "library/busybox:-broken",
+        "library/busybox:.broken",
+        "library/..:tag",
+        "library/a___b:tag",
+        "library/a.:tag",
+        "library/-a:tag",
+        "library/a.-b:tag",
+        "library//busybox:tag",
+    ] {
+        assert!(!valid(name));
+    }
+    assert!(!valid(&format!("{}:tag", "a".repeat(256))));
+    assert!(!valid(&format!("library/busybox:{}", "B".repeat(129))));
+}
+
+#[test]
 fn the_recipes_consume_their_pins_without_defaults() {
     for (recipe, arguments) in [
         (

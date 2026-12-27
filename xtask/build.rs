@@ -35,6 +35,35 @@ fn numbers(value: &str, parts: usize) -> bool {
         && fields.all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
+const REPOSITORY_LIMIT: usize = 255;
+const TAG_LIMIT: usize = 128;
+
+fn repository_component(mut part: &str) -> bool {
+    while !part.is_empty() {
+        let tail = part.trim_start_matches(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
+        if tail == part {
+            return false;
+        }
+        if tail.is_empty() {
+            return true;
+        }
+        part = tail
+            .strip_prefix("__")
+            .or_else(|| tail.strip_prefix(['.', '_']))
+            .unwrap_or_else(|| tail.trim_start_matches('-'));
+    }
+    false
+}
+
+fn image_tag(tag: &str) -> bool {
+    let mut bytes = tag.bytes();
+    tag.len() <= TAG_LIMIT
+        && bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
+}
+
 fn image(value: &str) -> bool {
     let Some((name, sha)) = value.split_once("@sha256:") else {
         return false;
@@ -44,12 +73,9 @@ fn image(value: &str) -> bool {
             .strip_prefix("docker.io/")
             .and_then(|path| path.split_once(':'))
             .is_some_and(|(path, tag)| {
-                let valid = |s: &str| {
-                    !s.is_empty()
-                        && s.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
-                };
-                path.split('/').all(valid) && valid(tag)
+                path.len() <= REPOSITORY_LIMIT
+                    && path.split('/').all(repository_component)
+                    && image_tag(tag)
             })
 }
 
