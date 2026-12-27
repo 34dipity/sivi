@@ -34,7 +34,7 @@ pub struct BoxLabel(String);
 
 const SLIDE_PREFIX: &str = "sivi-slide-";
 const MEASURE_PREFIX: &str = "sivi-m-";
-const BOX_PREFIX: &str = "sivi-b-";
+pub(crate) const BOX_PREFIX: &str = "sivi-b-";
 
 /// The key of the slide index in a slide marker's dictionary.
 pub const SLIDE_KEY: &str = "slide";

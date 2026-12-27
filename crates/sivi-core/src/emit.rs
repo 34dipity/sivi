@@ -14,8 +14,8 @@ use crate::length::{Length, Rect, Size};
 use crate::mark_rules;
 use crate::measure::{Expected, ExpectedBox, ExpectedRegion, Held};
 use crate::protocol::{
-    BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex, SLIDE_KEY,
-    SlideIndex, SlideLabel, WIDTHS_KEY,
+    BOX_PREFIX, BoxIndex, BoxLabel, MeasureLabel, PREFIXES_KEY, REQUIRED_KEY, RegionIndex,
+    SLIDE_KEY, SlideIndex, SlideLabel, WIDTHS_KEY,
 };
 use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
@@ -109,7 +109,11 @@ const TABLE_RULE: Length = Length::from_millipoints(500);
 const TOP_SHIFT: &str = "0.0";
 const MIDDLE_SHIFT: &str = "0.5";
 const BOTTOM_SHIFT: &str = "1.0";
-/// The height of the area around a labelled box, far beyond every page, because Typst cuts a frame to the area it lies in.
+/// The line breaks in Typst's raw text, with CRLF counting as one break.
+const RAW_BREAKS: [char; 7] = [
+    '\n', '\u{b}', '\u{c}', '\r', '\u{85}', '\u{2028}', '\u{2029}',
+];
+/// Space for complete frames and unwrapped code lines beyond the width and height of the page.
 const UNCUT: Length = Length::from_millipoints(1_000_000_000_000);
 const THOUSAND: i64 = 1000;
 const HALVES: i64 = 2;
@@ -687,7 +691,7 @@ impl Emitter<'_> {
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::Code(code) => {
-                let (placed, label) = self.code(style, code);
+                let (placed, label) = self.code(outer, style, code);
                 code_label = Some(label);
                 placed
             }
@@ -764,7 +768,30 @@ impl Emitter<'_> {
         )
     }
 
-    fn code(&mut self, style: &TextStyle, code: &CodeBlock) -> (String, String) {
+    /// Reserve consecutive labels for the lines of a single raw block.
+    fn code_labels(&mut self, outer: ExpectedBox, text: &str) {
+        let Held::Block(region, part) = outer.holds else {
+            self.internal(String::from("a code line has no enclosing block"));
+            return;
+        };
+        let count = text
+            .split(RAW_BREAKS)
+            .count()
+            .saturating_sub(text.matches("\r\n").count());
+        self.expected
+            .boxes
+            .extend((0..count).map(|line| ExpectedBox {
+                holds: Held::CodeLine(region, part, line),
+                ..outer
+            }));
+    }
+
+    fn code(
+        &mut self,
+        outer: ExpectedBox,
+        style: &TextStyle,
+        code: &CodeBlock,
+    ) -> (String, String) {
         let theme = self.theme;
         let leading = self.leading(
             theme.code.font.primary(),
@@ -791,9 +818,10 @@ impl Emitter<'_> {
             format!(", lang: {}", lit(language))
         });
         // The raw element sets its own font, so only a show-set rule reaches it.
-        let label = format!("<sivi-code-{}>", self.expected.boxes.len());
+        let first = self.expected.boxes.len();
+        let label = format!("<sivi-code-{first}>");
         let rules = format!(
-            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw: it => context [#metadata(({WIDTHS_KEY}: it.lines.map(line => measure(line).width))) {label}#it]; show raw.line: it => context box(width: measure(it).width, it);{scheme_rule}",
+            "show raw: set text(font: {}, size: {}, fill: {fill}); set par(leading: {leading}, justify: false); set align(left); show raw: it => context [#metadata(({WIDTHS_KEY}: it.lines.map(line => measure(line).width))) {label}#it]; show raw.line: it => [#box(it)#label(\"{BOX_PREFIX}\" + str({first} + it.number - 1))];{scheme_rule}",
             self.families(&theme.code.font),
             theme.code.size
         );
@@ -803,10 +831,11 @@ impl Emitter<'_> {
             .map(|line| line.trim_end_matches([' ', '\t']))
             .collect::<Vec<_>>()
             .join("\n");
+        self.code_labels(outer, &text);
         let raw = format!("raw(block: true{lang}, {})", lit(&text));
         (
             format!(
-                "{{ {rules} block(width: 100%, fill: {background}, inset: {}, {raw}) }}",
+                "{{ {rules} block(width: 100%, fill: {background}, inset: {}, block(width: {UNCUT}, {raw})) }}",
                 theme.code.padding
             ),
             label,
@@ -1822,6 +1851,37 @@ mod tests {
         assert!(source.contains("text(\"middle \")"));
         assert!(source.contains("text(\"code\")"));
         assert!(source.contains("text(\"word\")"));
+    }
+
+    #[test]
+    fn a_fence_has_one_frame_for_each_line_including_the_last() {
+        let mut theme = theme();
+        let body = &mut theme.masters.last_mut().unwrap().slots[1];
+        body.accepts = body.accepts.with(crate::ir::BlockKind::Code);
+        for (text, lines) in [
+            ("", 1),
+            ("first\n\nlast\n", 4),
+            ("\r\n\r\n", 3),
+            ("a\u{b}b\u{c}c\rd\u{85}e\u{2028}f\u{2029}", 7),
+        ] {
+            let code = block(BlockBody::Code(CodeBlock {
+                language: Some(String::from("rust")),
+                text: String::from(text),
+            }));
+            let deck = Deck {
+                head: Head::default(),
+                slides: vec![slide(1, None, vec![code])],
+            };
+            let bound = bind(&deck, &theme).unwrap();
+            let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+            let inner = emitted.expected.boxes.iter().filter(|item| {
+                !matches!(
+                    item.holds,
+                    Held::Region(_) | Held::Block(..) | Held::Decor(_)
+                )
+            });
+            assert_eq!(inner.count(), lines);
+        }
     }
 
     #[test]

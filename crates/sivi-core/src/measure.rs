@@ -35,6 +35,8 @@ pub enum Held {
     Block(RegionIndex, usize),
     /// A table cell by region, block, and row, with the header at row zero.
     Cell(RegionIndex, usize, usize),
+    /// A line of fenced code by region, block, and position, starting at zero.
+    CodeLine(RegionIndex, usize, usize),
     /// The picture bound to a region behind the content.
     Backdrop(RegionIndex),
     /// The decor at this position of the master.
