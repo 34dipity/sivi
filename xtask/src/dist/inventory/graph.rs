@@ -9,6 +9,33 @@ use std::collections::{BTreeMap, BTreeSet};
 const SPEC_VERSION: &str = "1.5";
 const TARGET_PROPERTY: &str = "cdx:rustc:sbom:target:triple";
 
+fn portable(text: &str) -> bool {
+    if text.contains(['\\', '?', '%'])
+        || text.contains(char::is_control)
+        || text.to_ascii_lowercase().contains("file:")
+    {
+        return false;
+    }
+    let Some((prefix, leaf)) = text.split_once('/') else {
+        return true;
+    };
+    text == crate::code_themes::SCHEMES
+        || (matches!(prefix, "pkg:cargo" | crate::fonts::DIRECTORY)
+            && !matches!(leaf, "" | "." | "..")
+            && !leaf.contains(['/', ':']))
+}
+
+fn portable_fields(report: &Value) -> bool {
+    match report {
+        Value::String(text) => portable(text),
+        Value::Object(fields) => fields
+            .iter()
+            .all(|(name, value)| portable(name) && portable_fields(value)),
+        Value::Array(elements) => elements.iter().all(portable_fields),
+        Value::Null | Value::Number(_) | Value::Bool(_) => true,
+    }
+}
+
 /// Serializes a build graph and its embedded assets.
 ///
 /// # Errors
@@ -57,6 +84,7 @@ pub fn compose(
         },
         "components":components,"dependencies":rows
     });
+    ensure!(portable_fields(&report), "local path in the inventory");
     let document = serde_json::to_string_pretty(&report)?;
     verify_references(&document)?;
     Ok(document)
@@ -104,6 +132,30 @@ mod tests {
     use crate::dist::{Target, dependency_tree};
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn the_public_inventory_rejects_machine_paths_in_components_and_package_urls() {
+        let tree = dependency_tree("sivi@1", "0|sivi v1").unwrap();
+        let check = |entry| {
+            let entries = BTreeMap::from([("sivi@1".to_owned(), entry)]);
+            compose(Target::MacArm, &tree, entries, BTreeMap::new())
+        };
+        let id = "workspace:sivi@1";
+        check(json!({"bom-ref":id})).unwrap();
+        for leaked in [
+            json!({"bom-ref":"path+file:///Users/build/sivi#1"}),
+            json!({"bom-ref":id,"purl":"pkg:cargo/sivi@1?download_url=file://."}),
+            json!({"bom-ref":id,"purl":"pkg:cargo/sivi@1?download_url=FiLe%3A%2F%2F."}),
+            json!({"bom-ref":id,"name":"/private/tmp/work"}),
+            json!({"bom-ref":id,"path":"C:\\build\\xtask"}),
+            json!({"bom-ref":id,"path":"C:/build/xtask"}),
+            json!({"bom-ref":id,"path":"../sources"}),
+            json!({"bom-ref":id,"licenses":[{"expression":"MIT /Users/build"}]}),
+        ] {
+            let outcome = check(leaked);
+            assert!(matches!(outcome, Err(e) if e.to_string().contains("local path")));
+        }
+    }
 
     #[test]
     fn inventory_edges_follow_the_build_and_attach_files_to_the_embedding_package() {
