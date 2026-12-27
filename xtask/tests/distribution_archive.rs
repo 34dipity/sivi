@@ -116,3 +116,49 @@ fn the_archive_check_requires_the_fixture_and_a_working_compiler() {
     let unavailable = check_executable(&root, &absent);
     assert!(matches!(unavailable, Err(e) if e.to_string().contains("--version")));
 }
+
+#[test]
+fn only_known_archive_paths_have_file_permissions() {
+    use xtask::dist::member_mode;
+    for target in Target::ALL {
+        assert_eq!(
+            member_mode(target, target.executable_name()).unwrap(),
+            0o755
+        );
+        for name in [
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+            "THIRD-PARTY-NOTICES.txt",
+            "themes/code/LICENSE",
+            "fonts/JetBrainsMono-OFL.txt",
+        ] {
+            assert_eq!(member_mode(target, name).unwrap(), 0o644);
+        }
+        let other = if target == Target::WindowsX64 {
+            "sivi"
+        } else {
+            "sivi.exe"
+        };
+        for bad in [
+            other,
+            "",
+            "..",
+            "../sivi",
+            "/sivi",
+            "C:/sivi",
+            "fonts/../sivi",
+            "fonts/",
+            "fonts/NUL",
+            "fonts/face.txt:extra",
+            "fonts/Face-OFL.txt.",
+            "fonts/a/b-OFL.txt",
+            "fonts/a\\b-OFL.txt",
+            "fonts/-OFL.txt",
+            "fonts/a\0-OFL.txt",
+            "themes/LICENSE",
+        ] {
+            let result = member_mode(target, bad);
+            assert!(matches!(result, Err(e) if e.to_string().contains("archive path")));
+        }
+    }
+}
