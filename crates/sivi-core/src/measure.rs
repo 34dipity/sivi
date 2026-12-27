@@ -195,21 +195,21 @@ pub struct Leaf {
 }
 
 impl Leaf {
-    /// Each side must pass both the sample and the slot.
-    pub(crate) fn ink_height(items: &[&Self], room: Rect) -> Length {
+    /// Excess above and below the slot, only where ink extends past the sample.
+    pub(crate) fn ink_edges(items: &[&Self], room: Rect) -> (Length, Length) {
         let bottom = |r: Rect| i128::from(r.origin.y.0).wrapping_add(i128::from(r.size.height.0));
-        let mut by = Length::ZERO;
+        let (mut above, mut below) = (Length::ZERO, Length::ZERO);
         for item in items {
             let Some(sample) = item.sample else { continue };
             if item.bounds.origin.y < sample.origin.y {
-                by = by.max(room.origin.y.saturating_sub(item.bounds.origin.y));
+                above = above.max(room.origin.y.saturating_sub(item.bounds.origin.y));
             }
             if bottom(item.bounds) > bottom(sample) {
                 let past = bottom(item.bounds).wrapping_sub(bottom(room)).max(0);
-                by = by.max(Length(i64::try_from(past).unwrap_or(i64::MAX)));
+                below = below.max(Length(i64::try_from(past).unwrap_or(i64::MAX)));
             }
         }
-        by
+        (above, below)
     }
 
     /// How far the item passes the two sides of `room` together, once a shape has passed each by `bleed`.

@@ -677,13 +677,52 @@ impl<'a> Reporter<'a> {
                 };
                 self.vertical_overflow(&site, &bottoms, by, roomier);
             }
-            Fit::Fits => self.page_edges(&site, &excesses),
+            Fit::Fits => {
+                self.ink_edges(&site);
+                self.page_edges(&site, &excesses);
+            }
         }
         for (part, Excess { by, content }) in excesses {
             match site.block(part).map(|block| block.body.kind()) {
                 Some(BlockKind::Code) => self.code_width(&site, part, by),
                 _ => self.item_width(&site, part, by, content),
             }
+        }
+    }
+
+    /// A slot can contain a baseline even when a letter crosses its top or bottom.
+    fn ink_edges(&mut self, site: &Site<'_>) {
+        let mut largest = BTreeMap::new();
+        for BlockFrame { part, items, .. } in &site.boxes {
+            let (above, below) = Leaf::ink_edges(items, site.bounds);
+            let excess = if above >= below {
+                (above, "top")
+            } else {
+                (below, "bottom")
+            };
+            if excess.0 > EPSILON {
+                let seen = largest.entry(*part).or_insert(excess);
+                if excess.0 > seen.0 {
+                    *seen = excess;
+                }
+            }
+        }
+        for (part, (by, edge)) in largest {
+            let span = site
+                .block(part)
+                .map_or_else(|| site.first_span(), |block| block.span);
+            let message = format!(
+                "a letter extends {by} past the {edge} of slot `{}`",
+                site.slot.name
+            );
+            self.diagnostics.push(
+                Diagnostic::new(Code::VerticalOverflow, message)
+                    .at(span, String::from("the letters need more space"))
+                    .help(String::from(
+                        "choose a theme with more space above and below the text",
+                    ))
+                    .on_slide(site.reference()),
+            );
         }
     }
 
@@ -795,7 +834,8 @@ impl<'a> Reporter<'a> {
         let mut past = overrun(frame, bounds);
         if let Some(items) = self.items.get(&Some(BoxIndex(index))) {
             past.width = past.width.max(Leaf::excess(items, bounds, Length::ZERO));
-            past.height = past.height.max(Leaf::ink_height(items, bounds));
+            let (above, below) = Leaf::ink_edges(items, bounds);
+            past.height = past.height.max(above).max(below);
         }
         past
     }

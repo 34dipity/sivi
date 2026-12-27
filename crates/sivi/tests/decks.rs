@@ -127,6 +127,37 @@ fn check_deck(dir: &Path) -> sivi::build::Outcome {
 }
 
 #[test]
+fn a_letter_must_cross_the_sample_and_the_slot_on_the_same_side() {
+    let source = "---\ndefault_master: title\ntitle: Ink\nlang: ja\n---\n# ḑ\n\n---\n# Ç\n\n---\n# Ǻ\n\n---\n# Å\n\n---\n# ÉÅÇgj国\n";
+    for (align, expected) in [
+        ("middle", None),
+        ("bottom", Some((1, "bottom", "1.064pt"))),
+        ("top", Some((3, "top", "6.944pt"))),
+    ] {
+        let theme =
+            sivi_theme::STUDIO.replacen("valign = \"bottom\"", &format!("valign = \"{align}\""), 1);
+        let dir = themed_deck(source, &theme).unwrap();
+        let outcome = check_deck(dir.path());
+        let errors = &outcome.diagnostics;
+        assert_eq!(
+            errors.len(),
+            usize::from(expected.is_some()),
+            "{align}: {errors:?}"
+        );
+        if let Some((slide, edge, by)) = expected {
+            let error = &errors[0];
+            assert_eq!(error.code, Code::VerticalOverflow);
+            assert_eq!(error.slide.as_ref().unwrap().number, slide);
+            for word in ["title", edge, by] {
+                assert!(error.message.contains(word), "{error:?}");
+            }
+            assert_eq!(error.helps.len(), 1);
+        }
+        assert_eq!(outcome.product.is_some(), expected.is_none());
+    }
+}
+
+#[test]
 fn the_author_accent_can_cross_the_decor_box_on_two_slides() {
     let source =
         "---\ndefault_master: title\ntitle: Ink\nauthor: Ǻ\nlang: en\n---\n# Ç\n\n---\n# Ç\n";
