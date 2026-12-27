@@ -33,6 +33,21 @@ pub struct BlockFacts {
     pub lines: u32,
 }
 
+impl BlockFacts {
+    /// The block kind and the nesting depth of a list.
+    #[must_use]
+    pub const fn new(kind: BlockKind, depth: u32) -> Self {
+        Self {
+            kind,
+            depth,
+            items: 0,
+            rows: 0,
+            columns: 0,
+            lines: 0,
+        }
+    }
+}
+
 /// Why a slot does not take a block.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Refusal {
