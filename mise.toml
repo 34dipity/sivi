@@ -10,7 +10,7 @@ zizmor = "1.33.1"
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
 "aqua:rustsec/rustsec/cargo-audit" = "0.22.2"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.146"
-"cargo:cargo-about" = "0.9.3"
+"cargo:cargo-about" = { version = "0.9.3", features = ["cli"] }
 "cargo:cargo-cyclonedx" = "0.5.10"
 "cargo:cargo-insta" = { version = "1.49.0", os = ["macos", "linux"] }
 cyclonedx = "0.33.1"
