@@ -2,4 +2,27 @@
 
 mod linux;
 
+use super::Target;
+use crate::tool::{self, Tool};
+use anyhow::{Context, Result};
 pub use linux::verify_elf;
+use std::path::Path;
+
+/// Checks static linking for Linux archives on the native runner.
+///
+/// # Errors
+///
+/// Reports an unavailable tool, unreadable headers, or an unexpected dependency.
+pub fn verify_linkage(target: Target, path: &Path) -> Result<()> {
+    match target {
+        Target::MacArm | Target::WindowsX64 => return Ok(()),
+        Target::LinuxArm | Target::LinuxX64 => {}
+    }
+    let directory = path.parent().context("readelf needs an executable path")?;
+    let inspect = |part: &str| {
+        let mut command = Tool::ReadElf.command(directory);
+        command.env("LC_ALL", "C").arg(part).arg(path);
+        tool::capture(&mut command, &format!("readelf {part} {}", path.display()))
+    };
+    verify_elf(target, &inspect("-hW")?, &inspect("-lW")?, &inspect("-dW")?)
+}

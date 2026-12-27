@@ -20,7 +20,7 @@ pub use inventory::{archive_inventory, validate_schema, verify_checksums, verify
 pub use notices::{dependency_licenses, source_notices, third_party_notices};
 use std::{fmt, path::Path};
 
-pub use archive::verify_elf;
+pub use archive::{verify_elf, verify_linkage};
 
 /// A platform covered by the archive checks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -56,3 +56,27 @@ fn linux_archives_require_native_static_executables() {
         }
     }
 }
+
+#[test]
+fn only_linux_uses_readelf_and_rejects_the_dynamic_test_executable() {
+    use xtask::dist::verify_linkage;
+    let directory = tempfile::tempdir().unwrap();
+    let absent = directory.path().join("missing executable");
+    for target in [Target::MacArm, Target::WindowsX64] {
+        verify_linkage(target, &absent).unwrap();
+    }
+    for target in [Target::LinuxArm, Target::LinuxX64] {
+        let failure = verify_linkage(target, &absent);
+        assert!(matches!(failure, Err(e) if e.to_string().contains("readelf")));
+    }
+    if cfg!(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "aarch64", target_arch = "x86_64"),
+        not(target_feature = "crt-static")
+    )) {
+        let native = Target::for_host("linux", std::env::consts::ARCH).unwrap();
+        let result = verify_linkage(native, &std::env::current_exe().unwrap());
+        assert!(matches!(result, Err(e) if e.to_string().contains("without an interpreter")));
+    }
+}
