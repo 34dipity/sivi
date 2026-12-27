@@ -67,6 +67,39 @@ pub const fn split_point(prefixes: &[Length], available: Length, epsilon: Length
     }
 }
 
+/// Stop at the first overflowing unit and leave the remaining heights unread.
+///
+/// Each bottom edge is relative to the start of the region.
+/// The edges must never decrease.
+#[must_use]
+pub fn split_by_bottoms(
+    bottoms: impl ExactSizeIterator<Item = Length>,
+    available: Length,
+    epsilon: Length,
+) -> SplitVerdict {
+    bottoms
+        .enumerate()
+        .find_map(|(index, bottom)| split_step(index, bottom, available, epsilon))
+        .unwrap_or(SplitVerdict::AllFit)
+}
+
+/// An overflow ends the search before the unit at `index`.
+fn split_step(
+    index: usize,
+    bottom: Length,
+    available: Length,
+    epsilon: Length,
+) -> Option<SplitVerdict> {
+    match fit(bottom, available, epsilon) {
+        Fit::Fits => None,
+        Fit::Overflows { .. } => Some(
+            index
+                .checked_sub(1)
+                .map_or(SplitVerdict::NothingFits, SplitVerdict::SplitAfter),
+        ),
+    }
+}
+
 /// The properties Kani proves for every admitted input and the tests check over the inputs they list.
 #[cfg(any(test, kani))]
 mod proofs {
@@ -166,6 +199,31 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn only_read_up_to_the_first_bottom_beyond_the_tolerance() {
+        const COUNT: usize = 131_073;
+        let available = Length::from_millipoints(i64::MIN);
+        let tolerance = Length::from_millipoints(i64::MAX);
+        for (first, expected) in [
+            (0, SplitVerdict::NothingFits),
+            (1, SplitVerdict::SplitAfter(0)),
+            (65_536, SplitVerdict::SplitAfter(65_535)),
+            (COUNT - 1, SplitVerdict::SplitAfter(COUNT - 2)),
+            (COUNT, SplitVerdict::AllFit),
+        ] {
+            let mut bottoms = (0..COUNT).map(|index| {
+                if index < first {
+                    Length::from_millipoints(-1)
+                } else {
+                    Length::ZERO
+                }
+            });
+            let verdict = super::split_by_bottoms(&mut bottoms, available, tolerance);
+            assert_eq!(verdict, expected);
+            assert_eq!(bottoms.len(), COUNT.saturating_sub(first.saturating_add(1)));
         }
     }
 
