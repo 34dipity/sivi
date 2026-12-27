@@ -4,6 +4,36 @@ use serde_json::json;
 use xtask::dist::verify_references;
 
 #[test]
+fn bundled_assets_include_their_paths_digests_and_license_identifiers() {
+    use xtask::{dist, fonts, fs, root};
+
+    let checkout = root().unwrap();
+    let entries = dist::asset_components(&checkout).unwrap();
+    let manifest: fonts::Manifest =
+        toml::from_str(&fs::read_to_string(&checkout.join("fonts/manifest.toml")).unwrap())
+            .unwrap();
+    let expected = |name: &str, license: &str| {
+        let digest = fonts::digest(&fs::read(&checkout.join(name)).unwrap());
+        json!({
+            "type":"file","name":name,"bom-ref":format!("asset:sha256:{digest}"),
+            "hashes":[{"alg":"SHA-256","content":digest}],
+            "licenses":[{"license":{"id":license}}]
+        })
+    };
+    assert_eq!(entries.len(), 2);
+    let embedded = &entries["sivi-typst"];
+    assert_eq!(embedded.len(), manifest.font.len());
+    for face in manifest.font {
+        let name = format!("fonts/{}", face.file);
+        assert!(embedded.contains(&expected(&name, "OFL-1.1")));
+    }
+    assert_eq!(
+        entries["sivi-theme"],
+        [expected("themes/code/schemes.toml", "MIT")]
+    );
+}
+
+#[test]
 fn every_inventory_component_must_be_reachable_from_the_executable() {
     let check = |dependencies| {
         let document = json!({
