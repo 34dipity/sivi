@@ -51,7 +51,6 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0402](#e0402) | error | `HorizontalOverflow` | content wider than its available space or a mark beyond either side of the page |
 | [E0403](#e0403) | error | `MultiplePages` | a slide that spilled onto a second page |
 | [E0404](#e0404) | error | `DecorOverflow` | a text of the decor that passes its box |
-| [E0405](#e0405) | error | `TooManyLines` | more lines than the slot allows |
 | [E0501](#e0501) | error | `ThemeToml` | a theme file that is not TOML |
 | [E0502](#e0502) | error | `ThemeSchema` | a theme with an unknown schema or key |
 | [E0503](#e0503) | error | `ThemeValue` | a theme value outside its grammar |
@@ -81,7 +80,6 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0904](#e0904) | error | `PdfExport` | the PDF export failed |
 | [E0905](#e0905) | error | `Publish` | the output could not be published |
 | [W0101](#w0101) | warning | `EmptySlide` | a slide with no content |
-| [W0102](#w0102) | warning | `NearlyFull` | a region filled beyond ninety-five percent |
 | [W0103](#w0103) | warning | `LowResolution` | an image below one hundred forty-four pixels per inch |
 | [W0104](#w0104) | warning | `UnknownLanguage` | a code language the highlighter does not know |
 | [W0105](#w0105) | warning | `MissingAlt` | an image without alternative text |
@@ -304,11 +302,6 @@ A slide that spilled onto a second page.
 `DecorOverflow`, an error.
 A text of the decor that passes its box.
 
-## E0405
-
-`TooManyLines`, an error.
-More lines than the slot allows.
-
 ## E0501
 
 `ThemeToml`, an error.
@@ -453,11 +446,6 @@ The output could not be published.
 
 `EmptySlide`, a warning.
 A slide with no content.
-
-## W0102
-
-`NearlyFull`, a warning.
-A region filled beyond ninety-five percent.
 
 ## W0103
 
