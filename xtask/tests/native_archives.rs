@@ -112,3 +112,76 @@ fn the_comparison_requires_all_four_targets_and_matching_pdf_digests() {
         }
     }
 }
+
+#[test]
+fn a_received_set_needs_every_original_file_and_the_correct_target() {
+    use xtask::{
+        dist::{read_fixture_digest, write_outputs},
+        fonts, fs,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let target = Target::MacArm;
+    let expected = fonts::digest(b"fixture");
+    let assemble = |name: &str, source| {
+        let path = root.path().join(name);
+        let report = inventory(source).to_string();
+        write_outputs(&path, target, (b"ZIP", &report), &expected).unwrap();
+        path
+    };
+    let check = |path: &std::path::Path| read_fixture_digest(path, target);
+    check(&assemble("wrong", Target::WindowsX64)).unwrap_err();
+    let saved = assemble("source", target);
+    assert_eq!(check(&saved).unwrap(), expected);
+    let contents = fs::entries(&saved).unwrap();
+    for item in &contents {
+        let copy = tempfile::tempdir().unwrap();
+        for source in contents.iter().filter(|path| *path != item) {
+            let path = copy.path().join(source.file_name().unwrap());
+            fs::write(&path, &fs::read(source).unwrap()).unwrap();
+        }
+        check(copy.path()).unwrap_err();
+        fs::write(&copy.path().join("misnamed"), &fs::read(item).unwrap()).unwrap();
+        check(copy.path()).unwrap_err();
+    }
+    for changed in [
+        expected.clone(),
+        format!("{}\n", expected.to_ascii_uppercase()),
+        format!("{expected}\r\n"),
+        format!("{expected}\n\n"),
+    ] {
+        fs::write(&saved.join("fixture.sha256"), changed.as_bytes()).unwrap();
+        check(&saved).unwrap_err();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_comparison_rejects_links_to_complete_downloads() {
+    use std::os::unix::fs::symlink;
+    use xtask::{
+        dist::{compare_archives, read_fixture_digest, write_outputs},
+        fonts, fs,
+    };
+    let root = tempfile::tempdir().unwrap();
+    let saved = root.path().join("saved");
+    fs::create_fresh(&saved).unwrap();
+    let expected = fonts::digest(b"fixture");
+    for target in Target::ALL {
+        let report = inventory(target).to_string();
+        let directory = saved.join(target.triple());
+        write_outputs(&directory, target, (b"ZIP", &report), &expected).unwrap();
+        let redirected = root.path().join(target.triple());
+        symlink(&directory, &redirected).unwrap();
+        read_fixture_digest(&redirected, target).unwrap_err();
+        let copy = tempfile::tempdir().unwrap();
+        for source in fs::entries(&directory).unwrap() {
+            let path = copy.path().join(source.file_name().unwrap());
+            symlink(&source, &path).unwrap();
+        }
+        read_fixture_digest(copy.path(), target).unwrap_err();
+    }
+    assert_eq!(compare_archives(&saved).unwrap(), expected);
+    let alias = root.path().join("alias");
+    symlink(&saved, &alias).unwrap();
+    compare_archives(&alias).unwrap_err();
+}
