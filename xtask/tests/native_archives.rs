@@ -78,3 +78,37 @@ fn the_received_archive_and_inventory_must_match_the_checksums() {
         read().unwrap_err();
     }
 }
+
+#[test]
+fn the_comparison_requires_all_four_targets_and_matching_pdf_digests() {
+    use xtask::{
+        dist::{compare_archives, write_outputs},
+        fonts, fs,
+    };
+    let expected = fonts::digest(b"fixture");
+    let other = fonts::digest(b"different");
+    for changed in Target::ALL.map(Some).into_iter().chain([None]) {
+        let downloads = tempfile::tempdir().unwrap();
+        let root = downloads.path();
+        let compare = || compare_archives(root);
+        for target in Target::ALL {
+            compare().unwrap_err();
+            let path = root.join(target.triple());
+            let digest = if changed == Some(target) {
+                &other
+            } else {
+                &expected
+            };
+            let report = inventory(target).to_string();
+            write_outputs(&path, target, (b"archive", &report), digest).unwrap();
+        }
+        if let Some(target) = changed {
+            let result = compare();
+            assert!(matches!(result, Err(e) if e.to_string().contains(target.triple())));
+        } else {
+            assert_eq!(compare().unwrap(), expected);
+            fs::write(&root.join("other"), b"unexpected").unwrap();
+            compare().unwrap_err();
+        }
+    }
+}

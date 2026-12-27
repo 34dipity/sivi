@@ -24,8 +24,9 @@ pub use notices::{dependency_licenses, source_notices, third_party_notices};
 use std::{fmt, path::Path};
 
 pub use archive::{
-    archive_files, check_executable, destination, encode, fixture_digest, member_mode,
-    read_fixture_digest, unpack, verify_elf, verify_embedded, verify_linkage, write_outputs,
+    archive_files, check_executable, compare_archives, destination, encode, fixture_digest,
+    member_mode, read_fixture_digest, unpack, verify_elf, verify_embedded, verify_linkage,
+    write_outputs,
 };
 
 /// A platform covered by the archive checks.

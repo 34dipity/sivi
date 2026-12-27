@@ -1,5 +1,6 @@
 //! Build and check each archive on its native platform.
 
+mod comparison;
 mod contents;
 mod linux;
 mod output;
@@ -8,6 +9,7 @@ mod verify;
 use super::Target;
 use crate::tool::{self, Tool};
 use anyhow::{Context, Result};
+pub use comparison::compare_archives;
 pub use contents::{archive_files, encode, member_mode, unpack};
 pub use linux::verify_elf;
 pub use output::{destination, read_fixture_digest, write_outputs};
