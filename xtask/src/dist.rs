@@ -1,5 +1,6 @@
 //! Inputs to the native archive checks.
 
+mod assets;
 mod build;
 mod graph;
 
@@ -8,6 +9,7 @@ use crate::{
     tool::{self, Tool},
 };
 use anyhow::{Context, Result};
+pub use assets::licenses;
 use build::BINARY;
 pub use build::{Products, Role, products};
 pub use graph::{Build, Edges, Package, dependency_tree, reconcile};
