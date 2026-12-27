@@ -166,7 +166,6 @@ mod tests {
     use sivi_core::diagnostic::Code;
     use sivi_core::emit::{AssetOrigin, AssetUse};
     use sivi_core::ir::{AssetRef, Deck, Head};
-    use sivi_core::length::Length;
     use std::path::Path;
 
     #[test]
@@ -186,11 +185,9 @@ mod tests {
             head: Head::default(),
             slides: Vec::new(),
         };
-        let width = Length::from_millipoints(100_000);
         let used = AssetUse {
             path: String::from("deck/missing.png"),
             origin: AssetOrigin::Deck(AssetRef::new("missing.png").unwrap()),
-            width,
         };
         let dirs = Dirs {
             deck: Path::new("/nonexistent/sivi"),
@@ -203,7 +200,6 @@ mod tests {
         let themed = AssetUse {
             path: String::from("theme/logo.png"),
             origin: AssetOrigin::Theme(String::from("logo.png")),
-            width,
         };
         assert_eq!(
             load(&[themed], &deck, dirs).diagnostics[0].code,

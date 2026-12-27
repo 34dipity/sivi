@@ -79,8 +79,6 @@ pub enum AssetOrigin {
 pub struct AssetUse {
     pub path: String,
     pub origin: AssetOrigin,
-    /// The width the file is shown at, from which its resolution follows.
-    pub width: Length,
 }
 
 /// The source, what the adapter must read back from it, the files it names, and the files it writes itself.
@@ -508,7 +506,6 @@ impl Emitter<'_> {
                 self.assets.push(AssetUse {
                     path: virtual_path.clone(),
                     origin: AssetOrigin::Theme(path.clone()),
-                    width,
                 });
                 format!(
                     "image({}, width: {width}, height: {height}, fit: \"contain\")",
@@ -835,7 +832,6 @@ impl Emitter<'_> {
             self.assets.push(AssetUse {
                 path: virtual_path.clone(),
                 origin: AssetOrigin::Deck(image.path.clone()),
-                width: bounds.size.width,
             });
         }
         let source = lit(&virtual_path);
@@ -1420,6 +1416,23 @@ mod tests {
             emitted.assets[0].origin,
             AssetOrigin::Deck(AssetRef::new("pics/a.svg").unwrap())
         );
+    }
+
+    #[test]
+    fn a_reused_file_is_independent_of_the_width_of_its_first_slot() {
+        let deck = sample();
+        let files = |theme: &Theme| {
+            let bound = bind(&deck, theme).unwrap();
+            typst_source(theme, &deck, &bound, &LineBoxes::default())
+                .unwrap()
+                .assets
+        };
+        let mut page = theme();
+        let expected = files(&page);
+        assert_eq!(expected.len(), 1);
+        page.masters.last_mut().unwrap().slots[1].region.size.width =
+            Length::from_millipoints(WIDTH_MILLIPOINTS / 2);
+        assert_eq!(files(&page), expected);
     }
 
     #[test]
