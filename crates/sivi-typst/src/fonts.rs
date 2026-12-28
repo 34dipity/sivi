@@ -1,7 +1,9 @@
 //! The fonts the binary bundles, which every build uses instead of any font of the host.
 
+use sivi_core::length::Length;
 use typst::foundations::Bytes;
-use typst::text::{Font, FontBook};
+use typst::layout::Abs;
+use typst::text::{Font, FontBook, FontStyle, FontVariant, FontVariations, FontWeight};
 
 /// One bundled font file.
 #[derive(Clone, Copy, Debug)]
@@ -98,6 +100,73 @@ pub fn book(fonts: &[Font]) -> FontBook {
     FontBook::from_fonts(fonts)
 }
 
+fn selected(
+    faces: &[Font],
+    book: &FontBook,
+    family: &str,
+    (weight, italic, size): (u16, bool, Length),
+) -> Option<(i16, i16, u16)> {
+    let variant = FontVariant {
+        weight: FontWeight::from_number(weight),
+        style: if italic {
+            FontStyle::Italic
+        } else {
+            FontStyle::Normal
+        },
+        ..FontVariant::default()
+    };
+    let index = book.select(&family.to_lowercase(), variant)?;
+    let Ok(points) = size.to_string().strip_suffix("pt")?.parse() else {
+        return None;
+    };
+    let instance =
+        faces
+            .get(index)?
+            .clone()
+            .instantiate(variant, Abs::pt(points), &FontVariations::default());
+    let (low, high) = crate::frames::sample_bounds(&instance);
+    Some((low, high, instance.ttf().units_per_em()))
+}
+
+/// The bundled and theme faces in the same order for layout and for theme checks.
+#[derive(Clone, Debug)]
+pub struct LoadedFonts {
+    faces: Vec<Font>,
+    book: FontBook,
+    files: Vec<Bytes>,
+}
+
+impl LoadedFonts {
+    #[must_use]
+    pub fn bundled() -> Self {
+        let faces = bundled();
+        Self {
+            book: book(&faces),
+            faces,
+            files: Vec::new(),
+        }
+    }
+
+    pub fn push(&mut self, file: Vec<u8>) {
+        let bytes = Bytes::new(file);
+        for face in Font::iter(bytes.clone()) {
+            self.book.push(face.info().clone());
+            self.faces.push(face);
+        }
+        self.files.push(bytes);
+    }
+
+    pub fn files(&self) -> impl Iterator<Item = &[u8]> {
+        self.files.iter().map(Bytes::as_slice)
+    }
+
+    /// The low and high sample coordinates and the number of font units per em.
+    #[must_use]
+    pub fn sample(&self, family: &str, variant: (u16, bool, Length)) -> Option<(i16, i16, u16)> {
+        selected(&self.faces, &self.book, family, variant)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{BUNDLED, book, bundled};
@@ -117,5 +186,29 @@ mod tests {
         assert!(book.contains_family("playfair display"));
         assert!(book.contains_family("montserrat"));
         assert!(!book.contains_family("libertinus serif"));
+    }
+    #[test]
+    fn the_sample_follows_typst_weight_and_style_selection() {
+        let faces = bundled();
+        let book = book(&faces);
+        let sample = |family: &str, weight, italic| {
+            let size = sivi_core::length::Length(24_000);
+            super::selected(&faces, &book, family, (weight, italic, size))
+        };
+        assert_eq!(sample("Montserrat", 400, false), Some((-220, 951, 1000)));
+        assert_eq!(sample("Montserrat", 700, false), Some((-231, 980, 1000)));
+        assert_eq!(
+            sample("Playfair Display", 400, true),
+            Some((-195, 938, 1000))
+        );
+        assert_eq!(
+            sample("Playfair Display", 400, false),
+            Some((-188, 939, 1000))
+        );
+        assert_eq!(
+            sample("BIZ UDPGothic", 700, false),
+            Some((-244, 1800, 2048))
+        );
+        assert_eq!(sample("Missing", 400, false), None);
     }
 }
