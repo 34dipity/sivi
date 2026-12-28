@@ -363,7 +363,7 @@ impl Site<'_> {
 struct Reporter<'a> {
     theme: &'a Theme,
     deck: &'a Deck,
-    bound: &'a BoundDeck,
+    bound: &'a BoundDeck<'a, 'a>,
     measured: Measured<'a>,
     items: BTreeMap<Option<BoxIndex>, Vec<&'a Leaf>>,
     diagnostics: Vec<Diagnostic>,
@@ -1109,7 +1109,7 @@ impl<'a> Reporter<'a> {
 pub fn diagnose(
     theme: &Theme,
     deck: &Deck,
-    bound: &BoundDeck,
+    bound: &BoundDeck<'_, '_>,
     measured: Measured<'_>,
 ) -> Vec<Diagnostic> {
     let mut reporter = Reporter {

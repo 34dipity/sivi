@@ -67,10 +67,9 @@ pub struct Outcome {
 }
 
 /// The deck and theme, bound and emitted.
-struct Composed {
-    deck: Deck,
-    theme: LoadedTheme,
-    bound: BoundDeck,
+struct Composed<'a> {
+    theme: &'a LoadedTheme,
+    bound: BoundDeck<'a, 'a>,
     emitted: Emitted,
 }
 
@@ -197,12 +196,12 @@ impl Build<'_> {
     }
 
     /// Compiles the source with its assets, returning the pages and the identity of every input.
-    fn compile(&mut self, composed: &Composed) -> Option<(Compiled, String)> {
+    fn compile(&mut self, composed: &Composed<'_>) -> Option<(Compiled, String)> {
         let dirs = Dirs {
             deck: self.deck_dir(),
             theme: composed.theme.dir.as_deref(),
         };
-        let loaded = assets::load(&composed.emitted.assets, &composed.deck, dirs);
+        let loaded = assets::load(&composed.emitted.assets, composed.bound.deck(), dirs);
         self.outcome.diagnostics.extend(loaded.diagnostics);
         if has_error(&self.outcome.diagnostics) {
             return None;
@@ -255,7 +254,7 @@ impl Build<'_> {
     }
 
     /// Reads the layout back and judges it.
-    fn verdict(&mut self, composed: &Composed, compiled: &Compiled) -> Option<Measurement> {
+    fn verdict(&mut self, composed: &Composed<'_>, compiled: &Compiled) -> Option<Measurement> {
         let measurement = match measure(&compiled.document, &composed.emitted.expected) {
             Ok(measurement) => measurement,
             Err(error) => {
@@ -272,8 +271,8 @@ impl Build<'_> {
             }
         };
         self.outcome.diagnostics.extend(report::diagnose(
-            &composed.theme.theme,
-            &composed.deck,
+            composed.bound.theme(),
+            composed.bound.deck(),
             &composed.bound,
             Measured {
                 expected: &composed.emitted.expected,
@@ -363,8 +362,7 @@ impl Build<'_> {
         let theme = self.theme(&deck)?;
         let (bound, emitted) = self.take(emit::compose(&deck, &theme.theme))?;
         let composed = Composed {
-            deck,
-            theme,
+            theme: &theme,
             bound,
             emitted,
         };

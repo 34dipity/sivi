@@ -16,9 +16,25 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 /// A deck whose every slide is bound to a master of the theme.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct BoundDeck {
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BoundDeck<'deck, 'theme> {
+    deck: &'deck Deck,
+    theme: &'theme Theme,
     pub slides: Vec<BoundSlide>,
+}
+
+impl<'deck, 'theme> BoundDeck<'deck, 'theme> {
+    /// The deck whose blocks the binder placed.
+    #[must_use]
+    pub const fn deck(&self) -> &'deck Deck {
+        self.deck
+    }
+
+    /// The theme that supplies the masters and slots.
+    #[must_use]
+    pub const fn theme(&self) -> &'theme Theme {
+        self.theme
+    }
 }
 
 /// One slide bound to its master.
@@ -623,7 +639,10 @@ fn bind_slide(
 /// # Errors
 ///
 /// Returns every binding diagnostic when any slide cannot be bound.
-pub fn bind(deck: &Deck, theme: &Theme) -> Result<BoundDeck, Vec<Diagnostic>> {
+pub fn bind<'deck, 'theme>(
+    deck: &'deck Deck,
+    theme: &'theme Theme,
+) -> Result<BoundDeck<'deck, 'theme>, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
     let mut slides = Vec::new();
     for (position, slide) in deck.slides.iter().enumerate() {
@@ -657,7 +676,11 @@ pub fn bind(deck: &Deck, theme: &Theme) -> Result<BoundDeck, Vec<Diagnostic>> {
         ));
     }
     if diagnostics.is_empty() {
-        Ok(BoundDeck { slides })
+        Ok(BoundDeck {
+            deck,
+            theme,
+            slides,
+        })
     } else {
         Err(diagnostics)
     }
@@ -1385,5 +1408,17 @@ mod tests {
         assert_eq!(diagnosed.code, Code::RequiredSlotEmpty);
         assert!(!diagnosed.helps[0].contains("`##`"));
         assert!(diagnosed.helps[0].contains("change slot `body`"));
+    }
+
+    #[test]
+    fn the_binding_borrows_both_source_values() {
+        let deck = deck(
+            Some("page"),
+            vec![heading(1, HeadingLevel::Title), paragraph(2)],
+        );
+        let theme = page();
+        let bound = bind(&deck, &theme).unwrap();
+        assert!(core::ptr::eq(bound.deck(), &raw const deck));
+        assert!(core::ptr::eq(bound.theme(), &raw const theme));
     }
 }

@@ -1199,7 +1199,10 @@ impl Emitter<'_> {
 /// # Errors
 ///
 /// Returns the diagnostics of the first stage that fails.
-pub fn compose(deck: &Deck, theme: &Theme) -> Result<(BoundDeck, Emitted), Vec<Diagnostic>> {
+pub fn compose<'deck, 'theme>(
+    deck: &'deck Deck,
+    theme: &'theme Theme,
+) -> Result<(BoundDeck<'deck, 'theme>, Emitted), Vec<Diagnostic>> {
     let bound = crate::bind::bind(deck, theme)?;
     let emitted = typst_source(theme, deck, &bound)?;
     Ok((bound, emitted))
@@ -1213,7 +1216,7 @@ pub fn compose(deck: &Deck, theme: &Theme) -> Result<(BoundDeck, Emitted), Vec<D
 pub fn typst_source(
     theme: &Theme,
     deck: &Deck,
-    bound: &BoundDeck,
+    bound: &BoundDeck<'_, '_>,
 ) -> Result<Emitted, Vec<Diagnostic>> {
     let mut emitter = Emitter {
         theme,
