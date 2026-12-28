@@ -8,7 +8,7 @@ pub mod scanner;
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
 use sivi_core::front_matter;
 use sivi_core::ir::{Deck, Slide};
-use sivi_core::span::{Span, line_end_offsets};
+use sivi_core::span::{LineColumn, Span, line_end_offsets};
 use sivi_core::text::Identifier;
 
 /// The most bytes a deck may hold.
@@ -34,12 +34,15 @@ fn limit_exceeded(what: &str, size: usize, limit: usize) -> Diagnostic {
 }
 
 fn not_utf8(text: &[u8], valid_up_to: usize) -> Diagnostic {
-    let line = text.get(..valid_up_to).map_or(1, |prefix| {
-        line_end_offsets(prefix).count().saturating_add(1)
+    let prefix = text.get(..valid_up_to).unwrap_or_default();
+    let (line, start) = line_end_offsets(prefix).fold((1_usize, 0), |(line, _), next| {
+        (line.saturating_add(1), next)
     });
+    let column = prefix.len().saturating_sub(start).saturating_add(1);
+    let point = LineColumn::new(line, column);
     Diagnostic::new(Code::NotUtf8, String::from("the deck is not UTF-8"))
         .at(
-            Span::line(line, 1),
+            Span::new(point, point),
             format!("the first byte that is not UTF-8 is at offset {valid_up_to}"),
         )
         .help(String::from(
