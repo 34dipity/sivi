@@ -22,7 +22,9 @@ The [binding](adr/bindings-borrow-the-deck-and-theme.md) borrows the deck and th
 Each slide keeps its master, and each region keeps its slot and the blocks it holds in reading order.
 Rust callers can emit the same source again with `bound.typst_source()`.
 The layout check takes the expected boxes and the measurement together in `Measured`.
-The preview keeps the compiled document and the measurements.
+The [preview](adr/keep-a-page-for-each-slide-when-reporting-errors.md) keeps the compiled document and the measurements when the layout check finds an error.
+Only pages from a build without errors can reach the output step.
+The [gallery](../crates/sivi/tests/gallery.rs) still uses `judge`, which withholds the pages on a layout error.
 The binding ends with the build.
 
 The core receives data from the adapters and returns its decisions as values.
