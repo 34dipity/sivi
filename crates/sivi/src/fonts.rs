@@ -95,7 +95,7 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
                     format!("the line pitch of `{name}` is too small"),
                 )
                 .note(String::from(
-                    "the pitch must fit one em and the full height of ÉÅÇgj国 across the font families",
+                    "the pitch must fit one em and the full height of the ÉÅÇgj国 sample across the font families",
                 ))
                 .note(description)
                 .help(String::from(if samples_fit(Thousandths::ONE, &samples) {

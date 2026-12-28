@@ -832,6 +832,30 @@ fn the_earlier_fixtures_still_pass_or_fail_as_their_names_say() {
 }
 
 #[test]
+fn the_pitch_diagnostic_and_its_catalog_entry_explain_the_same_limits() {
+    let mut theme = sivi_theme::parse(sivi_theme::EDITORIAL).unwrap();
+    let fonts = sivi_typst::fonts::LoadedFonts::bundled();
+    assert_eq!(theme.code.font.primary().as_str(), "JetBrains Mono");
+    theme.code.line_height = sivi_core::theme::Thousandths(1250);
+    let diagnostics = sivi::fonts::tight_lines(&theme, &fonts);
+    assert_eq!(diagnostics.len(), 1);
+    let error = &diagnostics[0];
+    assert_eq!(error.code, Code::LineHeightBelowFace);
+    let heading = format!("## {}\n", error.code.as_str());
+    let entry = include_str!("../../../docs/diagnostics.md")
+        .split_once(&heading)
+        .unwrap()
+        .1
+        .split("\n## ")
+        .next()
+        .unwrap();
+    for limit in ["one em", "sample"] {
+        assert!(error.notes[0].contains(limit));
+        assert!(entry.contains(limit));
+    }
+}
+
+#[test]
 fn the_source_uses_the_same_edges_for_every_family_in_the_parsed_theme() {
     let bytes = sivi::io::read(&fixture("fail-code-width")).unwrap();
     let deck = sivi_markdown::parse(&bytes).deck.unwrap();

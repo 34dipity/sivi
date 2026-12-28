@@ -118,7 +118,7 @@ impl FontStack {
         }
     }
 
-    /// The family every glyph is first looked up in, whose metrics set the line.
+    /// The family the compiler tries first for each glyph.
     #[must_use]
     pub const fn primary(&self) -> &FamilyName {
         &self.primary
