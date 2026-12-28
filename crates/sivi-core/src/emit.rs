@@ -1209,6 +1209,17 @@ impl Emitter<'_> {
     }
 }
 
+/// Bind a deck and emit the corresponding source from the parsed theme alone.
+///
+/// # Errors
+///
+/// Returns the diagnostics of the first stage that fails.
+pub fn compose(deck: &Deck, theme: &Theme) -> Result<(BoundDeck, Emitted), Vec<Diagnostic>> {
+    let bound = crate::bind::bind(deck, theme)?;
+    let emitted = typst_source(theme, deck, &bound)?;
+    Ok((bound, emitted))
+}
+
 /// The Typst source of `bound`, what the adapter must read back, and the files the source names.
 ///
 /// # Errors
@@ -1218,7 +1229,6 @@ pub fn typst_source(
     theme: &Theme,
     deck: &Deck,
     bound: &BoundDeck,
-    _: &LineBoxes,
 ) -> Result<Emitted, Vec<Diagnostic>> {
     let mut emitter = Emitter {
         theme,
@@ -1257,7 +1267,7 @@ pub fn typst_source(
 
 #[cfg(test)]
 mod tests {
-    use super::{AssetOrigin, DECK_ASSET_PREFIX, LineBoxes, bleed, typst_source};
+    use super::{AssetOrigin, DECK_ASSET_PREFIX, bleed, typst_source};
     use crate::bind::bind;
     use crate::diagnostic::Diagnostic;
     use crate::ir::{
@@ -1409,7 +1419,7 @@ mod tests {
         let theme = theme();
         let deck = sample();
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("lang: \"ja\""), "{source}");
         assert!(source.contains("<sivi-slide-0>"), "{source}");
@@ -1457,9 +1467,7 @@ mod tests {
         let deck = sample();
         let files = |theme: &Theme| {
             let bound = bind(&deck, theme).unwrap();
-            typst_source(theme, &deck, &bound, &LineBoxes::default())
-                .unwrap()
-                .assets
+            typst_source(theme, &deck, &bound).unwrap().assets
         };
         let mut page = theme();
         let expected = files(&page);
@@ -1533,7 +1541,7 @@ mod tests {
             first.master = Some(crate::theme::fixture::id("hero"));
         }
         let bound = bind(&hero_deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &hero_deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &hero_deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let backdrop = source.find("fit: \"cover\"").unwrap();
         let rect = source
@@ -1565,7 +1573,7 @@ mod tests {
         let theme = theme();
         let deck = sample();
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"say \\\"hi\\\" #no\")"), "{source}");
         assert!(!source.contains("\n#no"), "{source}");
@@ -1593,7 +1601,7 @@ mod tests {
     fn the_content_of_each_region_goes_down_under_a_label_where_no_height_cuts_it() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let uncut = "block(width: 400.000pt, height: 1000000000.000pt, {\n  let parts";
         assert_eq!(source.matches(uncut).count(), 3, "{source}");
@@ -1605,7 +1613,7 @@ mod tests {
     fn the_blocks_and_the_list_item_take_the_width_of_their_container() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let blocks = source.matches("[#block(width: 100%, ").count();
         assert_eq!(blocks, 6, "{source}");
@@ -1626,7 +1634,7 @@ mod tests {
     fn a_decor_goes_down_under_a_label_over_the_middle_of_its_box() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let uncut =
             "block(width: 400.000pt, height: 1000000000.000pt, {\n  let drawn = { set text(";
@@ -1656,7 +1664,7 @@ mod tests {
             });
         }
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let (first, second) = emitted.source.as_str().split_once("#pagebreak()").unwrap();
         for (source, repeats) in [(first, 0), (second, 2)] {
             assert_eq!(source.matches("par(text(\"Local sample\"))").count(), 2);
@@ -1718,7 +1726,7 @@ mod tests {
                 ..slot("backdrop")
             });
             let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+            let emitted = typst_source(&theme, &deck, &bound).unwrap();
             let label = |held| emitted.expected.find(SlideIndex(0), held).unwrap().0;
             assert_eq!(label(first), BoxIndex(0));
             let positions = order.into_iter().map(|held| {
@@ -1738,7 +1746,7 @@ mod tests {
     fn a_page_number_takes_the_alignment_of_its_decor_and_not_of_its_text_style() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let held = ["1", "2"].map(|number| {
             let line = alloc::format!("set align(right); par(text(\"p. {number}\"))");
@@ -1790,7 +1798,7 @@ mod tests {
             )],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(
             source.contains(
@@ -1827,7 +1835,7 @@ mod tests {
             slides: vec![slide(1, None, vec![body])],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"one two\")"));
         assert!(!source.contains("show raw.line:"));
@@ -1852,7 +1860,7 @@ mod tests {
             slides: vec![slide(1, None, vec![first, second])],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"first \")"));
         assert!(source.contains("text(\"middle \")"));
@@ -1880,7 +1888,7 @@ mod tests {
                 slides: vec![slide(1, None, vec![code])],
             };
             let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+            let emitted = typst_source(&theme, &deck, &bound).unwrap();
             let declared = emitted
                 .expected
                 .boxes
@@ -1917,7 +1925,7 @@ mod tests {
             slides: vec![slide(1, None, vec![body])],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let content = super::lit("  a b\n\n\tc\u{a0}\n");
         assert!(emitted.source.as_str().contains(&content));
     }
@@ -1958,7 +1966,7 @@ mod tests {
             slides: vec![slide(1, None, vec![code(), code()])],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(
             source.contains("fill: rgb(\"#f8f8f2\")); set par(leading: "),
@@ -1992,7 +2000,7 @@ mod tests {
             slides: vec![slide(1, None, vec![block(body)])],
         };
         let bound = bind(&deck, &theme)?;
-        typst_source(&theme, &deck, &bound, &LineBoxes::default())
+        typst_source(&theme, &deck, &bound)
     }
 
     fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
@@ -2110,7 +2118,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sole_image_fills_its_region_and_line_boxes_answer_by_family() {
+    fn a_sole_image_fills_its_region() {
         let theme = theme();
         let deck = Deck {
             head: Head::default(),
@@ -2124,7 +2132,7 @@ mod tests {
             )],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         assert!(
             emitted
                 .source
@@ -2132,17 +2140,6 @@ mod tests {
                 .contains("block(width: 400.000pt, height: 100.000pt, clip: true, radius: 0.000pt, { image(\"deck/pics/a.svg\", alt: \"\", width: 100%, height: 100%, fit: \"contain\") })"),
             "{}",
             emitted.source
-        );
-        let mono = crate::theme::FamilyName::new("JetBrains Mono").unwrap();
-        let boxes = LineBoxes::new(vec![
-            (family(), Thousandths(1200)),
-            (mono.clone(), Thousandths(1500)),
-        ]);
-        assert_eq!(boxes.of(&family()), Thousandths(1200));
-        assert_eq!(boxes.of(&mono), Thousandths(1500));
-        assert_eq!(
-            boxes.of(&crate::theme::FamilyName::new("Nowhere").unwrap()),
-            Thousandths::ONE
         );
     }
 
@@ -2161,7 +2158,7 @@ mod tests {
         };
         let mut bound = bind(&deck, &theme).unwrap();
         bound.slides[0].master = 9;
-        let errors = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap_err();
+        let errors = typst_source(&theme, &deck, &bound).unwrap_err();
         assert_eq!(errors[0].code, crate::diagnostic::Code::Internal);
     }
 }

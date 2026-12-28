@@ -831,6 +831,20 @@ fn the_earlier_fixtures_still_pass_or_fail_as_their_names_say() {
     }
 }
 
+#[test]
+fn the_source_uses_the_same_edges_for_every_family_in_the_parsed_theme() {
+    let bytes = sivi::io::read(&fixture("fail-code-width")).unwrap();
+    let deck = sivi_markdown::parse(&bytes).deck.unwrap();
+    for text in [sivi_theme::PLAIN, sivi_theme::STUDIO, sivi_theme::EDITORIAL] {
+        let theme = sivi_theme::parse(text).unwrap();
+        let (bound, emitted) = sivi_core::emit::compose(&deck, &theme).unwrap();
+        assert_eq!(bound.slides.len(), deck.slides.len());
+        let source = emitted.source.as_str();
+        assert!(source.contains("top-edge: 0.88em, bottom-edge: -0.12em"));
+        assert!(!source.contains("top-edge: \"ascender\""));
+    }
+}
+
 /// Prints the generated Typst source and the measurement of a fixture, for a look at what the emitter wrote and the adapter read.
 #[test]
 #[ignore = "a tool for a person; run with --run-ignored only --no-capture"]
@@ -839,9 +853,7 @@ fn dump_the_source_and_the_measurement_of_a_fixture() {
     let deck = sivi_markdown::parse(&bytes).deck.unwrap();
     let (theme, _) =
         sivi::themes::load(&sivi::themes::Choice::Builtin(String::from("plain")), None).unwrap();
-    let bound = sivi_core::bind::bind(&deck, &theme.theme).unwrap();
-    let boxes = sivi::fonts::line_boxes(&theme.faces);
-    let emitted = sivi_core::emit::typst_source(&theme.theme, &deck, &bound, &boxes).unwrap();
+    let (_, emitted) = sivi_core::emit::compose(&deck, &theme.theme).unwrap();
     eprintln!("{}", emitted.source);
     let world =
         sivi_typst::SiviWorld::new(emitted.source.as_str(), Vec::new(), Vec::new()).unwrap();

@@ -1139,7 +1139,7 @@ mod tests {
     use super::{DIAGNOSTICS_DOC, Measured, diagnose};
     use crate::bind::{BoundDeck, bind};
     use crate::diagnostic::{Code, Diagnostic};
-    use crate::emit::{LineBoxes, typst_source};
+    use crate::emit::typst_source;
     use crate::ir::{
         Block, BlockBody, BlockKind, CodeBlock, Deck, Head, Heading, HeadingLevel, Inline,
         Paragraph, Slide,
@@ -1361,9 +1361,7 @@ mod tests {
         measurement: &Measurement,
     ) -> (BoundDeck, Expected, Measurement) {
         let bound = bind(deck, theme).unwrap();
-        let expected = typst_source(theme, deck, &bound, &LineBoxes::default())
-            .unwrap()
-            .expected;
+        let expected = typst_source(theme, deck, &bound).unwrap().expected;
         let frame = |placed: &ExpectedBox| {
             let mut frame = placed.bounds;
             for found in &measurement.regions {
@@ -2462,7 +2460,7 @@ mod tests {
             slide_of(2, "wide", vec![paragraph(3, "second")]),
         ]);
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let first = region(20_000);
         let mut second = first;
         second.slide = SlideIndex(1);
