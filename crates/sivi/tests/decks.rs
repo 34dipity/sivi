@@ -63,9 +63,28 @@ fn a_trailing_blank_code_line_takes_the_same_space_as_a_printed_line() {
             assert_eq!(error.is_some(), count == 12, "{count} before {last:?}");
             assert_eq!(outcome.product.is_some(), count == 11);
             if let Some(diagnostic) = error {
-                assert!(diagnostic.message.contains("15.360pt"), "{diagnostic:?}");
+                assert!(diagnostic.message.contains("9.600pt"), "{diagnostic:?}");
             }
         }
+    }
+}
+
+#[test]
+fn inline_code_keeps_the_block_gap_and_the_list_gap() {
+    for (body, by) in [
+        ("`mono`\n\n".repeat(12), "6.400pt"),
+        ("Text `mono` and 国\n\n".repeat(12), "6.400pt"),
+        ("- `mono`\n".repeat(13), "16.000pt"),
+        ("- Text `mono` and 国\n".repeat(13), "16.000pt"),
+    ] {
+        let result = check_flow("blank", &body).unwrap();
+        let message = format!("content bound to slot `body` is {by} taller than its region");
+        let error = result
+            .diagnostics
+            .iter()
+            .find(|d| d.code == Code::VerticalOverflow);
+        assert_eq!(error.map(|d| &d.message), Some(&message));
+        assert_eq!(result.product, None);
     }
 }
 
@@ -131,8 +150,8 @@ fn a_letter_must_cross_the_sample_and_the_slot_on_the_same_side() {
     let source = "---\ndefault_master: title\ntitle: Ink\nlang: ja\n---\n# ḑ\n\n---\n# Ç\n\n---\n# Ǻ\n\n---\n# Å\n\n---\n# ÉÅÇgj国\n";
     for (align, expected) in [
         ("middle", None),
-        ("bottom", Some((1, "bottom", "1.064pt"))),
-        ("top", Some((3, "top", "6.944pt"))),
+        ("bottom", Some((1, "bottom", "8.400pt"))),
+        ("top", Some((3, "top", "11.872pt"))),
     ] {
         let theme =
             sivi_theme::STUDIO.replacen("valign = \"bottom\"", &format!("valign = \"{align}\""), 1);
@@ -163,9 +182,9 @@ fn the_author_accent_can_cross_the_decor_box_on_two_slides() {
         "---\ndefault_master: title\ntitle: Ink\nauthor: Ǻ\nlang: en\n---\n# Ç\n\n---\n# Ç\n";
     for (height, excess) in [
         ("28pt", None),
-        ("23.722pt", None),
-        ("23.72pt", Some("0.011pt")),
-        ("22pt", Some("0.871pt")),
+        ("22.948pt", None),
+        ("22.946pt", Some("0.011pt")),
+        ("22pt", Some("0.484pt")),
     ] {
         let theme = sivi_theme::STUDIO.replacen(
             "width = \"600pt\", height = \"28pt\"",
@@ -194,7 +213,7 @@ fn the_author_accent_can_cross_the_decor_box_on_two_slides() {
 
 #[test]
 fn layout_counts_the_items_and_code_lines_that_fit() {
-    for count in [9, 10] {
+    for count in [8, 9] {
         let outcome = check_flow("bullets", &"- Item\n".repeat(count)).unwrap();
         assert!(outcome.diagnostics.is_empty(), "{outcome:?}");
         assert!(outcome.product.is_some());
@@ -202,7 +221,8 @@ fn layout_counts_the_items_and_code_lines_that_fit() {
 
     let code = format!("~~~rust\n{}~~~\n", "let x = 1;\n".repeat(15));
     for (master, body, note) in [
-        ("bullets", "- Item\n".repeat(11), "10 of 11 list items fit"),
+        ("bullets", "- Item\n".repeat(10), "9 of 10 list items fit"),
+        ("bullets", "- Item\n".repeat(11), "9 of 11 list items fit"),
         ("code", code, "12 of 15 code lines fit"),
     ] {
         let outcome = check_flow(master, &body).unwrap();

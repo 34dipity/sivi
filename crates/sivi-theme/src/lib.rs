@@ -168,7 +168,7 @@ mod tests {
     const PAGE_WIDTH_MILLIPOINTS: i64 = 960_000;
     const BODY_TOP_MILLIPOINTS: i64 = 156_000;
     const BODY_LINE_HEIGHT: Thousandths = Thousandths(1450);
-    const PARAGRAPH_GAP: Thousandths = Thousandths(600);
+    const PARAGRAPH_GAP: Thousandths = Thousandths(150);
     const BULLET_DEPTH: u32 = 2;
     const STRONG_WEIGHT: u16 = 700;
 

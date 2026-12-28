@@ -21,7 +21,7 @@ use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
 use crate::theme::{
     Align, Decor, FamilyName, Field, FontStack, ImageStyle, InlineStyles, Layer, Mark, Measure,
-    ScrimEdge, Slot, StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign,
+    ScrimEdge, Slot, StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign, spacing,
 };
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -233,7 +233,6 @@ fn is_field_below_foreground(decor: &Decor, slots: &[Slot]) -> bool {
 struct Emitter<'a> {
     theme: &'a Theme,
     deck: &'a Deck,
-    boxes: &'a LineBoxes,
     source: String,
     expected: Expected,
     shown_fields: Vec<Field>,
@@ -295,20 +294,9 @@ impl Emitter<'_> {
         format!("({},)", listed.join(", "))
     }
 
-    /// The leading that gives `family` at `size` a line pitch of `line_height` times the size.
-    fn leading(&self, family: &FamilyName, size: Length, line_height: Thousandths) -> Length {
-        let extra = line_height.0.saturating_sub(self.boxes.of(family).0);
-        let millipoints = size
-            .0
-            .saturating_mul(extra)
-            .checked_div(THOUSAND)
-            .unwrap_or(0);
-        Length::from_millipoints(millipoints.max(0))
-    }
-
     /// The set rules that put a block in `style`, aligned by `align` when it overrides the style.
     fn settings(&mut self, style: &TextStyle, align: Option<Align>) -> String {
-        let leading = self.leading(style.font.primary(), style.size, style.line_height);
+        let leading = spacing(style.size, style.line_height, Measure::Points(Length::ZERO));
         let fill = self.rgb(&style.color);
         format!(
             "set text(font: {}, size: {}, weight: {}, fill: {}); set par(leading: {leading}, justify: false); set align({});",
@@ -349,7 +337,7 @@ impl Emitter<'_> {
         });
         if let Some(stack) = first {
             self.push(&format!(
-                "#set text(font: {}, fallback: false, overhang: false, top-edge: \"ascender\", bottom-edge: \"descender\"{lang})\n",
+                "#set text(font: {}, fallback: false, overhang: false, top-edge: 0.88em, bottom-edge: -0.12em{lang})\n",
                 self.families(&stack)
             ));
         }
@@ -538,19 +526,6 @@ impl Emitter<'_> {
         self.place(placed, &drawn, artifact);
     }
 
-    /// The gap between the blocks of a region, resolved against the slot's text size.
-    fn gap(&self, size: Length) -> Length {
-        match self.theme.typography.paragraph_gap {
-            Measure::Points(length) => length,
-            Measure::Em(value) => Length::from_millipoints(
-                size.0
-                    .saturating_mul(value.0)
-                    .checked_div(THOUSAND)
-                    .unwrap_or(0),
-            ),
-        }
-    }
-
     /// A backdrop: the slot's one image, placed behind the content.
     fn backdrop(&mut self, placement: Placement<'_>) {
         let Placement {
@@ -629,11 +604,19 @@ impl Emitter<'_> {
         }
         let bounds: Rect = slot.region;
         let (width, height) = (bounds.size.width, bounds.size.height);
-        let size = self
-            .theme
-            .text_style(&slot.text)
-            .map_or(Length::ZERO, |style| style.size);
-        let gap = self.gap(size);
+        let (size, gap) =
+            self.theme
+                .text_style(&slot.text)
+                .map_or((Length::ZERO, Length::ZERO), |style| {
+                    (
+                        style.size,
+                        spacing(
+                            style.size,
+                            style.line_height,
+                            self.theme.typography.paragraph_gap,
+                        ),
+                    )
+                });
         let (parameter, layout) = if pictures == 0 {
             (
                 "",
@@ -690,7 +673,8 @@ impl Emitter<'_> {
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::List(list) => {
-                let inner = self.list(outer, list);
+                let gap = spacing(style.size, style.line_height, theme.lists.gap);
+                let inner = self.list(outer, list, gap);
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::Code(code) => self.code(outer, style, code),
@@ -726,7 +710,7 @@ impl Emitter<'_> {
         };
         let inner = self.inlines(&heading.inlines);
         let fill = self.rgb(&style.color);
-        let leading = self.leading(style.font.primary(), style.size, style.line_height);
+        let leading = spacing(style.size, style.line_height, Measure::Points(Length::ZERO));
         let rules = format!(
             "show heading: set text(font: {}, size: {}, weight: {}, fill: {fill}); show heading: set block(above: 0pt, below: 0pt); show heading: set par(leading: {leading}, justify: false);",
             self.families(&style.font),
@@ -795,11 +779,8 @@ impl Emitter<'_> {
 
     fn code(&mut self, outer: ExpectedBox, style: &TextStyle, code: &CodeBlock) -> String {
         let theme = self.theme;
-        let leading = self.leading(
-            theme.code.font.primary(),
-            theme.code.size,
-            theme.code.line_height,
-        );
+        let layout = theme.code.spacing();
+        let leading = layout.leading;
         // A scheme brings its own background and foreground, and the theme file the highlighter reads.
         let (fill, background, scheme_rule) = match &theme.code.theme {
             Some(scheme) => {
@@ -839,7 +820,7 @@ impl Emitter<'_> {
         let raw = format!("raw(block: true{lang}, {})", lit(&text));
         format!(
             "{{ {rules} block(width: 100%, fill: {background}, inset: {}, block(width: {UNCUT}, {raw})) }}",
-            theme.code.padding
+            layout.inset
         )
     }
 
@@ -923,7 +904,7 @@ impl Emitter<'_> {
         )
     }
 
-    fn list(&mut self, outer: ExpectedBox, list: &List) -> String {
+    fn list(&mut self, outer: ExpectedBox, list: &List, gap: Length) -> String {
         let Held::Block(region, part) = outer.holds else {
             self.internal(String::from("a list has no enclosing block"));
             return String::new();
@@ -938,7 +919,7 @@ impl Emitter<'_> {
             let text = self.inlines(&item.inlines);
             let body = if let Some(nested) = &item.nested {
                 let label = self.promise(placed);
-                let child = self.list(outer, nested);
+                let child = self.list(outer, nested, gap);
                 format!("[#box(width: {FULL}, {text}) <{label}>] + {child}")
             } else {
                 self.held(placed, &text)
@@ -946,9 +927,8 @@ impl Emitter<'_> {
             items.push(body);
         }
         let spacing = format!(
-            "indent: 0pt, body-indent: {}, spacing: {}, tight: true",
-            measure(theme.lists.indent),
-            measure(theme.lists.gap)
+            "indent: 0pt, body-indent: {}, spacing: {gap}, tight: true",
+            measure(theme.lists.indent)
         );
         match list.kind {
             ListKind::Bullet => {
@@ -1238,12 +1218,11 @@ pub fn typst_source(
     theme: &Theme,
     deck: &Deck,
     bound: &BoundDeck,
-    boxes: &LineBoxes,
+    _: &LineBoxes,
 ) -> Result<Emitted, Vec<Diagnostic>> {
     let mut emitter = Emitter {
         theme,
         deck,
-        boxes,
         source: String::new(),
         expected: Expected::default(),
         shown_fields: Vec::new(),
