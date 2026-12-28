@@ -159,9 +159,11 @@ fn build_in_thread(
 ) {
     std::thread::spawn(move || {
         let request = settings.request(&deck, theme.as_deref(), Sink::File(default_output(&deck)));
-        let (outcome, judged) = build::for_preview(&request);
-        let parsed = sivi_markdown::parse(outcome.deck_text.as_bytes());
-        let slides = slide_rows(parsed.deck.as_ref(), &outcome.diagnostics);
+        let (outcome, judged, draft) = build::for_preview(&request);
+        let slides = slide_rows(
+            draft.as_ref().map(sivi_markdown::Draft::deck),
+            &outcome.diagnostics,
+        );
         match sender.send(Signal::Done(Box::new(Done {
             outcome,
             judged,
@@ -681,7 +683,7 @@ mod tests {
         let settings = || BuildSettings::read(&Environment::default()).unwrap();
         for sink in [Sink::File(output.clone()), Sink::Stdout, Sink::Nothing] {
             let request = settings().request(&deck, None, sink);
-            let (outcome, measured) = for_preview(&request);
+            let (outcome, measured, ..) = for_preview(&request);
             let (strict, accepted) = judge(&request);
             assert!(measured.is_some());
             assert!(accepted.is_none());
@@ -698,10 +700,31 @@ mod tests {
         }
         publish(&mut Disk::default(), &deck, b"\xff").unwrap();
         let request = settings().request(&deck, None, Sink::Nothing);
-        let (invalid, measured) = for_preview(&request);
+        let (invalid, measured, ..) = for_preview(&request);
         assert!(measured.is_none());
         assert!(invalid.product.is_none());
         assert!(super::has_error(&invalid.diagnostics));
+    }
+
+    #[test]
+    fn the_preview_keeps_a_valid_slide_between_unreadable_and_unbound_slides() {
+        use crate::build::{Sink, for_preview, judge};
+        use sivi_core::diagnostic::Code;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let settings = BuildSettings::read(&Environment::default()).unwrap();
+        let request = settings.request(&deck, None, Sink::Nothing);
+        let mixed = b"---\nlang: en\ntitle: Islands\ndefault_master: blank\n---\n<aside>Bay</aside>\n\n---\n\nCoast\n\n---\nmaster: missing\n---\nRock\n";
+        publish(&mut Disk::default(), &deck, mixed).unwrap();
+        let (result, preview, ..) = for_preview(&request);
+        assert!(result.product.is_none());
+        assert!(judge(&request).1.is_none());
+        assert_eq!(preview.map(|pages| pages.measurement.pages.0), Some(3));
+        let codes: Vec<_> = result.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes.len(), 2);
+        assert!(codes.contains(&Code::HtmlBlock));
+        assert!(codes.contains(&Code::UnknownMaster));
     }
 
     #[test]
