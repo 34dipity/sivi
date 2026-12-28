@@ -44,6 +44,11 @@ Links to `#p1` still resolve to the slide.
 When an allowed key occurs twice, only the first entry can supply a value.
 If the first value is invalid, the field stays empty and the second entry reports `E0106`.
 
+A slide uses the deck's `default_master` only when it omits `master`.
+If the theme lacks the default and at least one slide uses it, sivi reports [E0302](../diagnostics.md#e0302) once at the default name.
+For example, two slides that use `default_master: bank` in the `plain` theme share one error in the head.
+A third slide that sets `master: bank` gets a separate error.
+
 Write the year with four digits, from `0000` through `9999`.
 The day must exist in the [Gregorian calendar](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.7).
 Use February 29 only in a [leap year](https://www.rfc-editor.org/rfc/rfc3339.html#appendix-C).

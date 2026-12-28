@@ -402,6 +402,33 @@ fn the_first_title_keeps_its_byline_after_the_subtitle() {
 }
 
 #[test]
+fn unknown_default_and_slide_masters_point_to_distinct_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let source = b"---\nlang: en\ndefault_master:   bank  \ntheme: plain\ntitle: Tide\n---\nid: first\n---\nOne.\n\n---\nid: mid\nmaster: bank\n---\nTwo.\n\n---\nid: last\n---\nThree.\n";
+    sivi::publish::publish(&mut sivi::publish::Disk::default(), &deck, source).unwrap();
+    let outcome = run(&Request {
+        deck: &deck,
+        theme: None,
+        sink: Sink::Nothing,
+        timestamp: None,
+        fonts_dir: None,
+    });
+    assert_eq!(outcome.diagnostics.len(), 2);
+    let default = &outcome.diagnostics[0];
+    let explicit = &outcome.diagnostics[1];
+    for error in [default, explicit] {
+        assert_eq!(error.code, Code::UnknownMaster);
+        assert_eq!(error.helps, ["did you mean `blank`?"]);
+    }
+    assert!(default.slide.is_none());
+    let span = default.primary.as_ref().unwrap().span;
+    assert_eq!((span.start.line, span.start.column), (3, 19));
+    assert_eq!((span.end.line, span.end.column), (3, 22));
+    assert_eq!(explicit.slide.as_ref().unwrap().number, 2);
+}
+
+#[test]
 fn an_impossible_date_reports_its_value_once_and_preserves_the_pdf() {
     let dir = tempfile::tempdir().unwrap();
     let deck = dir.path().join("deck.md");

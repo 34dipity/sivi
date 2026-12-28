@@ -17,6 +17,8 @@ pub struct Deck {
 pub struct Head {
     pub theme: Option<ThemeRef>,
     pub default_master: Option<Identifier>,
+    /// The first `default_master` value in the source, even if the name is invalid.
+    pub default_master_span: Option<Span>,
     pub title: Option<ShortText>,
     pub author: Option<ShortText>,
     pub date: Option<Date>,

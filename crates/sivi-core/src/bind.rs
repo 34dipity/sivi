@@ -581,58 +581,53 @@ fn missing_master(theme: &Theme, slide: &Slide) -> Diagnostic {
     })
 }
 
-fn unknown_master(theme: &Theme, slide: &Slide, named: (&Identifier, bool)) -> Diagnostic {
-    let (name, defaulted) = named;
+#[derive(Clone, Copy)]
+enum MasterSource<'a> {
+    Default(&'a Span),
+    Slide(&'a Slide),
+}
+
+fn unknown_master(theme: &Theme, name: &Identifier, source: MasterSource<'_>) -> Diagnostic {
     let known: Vec<Identifier> = theme
         .masters
         .iter()
         .map(|master| master.name.clone())
         .collect();
-    let label = if defaulted {
-        "the deck's `default_master` names it for this slide"
-    } else {
-        "this slide names it"
+    let (span, label) = match source {
+        MasterSource::Default(span) => (*span, "the deck's `default_master` names it"),
+        MasterSource::Slide(slide) => (slide.span, "this slide names it"),
     };
     let mut diagnostic = Diagnostic::new(
         Code::UnknownMaster,
         format!("theme `{}` has no master `{name}`", theme.name),
     )
-    .at(slide.span, String::from(label));
+    .at(span, String::from(label));
     if let Some(near) = master_rules::closest(name, &known) {
         diagnostic = diagnostic.help(format!("did you mean `{near}`?"));
     }
-    diagnostic
-        .note(format!(
-            "theme `{}` has the masters {}",
-            theme.name,
-            names(known.iter())
-        ))
-        .on_slide(SlideRef {
+    if let MasterSource::Slide(slide) = source {
+        diagnostic = diagnostic.on_slide(SlideRef {
             number: slide.number,
             id: slide.id.clone(),
             master: Some(name.clone()),
-        })
+        });
+    }
+    diagnostic.note(format!(
+        "theme `{}` has the masters {}",
+        theme.name,
+        names(known.iter())
+    ))
 }
 
-/// The master of a slide with its index in the theme, or `None` after reporting why it has none.
-fn master_of<'a>(
+fn find_master<'a>(
     theme: &'a Theme,
-    deck: &Deck,
-    slide: &Slide,
+    name: &Identifier,
+    source: MasterSource<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<&'a Master> {
-    let (name, defaulted) =
-        match master_rules::resolve(slide.master.as_ref(), deck.head.default_master.as_ref()) {
-            Resolution::Named(name) => (name, false),
-            Resolution::Defaulted(name) => (name, true),
-            Resolution::Missing => {
-                diagnostics.push(missing_master(theme, slide));
-                return None;
-            }
-        };
     let found = theme.masters.iter().find(|master| master.name == *name);
     if found.is_none() {
-        diagnostics.push(unknown_master(theme, slide, (name, defaulted)));
+        diagnostics.push(unknown_master(theme, name, source));
     }
     found
 }
@@ -708,8 +703,28 @@ pub fn bind<'deck, 'theme>(
 ) -> Result<BoundDeck<'deck, 'theme>, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
     let mut slides = Vec::new();
+    let default = deck.head.default_master.as_ref();
+    let inherited = default.and_then(|name| {
+        let first = deck.slides.iter().find(|slide| slide.master.is_none())?;
+        let span = deck
+            .head
+            .default_master_span
+            .as_ref()
+            .unwrap_or(&first.span);
+        find_master(theme, name, MasterSource::Default(span), &mut diagnostics)
+    });
     for (position, slide) in deck.slides.iter().enumerate() {
-        let Some(master) = master_of(theme, deck, slide, &mut diagnostics) else {
+        let master = match master_rules::resolve(slide.master.as_ref(), default) {
+            Resolution::Named(name) => {
+                find_master(theme, name, MasterSource::Slide(slide), &mut diagnostics)
+            }
+            Resolution::Defaulted(_) => inherited,
+            Resolution::Missing => {
+                diagnostics.push(missing_master(theme, slide));
+                None
+            }
+        };
+        let Some(master) = master else {
             continue;
         };
         let Ok(index) = u32::try_from(position) else {
@@ -907,6 +922,30 @@ mod tests {
                 ));
             }
         }
+    }
+
+    #[test]
+    fn a_slide_override_leaves_an_unknown_default_unused() {
+        let theme = tiny();
+        let mut input = deck(Some("a"), vec![paragraph(8)]);
+        input.head.default_master = Some(id("absent"));
+        assert_eq!(
+            bind(&input, &theme).unwrap().slides()[0].master().name,
+            id("a")
+        );
+
+        let next = Span::line(12, 8);
+        input.slides.push(Slide {
+            number: 2,
+            master: None,
+            span: next,
+            ..input.slides[0].clone()
+        });
+        let errors = bind(&input, &theme).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, Code::UnknownMaster);
+        assert_eq!(errors[0].primary.as_ref().unwrap().span, next);
+        assert!(errors[0].slide.is_none());
     }
 
     #[test]

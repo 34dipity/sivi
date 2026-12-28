@@ -188,6 +188,9 @@ fn read(position: Position, entries: &[Entry]) -> (Head, SlideMeta, Vec<Diagnost
             continue;
         }
         seen.push((key, entry.span));
+        if key == Key::DefaultMaster {
+            head.default_master_span = Some(entry.value_span);
+        }
         if let Err(invalid) = assign(key, &entry.value, &mut head, &mut slide) {
             diagnostics.push(invalid_value(entry, key, invalid));
         }
@@ -264,6 +267,27 @@ mod tests {
             parse(Position::Head, &[]),
             Ok(FrontMatter::Head(crate::ir::Head::default()))
         );
+    }
+
+    #[test]
+    fn a_repeated_default_never_moves_the_first_value() {
+        use crate::span::LineColumn;
+        let value_span = Span::new(LineColumn::new(2, 17), LineColumn::new(2, 20));
+        for (first, name) in [("bank", Some("bank")), ("Bank", None)] {
+            let fields = super::read_head(&[
+                Entry {
+                    value_span,
+                    ..entry(2, "default_master", first)
+                },
+                entry(3, "default_master", "blank"),
+            ]);
+            assert_eq!(
+                fields.value.default_master,
+                name.map(|value| Identifier::new(value).unwrap())
+            );
+            assert_eq!(fields.value.default_master_span, Some(value_span));
+            assert_eq!(fields.diagnostics.last().unwrap().code, Code::DuplicateKey);
+        }
     }
 
     #[test]
