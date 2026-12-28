@@ -16,6 +16,7 @@ Add each paragraph or list gap to the [leading](https://typst.app/docs/reference
 Preserve [marker edges](https://typst.app/docs/reference/text/highlight/#parameters-top-edge) and leave room around title rules.
 Set both marker edges to `bounds` in bundled themes so the band follows each run of glyphs.
 Require the pitch to cover one em and the [sample](ink-crosses-both-sample-and-slot.md) across all families before rounding.
+Include both edges of the box in the sample whenever an inline style has a solid background.
 
 ## Alternatives
 
@@ -26,7 +27,7 @@ Optimized breaks changed eight of 320 paragraphs and widened the difference betw
 ## Consequences
 
 Fallbacks can require a larger pitch.
-Subtract the leading from an existing gap to preserve spacing.
+A [shared gap](../spec/theme-format.md#baselines-and-gaps) can preserve prior spacing only if every style needs the same nonnegative gap.
 
 ## Confirmation
 

@@ -44,11 +44,17 @@ The compiler rounds each sum to the nearest 0.001 pt, with ties up.
 In `plain`, 24 pt text at `line_height = 1.45` has 10.8 pt of leading.
 A paragraph gap of 0.15 em adds 3.6 pt, so two blocks sit 14.4 pt apart.
 A list gap of 0.05 em adds 1.2 pt and puts the baselines of two one-line items 36 pt apart.
-To keep the distance between blocks in an existing theme, subtract the leading from the previous gap.
+To preserve the spacing in an existing theme, subtract the leading from the previous gap.
+Use the result only when it is nonnegative and every style sharing the gap needs the same value in the chosen unit.
+Otherwise one gap cannot preserve every distance.
+For example, suppose the previous gap was 0.1 em and the leading is 0.45 em.
+Even a gap of zero adds 0.35 em to the old spacing.
 
 The pitch must cover one em and the full height of `ÉÅÇgj国` across the families of the style.
 The check includes fallback families, the faces of nested marks, and the weight of a table header.
-It takes the highest and lowest points across the faces before rounding.
+For a solid inline background, the check includes the top and bottom of the line box.
+A face that reaches 0.2 em below the baseline needs at least 1.08 em to clear the next background.
+The compiler takes the highest and lowest points across the faces before rounding.
 For example, the regular faces of JetBrains Mono and Shippori Mincho together need a pitch of at least 1.251 em.
 The top of `Å` in JetBrains Mono sits 0.994 em higher than the baseline and the bottom of `j` in Shippori Mincho sits 0.257 em lower.
 
