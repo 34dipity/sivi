@@ -351,21 +351,9 @@ impl Emitter<'_> {
         ));
     }
 
-    fn slide(&mut self, bound: &BoundSlide) {
-        let (Ok(position), Some(master)) = (
-            usize::try_from(bound.index.0),
-            self.theme.masters.get(bound.master),
-        ) else {
-            self.internal(format!(
-                "slide {} is bound to master {}, which the theme lacks",
-                bound.index.0, bound.master
-            ));
-            return;
-        };
-        let Some(slide) = self.deck.slides.get(position) else {
-            self.internal(format!("slide {position} is bound but the deck lacks it"));
-            return;
-        };
+    fn slide(&mut self, bound: &BoundSlide<'_, '_>) {
+        let master = bound.master();
+        let slide = bound.source();
         self.push(&format!(
             "#metadata(({SLIDE_KEY}: {})) <{}>\n",
             bound.index.0,
@@ -1226,13 +1214,13 @@ impl BoundDeck<'_, '_> {
             errors: Vec::new(),
         };
         emitter.preamble();
-        for (position, slide) in self.slides.iter().enumerate() {
+        for (position, slide) in self.slides().iter().enumerate() {
             if position > 0 {
                 emitter.push("#pagebreak()\n");
             }
             emitter.slide(slide);
         }
-        match u32::try_from(self.slides.len()) {
+        match u32::try_from(self.slides().len()) {
             Ok(slides) => emitter.expected.slides = slides,
             Err(_beyond) => emitter.internal(String::from(
                 "the deck holds more slides than the adapter counts",
@@ -2247,8 +2235,9 @@ mod tests {
     }
 
     #[test]
-    fn a_binding_the_theme_cannot_place_is_an_internal_error() {
-        let theme = theme();
+    fn a_slot_without_its_text_style_is_an_internal_error() {
+        let mut theme = theme();
+        theme.text.clear();
         let deck = Deck {
             head: Head::default(),
             slides: vec![slide(
@@ -2259,8 +2248,7 @@ mod tests {
                 }))],
             )],
         };
-        let mut bound = bind(&deck, &theme).unwrap();
-        bound.slides[0].master = 9;
+        let bound = bind(&deck, &theme).unwrap();
         let errors = bound.typst_source().unwrap_err();
         assert_eq!(errors[0].code, crate::diagnostic::Code::Internal);
     }

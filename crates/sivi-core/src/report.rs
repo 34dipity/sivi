@@ -383,8 +383,7 @@ impl<'a> Reporter<'a> {
             .slides()
             .iter()
             .find(|bound| bound.index == index)
-            .and_then(|bound| self.theme.masters.get(bound.master))
-            .map(|master| master.name.clone());
+            .map(|bound| bound.master().name.clone());
         Some(SlideRef {
             number: slide.number,
             id: slide.id.clone(),
@@ -402,7 +401,7 @@ impl<'a> Reporter<'a> {
             .slides()
             .iter()
             .find(|bound| bound.index == slide)?;
-        let master = self.theme.masters.get(bound.master)?;
+        let master = bound.master();
         let region = bound.regions.get(usize::try_from(region.0).ok()?)?;
         let slot = master.slots.get(region.slot)?;
         Some((master, region, slot))
@@ -847,8 +846,11 @@ impl<'a> Reporter<'a> {
     /// The decor at `order` of the master that `slide` takes.
     fn decor_of(&self, slide: SlideIndex, order: usize) -> Option<&'a Decor> {
         let mut bound = self.bound.slides().iter();
-        let master = bound.find(|bound| bound.index == slide)?.master;
-        self.theme.masters.get(master)?.decor.get(order)
+        bound
+            .find(|bound| bound.index == slide)?
+            .master()
+            .decor
+            .get(order)
     }
 
     /// How far the frame and its contents pass the bounds of the box at `index`.
@@ -1368,7 +1370,7 @@ mod tests {
                 if found.slide == placed.slide && placed.holds == Held::Region(found.region) {
                     let slide = &bound.slides()[usize::try_from(found.slide.0).unwrap()];
                     let region = &slide.regions[usize::try_from(found.region.0).unwrap()];
-                    let slot = &bound.theme().masters[slide.master].slots[region.slot];
+                    let slot = &slide.master().slots[region.slot];
                     let spare = frame
                         .size
                         .height

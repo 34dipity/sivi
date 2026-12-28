@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 pub struct BoundDeck<'deck, 'theme> {
     deck: &'deck Deck,
     theme: &'theme Theme,
-    pub(crate) slides: Vec<BoundSlide>,
+    slides: Vec<BoundSlide<'deck, 'theme>>,
 }
 
 impl<'deck, 'theme> BoundDeck<'deck, 'theme> {
@@ -61,19 +61,33 @@ impl<'deck, 'theme> BoundDeck<'deck, 'theme> {
     /// }
     /// ```
     #[must_use]
-    pub const fn slides(&self) -> &[BoundSlide] {
+    pub const fn slides(&self) -> &[BoundSlide<'deck, 'theme>] {
         self.slides.as_slice()
     }
 }
 
 /// One slide bound to its master.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BoundSlide {
+pub struct BoundSlide<'deck, 'theme> {
     pub index: SlideIndex,
-    /// The index of the master in the theme's list.
-    pub master: usize,
+    source: &'deck Slide,
+    master: &'theme Master,
     /// The regions in the order their first block appears.
     pub regions: Vec<BoundRegion>,
+}
+
+impl<'deck, 'theme> BoundSlide<'deck, 'theme> {
+    /// The slide that supplies the content.
+    #[must_use]
+    pub const fn source(&self) -> &'deck Slide {
+        self.source
+    }
+
+    /// The master that sets the layout for the slide.
+    #[must_use]
+    pub const fn master(&self) -> &'theme Master {
+        self.master
+    }
 }
 
 /// The blocks one slot holds, as indices into the slide's blocks in order.
@@ -208,14 +222,14 @@ impl Read<'_> {
 }
 
 /// One slide against its master, which every diagnostic of the slide names.
-struct Scene<'a> {
-    theme: &'a Theme,
-    master: &'a Master,
+struct Scene<'deck, 'theme> {
+    theme: &'theme Theme,
+    master: &'theme Master,
     slots: Vec<SlotGrammar>,
-    slide: &'a Slide,
+    slide: &'deck Slide,
 }
 
-impl Scene<'_> {
+impl Scene<'_, '_> {
     fn diagnostic(&self, code: Code, message: String) -> Diagnostic {
         Diagnostic::new(code, message).on_slide(SlideRef {
             number: self.slide.number,
@@ -593,7 +607,7 @@ fn master_of<'a>(
     deck: &Deck,
     slide: &Slide,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Option<(usize, &'a Master)> {
+) -> Option<&'a Master> {
     let (name, defaulted) =
         match master_rules::resolve(slide.master.as_ref(), deck.head.default_master.as_ref()) {
             Resolution::Named(name) => (name, false),
@@ -603,11 +617,7 @@ fn master_of<'a>(
                 return None;
             }
         };
-    let found = theme
-        .masters
-        .iter()
-        .enumerate()
-        .find(|(_, master)| master.name == *name);
+    let found = theme.masters.iter().find(|master| master.name == *name);
     if found.is_none() {
         diagnostics.push(unknown_master(theme, slide, (name, defaulted)));
     }
@@ -625,12 +635,11 @@ fn hold(regions: &mut Vec<BoundRegion>, slot: usize, position: usize) {
     }
 }
 
-fn bind_slide(
-    scene: &Scene<'_>,
+fn bind_slide<'deck, 'theme>(
+    scene: &Scene<'deck, 'theme>,
     index: SlideIndex,
-    master: usize,
     diagnostics: &mut Vec<Diagnostic>,
-) -> BoundSlide {
+) -> BoundSlide<'deck, 'theme> {
     let mut state = BindState::default();
     let mut regions = Vec::new();
     for (position, block) in scene.slide.blocks.iter().enumerate() {
@@ -658,7 +667,8 @@ fn bind_slide(
     }
     BoundSlide {
         index,
-        master,
+        source: scene.slide,
+        master: scene.master,
         regions,
     }
 }
@@ -675,7 +685,7 @@ pub fn bind<'deck, 'theme>(
     let mut diagnostics = Vec::new();
     let mut slides = Vec::new();
     for (position, slide) in deck.slides.iter().enumerate() {
-        let Some((master, found)) = master_of(theme, deck, slide, &mut diagnostics) else {
+        let Some(master) = master_of(theme, deck, slide, &mut diagnostics) else {
             continue;
         };
         let Ok(index) = u32::try_from(position) else {
@@ -693,16 +703,11 @@ pub fn bind<'deck, 'theme>(
         };
         let scene = Scene {
             theme,
-            master: found,
-            slots: grammar(found),
+            master,
+            slots: grammar(master),
             slide,
         };
-        slides.push(bind_slide(
-            &scene,
-            SlideIndex(index),
-            master,
-            &mut diagnostics,
-        ));
+        slides.push(bind_slide(&scene, SlideIndex(index), &mut diagnostics));
     }
     if diagnostics.is_empty() {
         Ok(BoundDeck {
@@ -860,7 +865,8 @@ mod tests {
         let [slide] = bound.slides() else {
             panic!("one slide");
         };
-        assert_eq!(slide.master, 2);
+        assert!(core::ptr::eq(slide.source(), &raw const deck.slides[0]));
+        assert!(core::ptr::eq(slide.master(), &raw const theme.masters[2]));
         assert_eq!(
             slide.regions,
             vec![
