@@ -113,8 +113,7 @@ const CLEAR: Thousandths = Thousandths(0);
 #[derive(Clone, Copy)]
 struct Placement<'a> {
     slide: &'a Slide,
-    slot: &'a Slot,
-    region: &'a BoundRegion,
+    region: &'a BoundRegion<'a>,
     at: (SlideIndex, RegionIndex),
 }
 
@@ -378,21 +377,15 @@ impl Emitter<'_> {
                 byline = self.source.split_off(start);
             }
             for (number, region) in bound.regions.iter().enumerate() {
-                let (Some(slot), Ok(index)) =
-                    (master.slots.get(region.slot), u32::try_from(number))
-                else {
-                    self.internal(format!(
-                        "slide {} binds slot {}, which master `{}` lacks",
-                        slide.number, region.slot, master.name
-                    ));
+                let Ok(index) = u32::try_from(number) else {
+                    self.internal(format!("slide {} has too many regions", slide.number));
                     continue;
                 };
-                if slot.layer != layer {
+                if region.slot().layer != layer {
                     continue;
                 }
                 self.region(Placement {
                     slide,
-                    slot,
                     region,
                     at: (bound.index, RegionIndex(index)),
                 });
@@ -500,10 +493,10 @@ impl Emitter<'_> {
     fn backdrop(&mut self, placement: Placement<'_>) {
         let Placement {
             slide,
-            slot,
             region,
             at: (slide_index, region_index),
         } = placement;
+        let slot = region.slot();
         let image = region.blocks.first().and_then(|position| {
             slide
                 .blocks
@@ -536,16 +529,16 @@ impl Emitter<'_> {
     }
 
     fn region(&mut self, placement: Placement<'_>) {
-        if placement.slot.layer == Layer::Back {
+        if placement.region.slot().layer == Layer::Back {
             self.backdrop(placement);
             return;
         }
         let Placement {
             slide,
-            slot,
             region,
             at: (slide_index, region_index),
         } = placement;
+        let slot = region.slot();
         let sole = region.blocks.len() == 1;
         let mut parts = Vec::new();
         let mut pictures = 0_usize;

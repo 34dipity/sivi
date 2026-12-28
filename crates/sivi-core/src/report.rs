@@ -66,7 +66,7 @@ struct Site<'a> {
     slide: &'a Slide,
     master: &'a Master,
     slot: &'a Slot,
-    region: &'a BoundRegion,
+    region: &'a BoundRegion<'a>,
     bounds: Rect,
     measure: &'a RegionMeasure,
     /// The frame that the content got on the page.
@@ -395,21 +395,20 @@ impl<'a> Reporter<'a> {
         &self,
         slide: SlideIndex,
         region: RegionIndex,
-    ) -> Option<(&'a Master, &'a BoundRegion, &'a Slot)> {
+    ) -> Option<(&'a Master, &'a BoundRegion<'a>)> {
         let bound = self
             .bound
             .slides()
             .iter()
             .find(|bound| bound.index == slide)?;
-        let master = bound.master();
         let region = bound.regions.get(usize::try_from(region.0).ok()?)?;
-        let slot = master.slots.get(region.slot)?;
-        Some((master, region, slot))
+        Some((bound.master(), region))
     }
 
     fn site(&self, measure: &'a RegionMeasure) -> Option<Site<'a>> {
         let slide = self.slide_of(measure.slide)?;
-        let (master, region, slot) = self.binding(measure.slide, measure.region)?;
+        let (master, region) = self.binding(measure.slide, measure.region)?;
+        let slot = region.slot();
         let Measured {
             expected,
             measurement,
@@ -659,8 +658,8 @@ impl<'a> Reporter<'a> {
             let label = MeasureLabel::new(slide, region);
             let slot = self
                 .binding(slide, region)
-                .map_or_else(String::new, |(_, _, slot)| {
-                    format!(" for slot `{}`", slot.name)
+                .map_or_else(String::new, |(_, bound)| {
+                    format!(" for slot `{}`", bound.slot().name)
                 });
             let message = format!("measurement `{label}`{slot} {problem}");
             let diagnostic = Diagnostic::new(Code::MarkerMissing, message);
@@ -811,7 +810,7 @@ impl<'a> Reporter<'a> {
         let raster = leaf.raster?;
         let held = self.measured.expected.boxes.get(leaf.owner?.0)?;
         let source = |region, part: usize| {
-            let (_, bound, _) = self.binding(held.slide, region)?;
+            let (_, bound) = self.binding(held.slide, region)?;
             let position = *bound.blocks.get(part)?;
             let block = self.slide_of(held.slide)?.blocks.get(position)?;
             let BlockBody::Image(image) = &block.body else {
@@ -1370,7 +1369,7 @@ mod tests {
                 if found.slide == placed.slide && placed.holds == Held::Region(found.region) {
                     let slide = &bound.slides()[usize::try_from(found.slide.0).unwrap()];
                     let region = &slide.regions[usize::try_from(found.region.0).unwrap()];
-                    let slot = &slide.master().slots[region.slot];
+                    let slot = region.slot();
                     let spare = frame
                         .size
                         .height

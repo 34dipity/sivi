@@ -73,7 +73,7 @@ pub struct BoundSlide<'deck, 'theme> {
     source: &'deck Slide,
     master: &'theme Master,
     /// The regions in the order their first block appears.
-    pub regions: Vec<BoundRegion>,
+    pub regions: Vec<BoundRegion<'theme>>,
 }
 
 impl<'deck, 'theme> BoundSlide<'deck, 'theme> {
@@ -92,10 +92,17 @@ impl<'deck, 'theme> BoundSlide<'deck, 'theme> {
 
 /// The blocks one slot holds, as indices into the slide's blocks in order.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BoundRegion {
-    /// The index of the slot in the master's list.
-    pub slot: usize,
+pub struct BoundRegion<'theme> {
+    slot: &'theme Slot,
     pub blocks: Vec<usize>,
+}
+
+impl<'theme> BoundRegion<'theme> {
+    /// The slot that holds the blocks.
+    #[must_use]
+    pub const fn slot(&self) -> &'theme Slot {
+        self.slot
+    }
 }
 
 /// A list depth outside the range of the binder's counter.
@@ -624,9 +631,12 @@ fn master_of<'a>(
     found
 }
 
-/// Records that the slot at `slot` took the block at `position`.
-fn hold(regions: &mut Vec<BoundRegion>, slot: usize, position: usize) {
-    match regions.iter_mut().find(|region| region.slot == slot) {
+/// Group blocks by the slot that took them, even when two slots have equal values.
+fn hold<'theme>(regions: &mut Vec<BoundRegion<'theme>>, slot: &'theme Slot, position: usize) {
+    match regions
+        .iter_mut()
+        .find(|region| core::ptr::eq(region.slot, slot))
+    {
         Some(region) => region.blocks.push(position),
         None => regions.push(BoundRegion {
             slot,
@@ -651,7 +661,11 @@ fn bind_slide<'deck, 'theme>(
         match binder::step(&scene.slots, state, read.input) {
             Step::Bound { slot, state: next } => {
                 state = next;
-                hold(&mut regions, slot, position);
+                if let Some(selected) = scene.master.slots.get(slot) {
+                    hold(&mut regions, selected, position);
+                } else {
+                    diagnostics.push(scene.empty(slot, state));
+                }
             }
             Step::Refused {
                 reason,
@@ -722,7 +736,7 @@ pub fn bind<'deck, 'theme>(
 
 #[cfg(test)]
 mod tests {
-    use super::{BoundRegion, bind, grammar, input, room};
+    use super::{bind, grammar, input, room};
     use crate::binder::Input;
     use crate::diagnostic::Code;
     use crate::ir::{
@@ -867,27 +881,16 @@ mod tests {
         };
         assert!(core::ptr::eq(slide.source(), &raw const deck.slides[0]));
         assert!(core::ptr::eq(slide.master(), &raw const theme.masters[2]));
-        assert_eq!(
-            slide.regions,
-            vec![
-                BoundRegion {
-                    slot: 0,
-                    blocks: vec![0]
-                },
-                BoundRegion {
-                    slot: 1,
-                    blocks: vec![1, 2]
-                },
-                BoundRegion {
-                    slot: 2,
-                    blocks: vec![3]
-                },
-                BoundRegion {
-                    slot: 3,
-                    blocks: vec![4, 5]
-                },
-            ]
-        );
+        assert_eq!(slide.regions.len(), 4);
+        let positions = [vec![0], vec![1, 2], vec![3], vec![4, 5]];
+        for (index, blocks) in positions.into_iter().enumerate() {
+            let region = &slide.regions[index];
+            assert!(core::ptr::eq(
+                region.slot(),
+                &raw const slide.master().slots[index]
+            ));
+            assert_eq!(region.blocks, blocks);
+        }
     }
 
     #[test]
