@@ -1231,12 +1231,8 @@ mod tests {
 
     fn slide_of(number: usize, master: &str, blocks: Vec<Block>) -> Slide {
         Slide {
-            number,
-            span: Span::line(1, 1),
             master: Some(Identifier::new(master).unwrap()),
-            id: None,
-            blocks,
-            notes: None,
+            ..Slide::with_blocks(number, blocks)
         }
     }
 

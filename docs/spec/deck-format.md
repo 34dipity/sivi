@@ -49,13 +49,14 @@ An unknown key or a key in the wrong place reports `E0104`, a value outside its 
 A bad value leaves the other fields available for checks.
 For example, a slide with `id: p1` and `master: Xx` reports `E0105` at `Xx`.
 Links to `#p1` still resolve to the slide.
+If a later slide sets `id: p1`, [E0107](../diagnostics.md#e0107) marks the later `p1` and points back to the first `p1`.
 When an allowed key occurs twice, only the first entry can supply a value.
 If the first value is invalid, the field stays empty and the second entry reports `E0106`.
 
 A slide uses the deck's `default_master` only when it omits `master`.
 If the theme lacks the default and at least one slide uses it, sivi reports [E0302](../diagnostics.md#e0302) once at the default name.
 For example, two slides that use `default_master: bank` in the `plain` theme share one error in the head.
-A third slide that sets `master: bank` gets a separate error.
+A third slide that sets `master: bank` gets a separate error at `bank` on the slide.
 
 Write the year with four digits, from `0000` through `9999`.
 The day must exist in the [Gregorian calendar](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.7).

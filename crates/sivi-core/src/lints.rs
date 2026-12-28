@@ -78,26 +78,23 @@ mod tests {
     use crate::diagnostic::Code;
     use crate::ir::{Block, BlockBody, Deck, Head, Inline, Paragraph, Slide};
     use crate::span::Span;
-    use crate::text::{Lang, ShortText};
+    use crate::text::{Identifier, Lang, ShortText};
     use alloc::string::String;
     use alloc::vec;
     use alloc::vec::Vec;
 
     fn deck(head: Head, text: &str) -> Deck {
+        let block = Block {
+            body: BlockBody::Paragraph(Paragraph {
+                inlines: vec![Inline::Text(String::from(text))],
+            }),
+            span: Span::line(4, 1),
+        };
         Deck {
             head,
             slides: vec![Slide {
-                number: 1,
                 span: Span::line(3, 1),
-                master: None,
-                id: None,
-                blocks: vec![Block {
-                    body: BlockBody::Paragraph(Paragraph {
-                        inlines: vec![Inline::Text(String::from(text))],
-                    }),
-                    span: Span::line(4, 1),
-                }],
-                notes: None,
+                ..Slide::with_blocks(1, vec![block])
             }],
         }
     }
@@ -127,11 +124,17 @@ mod tests {
             lang: Some(Lang::new("en").unwrap()),
             ..Head::default()
         };
-        let found = deck_warnings(&deck(english, "猫"));
+        let mut input = deck(english, "猫");
+        input.slides[0].id = Some(Identifier::new("animals").unwrap());
+        input.slides[0].master = Some(Identifier::new("blank").unwrap());
+        let found = deck_warnings(&input);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].code, Code::CjkWithoutLang);
         assert_eq!(found[0].primary.as_ref().unwrap().span, Span::line(4, 1));
-        assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(1));
+        let source = found[0].slide.as_ref().unwrap();
+        assert_eq!(source.number, 1);
+        assert_eq!(source.id, input.slides[0].id);
+        assert_eq!(source.master, input.slides[0].master);
         let japanese = Head {
             title: Some(ShortText::new("t").unwrap()),
             lang: Some(Lang::new("ja").unwrap()),

@@ -595,7 +595,10 @@ fn unknown_master(theme: &Theme, name: &Identifier, source: MasterSource<'_>) ->
         .collect();
     let (span, label) = match source {
         MasterSource::Default(span) => (*span, "the deck's `default_master` names it"),
-        MasterSource::Slide(slide) => (slide.span, "this slide names it"),
+        MasterSource::Slide(slide) => (
+            slide.master_span.unwrap_or(slide.span),
+            "this slide names it",
+        ),
     };
     let mut diagnostic = Diagnostic::new(
         Code::UnknownMaster,
@@ -769,7 +772,7 @@ mod tests {
         Inline, List, ListItem, ListKind, Paragraph, PlainText, Slide, Table, TableRow,
     };
     use crate::slot_rules::BlockFacts;
-    use crate::span::Span;
+    use crate::span::{LineColumn, Span};
     use crate::text::Identifier;
     use crate::theme::fixture::{id, master, slot, tiny};
     use crate::theme::{Binding, BlockKindSet, Capacity, Slot, Theme};
@@ -869,12 +872,8 @@ mod tests {
         Deck {
             head: Head::default(),
             slides: vec![Slide {
-                number: 1,
-                span: Span::line(1, 1),
                 master: master.map(|name| Identifier::new(name).unwrap()),
-                id: None,
-                blocks,
-                notes: None,
+                ..Slide::with_blocks(1, blocks)
             }],
         }
     }
@@ -949,13 +948,32 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_master_labels_its_value_in_the_slide() {
+        let theme = page();
+        let mut input = deck(Some("pag"), vec![paragraph(1)]);
+        let value = Span::new(LineColumn::new(5, 9), LineColumn::new(5, 11));
+        input.slides[0].master_span = Some(value);
+        let found = bind(&input, &theme).unwrap_err();
+        assert_eq!(found[0].primary.as_ref().unwrap().span, value);
+        assert_eq!(found[0].slide.as_ref().unwrap().number, 1);
+        assert_eq!(found[0].code, Code::UnknownMaster);
+        assert_eq!(found[0].helps, vec!["did you mean `page`?"]);
+    }
+
+    #[test]
     fn a_missing_or_unknown_master_is_reported_with_the_known_names() {
         let theme = page();
         assert_eq!(
             codes(&deck(None, vec![paragraph(1)]), &theme),
             vec![Code::MasterMissing]
         );
-        let unknown = bind(&deck(Some("pag"), vec![paragraph(1)]), &theme).unwrap_err();
+        let mut input = deck(Some("pag"), vec![paragraph(1)]);
+        input.slides[0].span = Span::line(9, 26);
+        let unknown = bind(&input, &theme).unwrap_err();
+        assert_eq!(
+            unknown[0].primary.as_ref().unwrap().span,
+            input.slides[0].span
+        );
         assert_eq!(unknown[0].code, Code::UnknownMaster);
         assert_eq!(unknown[0].helps, vec!["did you mean `page`?"]);
         assert_eq!(
