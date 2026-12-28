@@ -1058,6 +1058,44 @@ fn labels_keep_their_page_numbers_across_rejected_slides() {
     }
 }
 
+#[test]
+fn only_slides_with_a_usable_theme_and_master_reach_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let source = b"---\ntheme: _\ndefault_master: Wrong\nlang: en\ntitle: Islands\n---\nInherit.\n\n---\nmaster: absent\n---\nSecond.\n\n---\nmaster: blank\n---\nThird.\n";
+    sivi::publish::publish(&mut sivi::publish::Disk::default(), &deck, source).unwrap();
+    for (theme, expected) in [(None, 2), (Some("plain"), 3)] {
+        let request = Request {
+            deck: &deck,
+            theme,
+            sink: Sink::Stdout,
+            timestamp: None,
+            fonts_dir: None,
+        };
+        let (outcome, pages) = sivi::build::judge(&request);
+        assert_eq!(outcome.failure, None);
+        assert!(outcome.product.is_none());
+        assert!(pages.is_none());
+        assert_eq!(outcome.diagnostics.len(), expected);
+        let lines: Vec<_> = outcome
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == Code::InvalidValue)
+            .map(|d| d.primary.as_ref().unwrap().span.start.line)
+            .collect();
+        assert_eq!(lines, [2, 3]);
+        if theme.is_some() {
+            let error = outcome
+                .diagnostics
+                .iter()
+                .find(|d| d.code == Code::UnknownMaster)
+                .unwrap();
+            assert_eq!(error.slide.as_ref().unwrap().number, 2);
+            assert_eq!(error.primary.as_ref().unwrap().span.start.line, 10);
+        }
+    }
+}
+
 /// Prints the generated Typst source and the measurement of a fixture, for a look at what the emitter wrote and the adapter read.
 #[test]
 #[ignore = "a tool for a person; run with --run-ignored only --no-capture"]

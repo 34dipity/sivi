@@ -159,9 +159,11 @@ fn build_in_thread(
 ) {
     std::thread::spawn(move || {
         let request = settings.request(&deck, theme.as_deref(), Sink::File(default_output(&deck)));
-        let (outcome, judged) = build::for_preview(&request);
-        let parsed = sivi_markdown::parse(outcome.deck_text.as_bytes());
-        let slides = slide_rows(parsed.deck.as_ref(), &outcome.diagnostics);
+        let (outcome, judged, draft) = build::for_preview(&request);
+        let slides = slide_rows(
+            draft.as_ref().map(sivi_markdown::Draft::deck),
+            &outcome.diagnostics,
+        );
         match sender.send(Signal::Done(Box::new(Done {
             outcome,
             judged,
@@ -600,6 +602,60 @@ mod tests {
     use std::sync::mpsc;
 
     #[test]
+    fn the_preview_keeps_the_rows_and_pages_between_failures() {
+        use sivi_core::diagnostic::Code;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let output = default_output(&deck);
+        publish(&mut Disk::default(), &output, b"already saved").unwrap();
+        let head = "---\ntitle: Pages\nlang: en\n---";
+        let html = "master: bullets\n---\n# Bay\n\n<aside>Salt</aside>";
+        let good = "master: blank\n---\nA shore";
+        let typo = "master: bullet\n---\n# Boats\n\n- A yacht";
+        let code = format!(
+            "master: code\n---\n# Wind\n\n~~~\n{}~~~",
+            "Breeze\n".repeat(16)
+        );
+        for (parts, rows, faults) in [
+            ([html, good, typo, code.as_str()], [1, 0, 1, 1], [1, 3, 4]),
+            ([code.as_str(), typo, good, html], [1, 1, 0, 1], [4, 2, 1]),
+        ] {
+            let text = format!("{head}\n{}\n", parts.join("\n\n---\n"));
+            publish(&mut Disk::default(), &deck, text.as_bytes()).unwrap();
+            let (sender, receiver) = mpsc::channel();
+            let settings = BuildSettings::read(&Environment::default()).unwrap();
+            build_in_thread(deck.clone(), None, settings, sender);
+            let Signal::Done(done) = receiver.recv().unwrap() else {
+                panic!("the preview needs the build result");
+            };
+            assert_eq!(done.outcome.failure, None);
+            assert!(done.outcome.product.is_none());
+            assert_eq!(crate::io::read(&output).unwrap(), b"already saved");
+            assert_eq!(done.slides.len(), 4);
+            let measurement = done.judged.unwrap().measurement;
+            assert_eq!(measurement.pages.0, 4);
+            assert_eq!(measurement.slide_pages.len(), 4);
+            for (i, row) in done.slides.iter().enumerate() {
+                assert_eq!(row.number, i + 1);
+                assert_eq!(row.errors, rows[i]);
+                let (slide, page) = measurement.slide_pages[i];
+                assert_eq!(usize::try_from(slide.0), Ok(i));
+                assert_eq!(usize::try_from(page.0), Ok(row.number));
+            }
+            assert_eq!(done.outcome.diagnostics.len(), 3);
+            let codes = [Code::HtmlBlock, Code::UnknownMaster, Code::VerticalOverflow];
+            for (expected, number) in codes.into_iter().zip(faults) {
+                assert!(
+                    done.outcome.diagnostics.iter().any(|d| {
+                        d.code == expected && d.slide.as_ref().unwrap().number == number
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
     fn an_overflow_keeps_the_page_for_preview_and_the_last_pdf() {
         let dir = tempfile::tempdir().unwrap();
         let deck = dir.path().join("deck.md");
@@ -681,7 +737,7 @@ mod tests {
         let settings = || BuildSettings::read(&Environment::default()).unwrap();
         for sink in [Sink::File(output.clone()), Sink::Stdout, Sink::Nothing] {
             let request = settings().request(&deck, None, sink);
-            let (outcome, measured) = for_preview(&request);
+            let (outcome, measured, ..) = for_preview(&request);
             let (strict, accepted) = judge(&request);
             assert!(measured.is_some());
             assert!(accepted.is_none());
@@ -698,10 +754,31 @@ mod tests {
         }
         publish(&mut Disk::default(), &deck, b"\xff").unwrap();
         let request = settings().request(&deck, None, Sink::Nothing);
-        let (invalid, measured) = for_preview(&request);
+        let (invalid, measured, ..) = for_preview(&request);
         assert!(measured.is_none());
         assert!(invalid.product.is_none());
         assert!(super::has_error(&invalid.diagnostics));
+    }
+
+    #[test]
+    fn the_preview_keeps_a_valid_slide_between_unreadable_and_unbound_slides() {
+        use crate::build::{Sink, for_preview, judge};
+        use sivi_core::diagnostic::Code;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let settings = BuildSettings::read(&Environment::default()).unwrap();
+        let request = settings.request(&deck, None, Sink::Nothing);
+        let mixed = b"---\nlang: en\ntitle: Islands\ndefault_master: blank\n---\n<aside>Bay</aside>\n\n---\n\nCoast\n\n---\nmaster: missing\n---\nRock\n";
+        publish(&mut Disk::default(), &deck, mixed).unwrap();
+        let (result, preview, ..) = for_preview(&request);
+        assert!(result.product.is_none());
+        assert!(judge(&request).1.is_none());
+        assert_eq!(preview.map(|pages| pages.measurement.pages.0), Some(3));
+        let codes: Vec<_> = result.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes.len(), 2);
+        assert!(codes.contains(&Code::HtmlBlock));
+        assert!(codes.contains(&Code::UnknownMaster));
     }
 
     #[test]

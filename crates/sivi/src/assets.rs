@@ -3,7 +3,7 @@
 use crate::io::{self, ReadErrorKind};
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
 use sivi_core::emit::{AssetOrigin, AssetUse};
-use sivi_core::ir::{AssetRef, BlockBody, Deck};
+use sivi_core::ir::{AssetRef, BlockBody, Deck, Slide};
 use sivi_core::span::Span;
 use sivi_typst::Asset;
 use std::path::Path;
@@ -42,8 +42,11 @@ pub fn kind_matches(extension: &str, bytes: &[u8]) -> bool {
 }
 
 /// The first image block that names `path`, for the span and slide of its diagnostics.
-fn site(deck: &Deck, path: &AssetRef) -> Option<(Span, SlideRef)> {
-    deck.slides.iter().find_map(|slide| {
+fn site<'a>(
+    mut slides: impl Iterator<Item = &'a Slide>,
+    path: &AssetRef,
+) -> Option<(Span, SlideRef)> {
+    slides.find_map(|slide| {
         slide.blocks.iter().find_map(|block| match &block.body {
             BlockBody::Image(image) if image.path == *path => Some((
                 block.span,
@@ -96,8 +99,11 @@ fn read_error(error: &io::ReadError, path: &Path, shown: &str) -> Diagnostic {
     }
 }
 
-fn deck_image(deck: &Deck, dir: &Path, reference: &AssetRef) -> Result<Vec<u8>, Box<Diagnostic>> {
-    let site = site(deck, reference);
+fn deck_image(
+    dir: &Path,
+    reference: &AssetRef,
+    site: Option<(Span, SlideRef)>,
+) -> Result<Vec<u8>, Box<Diagnostic>> {
     let path = dir.join(reference.as_str());
     let bytes = io::read(&path)
         .map_err(|error| located(read_error(&error, &path, reference.as_str()), site.clone()))?;
@@ -133,9 +139,13 @@ fn theme_image(theme_dir: Option<&Path>, path: &str) -> Result<Vec<u8>, Box<Diag
     })
 }
 
-fn load_one(deck: &Deck, dirs: Dirs<'_>, used: &AssetUse) -> Result<Asset, Box<Diagnostic>> {
+fn load_one<'a>(
+    slides: impl Iterator<Item = &'a Slide>,
+    dirs: Dirs<'_>,
+    used: &AssetUse,
+) -> Result<Asset, Box<Diagnostic>> {
     let bytes = match &used.origin {
-        AssetOrigin::Deck(reference) => deck_image(deck, dirs.deck, reference)?,
+        AssetOrigin::Deck(reference) => deck_image(dirs.deck, reference, site(slides, reference))?,
         AssetOrigin::Theme(path) => theme_image(dirs.theme, path)?,
     };
     Ok(Asset {
@@ -147,9 +157,29 @@ fn load_one(deck: &Deck, dirs: Dirs<'_>, used: &AssetUse) -> Result<Asset, Box<D
 /// Report missing or unreadable files, size limits, and mismatched image types.
 #[must_use]
 pub fn load(uses: &[AssetUse], deck: &Deck, dirs: Dirs<'_>) -> Loaded {
+    load_from(uses, || deck.slides.iter(), dirs)
+}
+
+pub(crate) fn load_placed(
+    uses: &[AssetUse],
+    slides: &[sivi_core::bind::BoundSlide<'_, '_>],
+    dirs: Dirs<'_>,
+) -> Loaded {
+    load_from(
+        uses,
+        || slides.iter().map(sivi_core::bind::BoundSlide::source),
+        dirs,
+    )
+}
+
+fn load_from<'a, Slides: Iterator<Item = &'a Slide>>(
+    uses: &[AssetUse],
+    slides: impl Fn() -> Slides,
+    dirs: Dirs<'_>,
+) -> Loaded {
     let mut loaded = Loaded::default();
     for used in uses {
-        match load_one(deck, dirs, used) {
+        match load_one(slides(), dirs, used) {
             Ok(asset) => loaded.assets.push(asset),
             Err(diagnostic) => loaded.diagnostics.push(*diagnostic),
         }
@@ -167,6 +197,33 @@ mod tests {
     use sivi_core::emit::{AssetOrigin, AssetUse};
     use sivi_core::ir::{AssetRef, Deck, Head};
     use std::path::Path;
+
+    #[test]
+    fn a_missing_image_points_to_the_first_slide_that_uses_it() {
+        let source = b"---\ndefault_master: blank\n---\nmaster: missing\n---\n![Out](sea.png)\n\n---\n\n![In](sea.png)\n";
+        let draft = sivi_markdown::inspect(source).draft.unwrap();
+        let theme = sivi_theme::parse(sivi_theme::PLAIN).unwrap();
+        let (layouts, errors) =
+            sivi_core::bind::bind_for_preview(draft.deck(), &theme, draft.excluded());
+        assert_eq!(errors.len(), 1);
+        assert_eq!(layouts.bindings().len(), 1);
+        let emitted = layouts.typst_source().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = Dirs {
+            deck: dir.path(),
+            theme: None,
+        };
+        let loaded = super::load_placed(&emitted.assets, layouts.bindings(), dirs);
+        assert_eq!(loaded.assets, Vec::new());
+        assert_eq!(loaded.diagnostics.len(), 1);
+        let missing = &loaded.diagnostics[0];
+        assert_eq!(missing.code, Code::ImageMissing);
+        assert_eq!(missing.slide.as_ref().unwrap().number, 2);
+        assert_eq!(
+            missing.primary.as_ref().unwrap().span,
+            draft.deck().slides[1].blocks[0].span
+        );
+    }
 
     #[test]
     fn each_kind_is_told_by_its_first_bytes() {

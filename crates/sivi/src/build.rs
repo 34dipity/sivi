@@ -5,13 +5,14 @@ use crate::digest::sha256_hex;
 use crate::io;
 use crate::publish::{self, Disk};
 use crate::themes::{self, LoadedTheme};
-use sivi_core::bind::BoundDeck;
+use sivi_core::bind::{SlideLayouts, bind_for_preview};
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
-use sivi_core::emit::{self, Emitted};
+use sivi_core::emit::Emitted;
 use sivi_core::ir::{BlockBody, Deck};
 use sivi_core::lints;
 use sivi_core::measure::Measurement;
 use sivi_core::report::Measured;
+use sivi_markdown::Draft;
 use sivi_typst::raw;
 use sivi_typst::{
     Asset, CompileError, Compiled, PdfSettings, SiviWorld, UtcTimestamp, compile, export, measure,
@@ -69,7 +70,7 @@ pub struct Outcome {
 /// The deck and theme, bound and emitted.
 struct Composed<'a> {
     theme: &'a LoadedTheme,
-    bound: BoundDeck<'a, 'a>,
+    bound: SlideLayouts<'a, 'a>,
     emitted: Emitted,
 }
 
@@ -168,17 +169,20 @@ impl Build<'_> {
         }
     }
 
-    fn parse(&mut self, bytes: &[u8]) -> Option<Deck> {
+    fn parse(&mut self, bytes: &[u8]) -> Option<Draft> {
         self.outcome.deck_text = String::from_utf8_lossy(bytes).into_owned();
-        let parsed = sivi_markdown::parse(bytes);
+        let parsed = sivi_markdown::inspect(bytes);
         self.outcome.diagnostics.extend(parsed.diagnostics);
-        if has_error(&self.outcome.diagnostics) {
-            return None;
+        let draft = parsed.draft?;
+        if !has_error(&self.outcome.diagnostics) {
+            self.outcome
+                .diagnostics
+                .extend(lints::deck_warnings(draft.deck()));
+            self.outcome
+                .diagnostics
+                .extend(language_warnings(draft.deck()));
         }
-        let deck = parsed.deck?;
-        self.outcome.diagnostics.extend(lints::deck_warnings(&deck));
-        self.outcome.diagnostics.extend(language_warnings(&deck));
-        Some(deck)
+        Some(draft)
     }
 
     fn theme(&mut self, deck: &Deck) -> Option<LoadedTheme> {
@@ -195,17 +199,20 @@ impl Build<'_> {
         Some(loaded)
     }
 
+    fn check_stage(&mut self, diagnostics: Vec<Diagnostic>) -> Option<()> {
+        let valid = !has_error(&diagnostics);
+        self.outcome.diagnostics.extend(diagnostics);
+        valid.then_some(())
+    }
+
     /// Compiles the source with its assets, returning the pages and the identity of every input.
     fn compile(&mut self, composed: &Composed<'_>) -> Option<(Compiled, String)> {
         let dirs = Dirs {
             deck: self.deck_dir(),
             theme: composed.theme.dir.as_deref(),
         };
-        let loaded = assets::load(&composed.emitted.assets, composed.bound.deck(), dirs);
-        self.outcome.diagnostics.extend(loaded.diagnostics);
-        if has_error(&self.outcome.diagnostics) {
-            return None;
-        }
+        let loaded = assets::load_placed(&composed.emitted.assets, composed.bound.bindings(), dirs);
+        self.check_stage(loaded.diagnostics)?;
         let mut assets = loaded.assets;
         // The files the emitter writes itself, such as the theme of a code scheme, need no disk.
         assets.extend(composed.emitted.files.iter().map(|file| Asset {
@@ -232,14 +239,13 @@ impl Build<'_> {
         };
         match compile(&world) {
             Ok(compiled) => {
-                for warning in &compiled.warnings {
-                    self.outcome
-                        .diagnostics
-                        .push(typst_diagnostic(warning, source));
-                }
-                if has_error(&self.outcome.diagnostics) {
-                    return None;
-                }
+                self.check_stage(
+                    compiled
+                        .warnings
+                        .iter()
+                        .map(|warning| typst_diagnostic(warning, source))
+                        .collect(),
+                )?;
                 Some((compiled, ident))
             }
             Err(CompileError::Typst(errors)) => {
@@ -350,12 +356,16 @@ pub struct Judged {
 }
 
 impl Build<'_> {
-    /// Every stage through the layout verdict, or none at the first failing stage.
-    fn judge(&mut self) -> Option<Judged> {
-        let bytes = self.read()?;
-        let deck = self.parse(&bytes)?;
-        let theme = self.theme(&deck)?;
-        let (bound, emitted) = self.take(emit::compose(&deck, &theme.theme))?;
+    /// Keep the original page numbers when a slide cannot reach layout.
+    fn judge(&mut self, draft: &Draft) -> Option<Judged> {
+        if draft.requires_theme() && self.request.theme.is_none() {
+            return None;
+        }
+        let deck = draft.deck();
+        let theme = self.theme(deck)?;
+        let (bound, errors) = bind_for_preview(deck, &theme.theme, draft.excluded());
+        self.outcome.diagnostics.extend(errors);
+        let emitted = self.take(bound.typst_source())?;
         let composed = Composed {
             theme: &theme,
             bound,
@@ -371,7 +381,7 @@ impl Build<'_> {
     }
 }
 
-/// Runs one build to its end or to its first failing stage.
+/// Checks every slide with enough information for layout.
 #[must_use]
 pub fn run(request: &Request<'_>) -> Outcome {
     judge(request).0
@@ -401,7 +411,7 @@ enum Retain {
 }
 
 /// Returns the measured pages even when the layout check finds errors.
-pub(crate) fn for_preview(request: &Request<'_>) -> (Outcome, Option<Judged>) {
+pub(crate) fn for_preview(request: &Request<'_>) -> (Outcome, Option<Judged>, Option<Draft>) {
     finish(request, Retain::Measured)
 }
 
@@ -409,22 +419,24 @@ pub(crate) fn for_preview(request: &Request<'_>) -> (Outcome, Option<Judged>) {
 /// An error during PDF export or publication leaves the accepted pages available.
 #[must_use]
 pub fn judge(request: &Request<'_>) -> (Outcome, Option<Judged>) {
-    finish(request, Retain::Accepted)
+    let (outcome, pages, ..) = finish(request, Retain::Accepted);
+    (outcome, pages)
 }
 
-fn finish(request: &Request<'_>, retain: Retain) -> (Outcome, Option<Judged>) {
+fn finish(request: &Request<'_>, retain: Retain) -> (Outcome, Option<Judged>, Option<Draft>) {
     let mut build = Build {
         request,
         outcome: Outcome::default(),
     };
-    let judged = build.judge();
+    let draft = build.read().and_then(|bytes| build.parse(&bytes));
+    let judged = draft.as_ref().and_then(|input| build.judge(input));
     if let Some(found) = judged
         .as_ref()
         .and_then(|pages| accepted::select(pages, &build.outcome))
     {
         build.produce(found);
     } else if matches!(retain, Retain::Accepted) {
-        return (build.outcome, None);
+        return (build.outcome, None, None);
     }
-    (build.outcome, judged)
+    (build.outcome, judged, draft)
 }

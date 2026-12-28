@@ -10,24 +10,26 @@ When content does not fit, the compiler never shrinks or splits it; it reports a
 A build that targets a file writes the PDF only after the layout checks pass.
 
 ```text
-deck bytes ─ sivi_markdown::parse ─> Parsed ─> Deck
-deck + theme ─ emit::compose ─> (BoundDeck, Emitted)
+deck bytes ─ sivi_markdown::inspect ─> Inspected ─> Draft
+deck + theme + exclusions ─ bind_for_preview ─> SlideLayouts + diagnostics
+layouts ─ SlideLayouts::typst_source ─> Emitted
 source + assets + fonts ─ sivi_typst::compile ─> Compiled
 document + expected boxes ─ sivi_typst::measure ─> Measurement
-binding + Measured ─ BoundDeck::diagnose ─> Vec<Diagnostic>
-document + PDF settings ─ sivi_typst::export ─> PDF bytes ─ publish ─> deck.pdf
+layouts + Measured ─ SlideLayouts::diagnose ─> Vec<Diagnostic>
+accepted pages + PDF settings ─ sivi_typst::export ─> PDF bytes ─ publish ─> deck.pdf
 ```
 
-The [Markdown reader](../crates/sivi-markdown/src/lib.rs) also offers `inspect` for diagnostics.
+The [build](../crates/sivi/src/build.rs) reads the deck with [`sivi_markdown::inspect`](../crates/sivi-markdown/src/lib.rs).
 It keeps slide numbers and link targets in a draft and marks which slides to skip during layout.
 An invalid default master affects only slides that inherit it.
 If the deck specifies a theme without a valid value, layout needs an explicit theme.
 The strict `parse` entry point withholds the deck on any error.
 
-For preview, `bind_for_preview` takes the draft's deck and the positions that the reader excluded.
+The binder takes the draft's deck, the selected theme, and the positions of excluded slides.
 Each [layout](../crates/sivi-core/src/bind.rs) borrows its content and master from the same deck and theme as a complete binding.
 If a slide fails to parse or bind, the [emitter](../crates/sivi-core/src/emit.rs) writes only its page marker.
 A link can still reach that page.
+If the [image loader](../crates/sivi/src/assets.rs) can't read a deck image, the diagnostic points to the first bound slide that needs it.
 The [layout report](../crates/sivi-core/src/report.rs) looks up each binding by its original position.
 Only a deck with every slide bound can produce a `BoundDeck`.
 
@@ -35,9 +37,9 @@ The [binding](adr/bindings-borrow-the-deck-and-theme.md) borrows the deck and th
 Each slide keeps its master, and each region keeps its slot and the blocks it holds in reading order.
 Rust callers can emit the same source again with `bound.typst_source()`.
 The layout check takes the expected boxes and the measurement together in `Measured`.
-The [preview](adr/keep-a-page-for-each-slide-when-reporting-errors.md) keeps the compiled document and the measurements when the layout check finds an error.
+The [preview](adr/keep-a-page-for-each-slide-when-reporting-errors.md) keeps each slide's number and shows the pages Typst measured, even when other slides failed.
 Only pages from a build without errors can reach the output step.
-The [gallery](../crates/sivi/tests/gallery.rs) still uses `judge`, which withholds the pages on a layout error.
+The [gallery](../crates/sivi/tests/gallery.rs) uses `judge`, which withholds the pages if any error precedes export.
 The binding ends with the build.
 
 The core receives data from the adapters and returns its decisions as values.
