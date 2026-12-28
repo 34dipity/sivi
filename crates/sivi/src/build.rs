@@ -201,7 +201,7 @@ impl Build<'_> {
             deck: self.deck_dir(),
             theme: composed.theme.dir.as_deref(),
         };
-        let loaded = assets::load(&composed.emitted.assets, composed.bound.deck(), dirs);
+        let loaded = assets::load_placed(&composed.emitted.assets, composed.bound.slides(), dirs);
         self.outcome.diagnostics.extend(loaded.diagnostics);
         if has_error(&self.outcome.diagnostics) {
             return None;
