@@ -95,6 +95,55 @@ pub fn follows_fault(follows: &[Option<usize>]) -> Option<FollowsFault> {
 /// The thousandths in one whole unit, as an integer wide enough for the face arithmetic.
 const THOUSAND: i64 = 1000;
 
+/// A distance from the baseline, in the units of one face.
+#[derive(Clone, Copy)]
+struct Edge {
+    units: u16,
+    em: u16,
+}
+
+impl Edge {
+    const ZERO: Self = Self { units: 0, em: 1 };
+
+    fn farther(self, units: u16, em: u16) -> Self {
+        if u32::from(units).wrapping_mul(u32::from(self.em))
+            > u32::from(self.units).wrapping_mul(u32::from(em))
+        {
+            Self { units, em }
+        } else {
+            self
+        }
+    }
+}
+
+/// Both denominators fit in sixteen bits, leaving room for every signed pitch.
+fn covers(height: Thousandths, top: Edge, bottom: Edge) -> bool {
+    let em = i128::from(top.em).wrapping_mul(i128::from(bottom.em));
+    let rise = i128::from(top.units).wrapping_mul(i128::from(bottom.em));
+    let fall = i128::from(bottom.units).wrapping_mul(i128::from(top.em));
+    let span = rise.wrapping_add(fall).wrapping_mul(i128::from(THOUSAND));
+    i128::from(height.0).wrapping_mul(em) >= span
+}
+
+/// Each face supplies the lowest and highest sample coordinates and its units per em.
+/// The pitch must cover a one-em box and the span across all the faces.
+#[must_use]
+pub fn samples_fit(height: Thousandths, faces: &[(i16, i16, u16)]) -> bool {
+    if height < Thousandths::ONE {
+        return false;
+    }
+    let mut top = Edge::ZERO;
+    let mut bottom = Edge::ZERO;
+    for &(low, high, em) in faces {
+        if em == 0 {
+            return false;
+        }
+        top = top.farther(high.max(0).unsigned_abs(), em);
+        bottom = bottom.farther(low.min(0).unsigned_abs(), em);
+    }
+    covers(height, top, bottom)
+}
+
 /// Whether a line pitch of `line_height` times the size covers the face's natural line box.
 ///
 /// The box is `ascender - descender` font units of `units_per_em`, so the size cancels out.
@@ -416,6 +465,32 @@ mod tests {
             Some(FollowsFault::Cycle(0))
         );
         assert_eq!(follows_fault(&[Some(1), Some(2), None]), None);
+    }
+
+    #[test]
+    fn a_line_covers_the_highest_and_lowest_sample_across_families() {
+        let mono = (-203, 994, 1000);
+        let mincho = (-257, 981, 1000);
+        let fits = |pitch, faces: &[(i16, i16, u16)]| super::samples_fit(Thousandths(pitch), faces);
+        assert!(fits(1240, &[mono]));
+        assert!(fits(1240, &[mincho]));
+        for faces in [[mono, mincho], [mincho, mono]] {
+            assert!(!fits(1250, &faces));
+            assert!(fits(1251, &faces));
+            assert!(fits(1252, &faces));
+        }
+        let pair = [(-1, 1821, 2048), (-221, 1, 1000)];
+        assert!(!fits(1110, &pair));
+        assert!(fits(1111, &pair));
+        let fractional = [(-1, 1819, 2048), (-293, 1, 2048)];
+        assert!(!fits(1031, &fractional));
+        assert!(fits(1032, &fractional));
+        for faces in [&[][..], &[(-244, 1800, 2048)], &[(0, 0, 500)]] {
+            assert!(!fits(999, faces));
+            assert!(fits(1000, faces));
+        }
+        assert!(!fits(1000, &[(0, 0, 0)]));
+        assert!(fits(i64::MAX, &[(i16::MIN, i16::MAX, u16::MAX)]));
     }
 
     #[test]
