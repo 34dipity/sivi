@@ -562,3 +562,58 @@ pub fn run(deck: Option<&Path>, environment: &Environment) -> Run {
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BuildSettings, Signal, build_in_thread, default_output};
+    use crate::args::{Arguments, Command, Environment, Rendering};
+    use crate::cli::{SUCCESS_EXIT_CODE, run};
+    use crate::publish::{Disk, publish};
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+
+    #[test]
+    fn the_epoch_controls_the_creation_date_in_both_builds() {
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let source = b"---\ntheme: plain\nlang: en\ntitle: Review\ndate: 2026-10-13\n---\nmaster: title\n---\n# Review\n\nAgenda\n";
+        publish(&mut Disk::default(), &deck, source).unwrap();
+        for epoch in [None, Some("951782400")] {
+            let environment = Environment {
+                source_date_epoch: epoch.map(String::from),
+                ..Environment::default()
+            };
+            let (sender, receiver) = mpsc::channel();
+            let settings = BuildSettings::read(&environment).unwrap();
+            build_in_thread(deck.clone(), None, settings, sender);
+            let Signal::Done(done) = receiver.recv().unwrap() else {
+                panic!("the build must return a result");
+            };
+            assert_eq!(done.outcome.failure, None);
+            assert!(done.outcome.product.is_some());
+            let file = crate::io::read(&default_output(&deck)).unwrap();
+            let arguments = Arguments {
+                command: Command::Build {
+                    deck: deck.clone(),
+                    output: Some(PathBuf::from("-")),
+                    theme: None,
+                    rendering: Rendering::default(),
+                },
+            };
+            let command = run(arguments, &environment);
+            assert_eq!(command.code, SUCCESS_EXIT_CODE, "{}", command.stderr);
+            assert!(file.starts_with(b"%PDF-"));
+            assert!(
+                command.stdout == file,
+                "both builds must write the same PDF"
+            );
+            let pdf = String::from_utf8_lossy(&file);
+            assert_eq!(pdf.contains("/CreationDate"), epoch.is_some());
+            assert_eq!(pdf.contains("<xmp:CreateDate>"), epoch.is_some());
+            if epoch.is_some() {
+                assert!(pdf.contains("/CreationDate(D:20000229000000Z)"));
+                assert!(pdf.contains("<xmp:CreateDate>2000-02-29T00:00:00+00:00</xmp:CreateDate>"));
+            }
+        }
+    }
+}
