@@ -17,7 +17,7 @@ Measure each region once per slide.
 Compare required and available heights.
 Check frame height and vertical alignment within [tolerance](fixed-point-lengths-in-millipoints.md).
 Align taller content to the top.
-Suggest breaks at block bottoms in the stack.
+Suggest breaks at block bottoms.
 Use measured edges to count items, rows, and lines.
 
 Use automatic table columns and fixed gutters.
@@ -29,7 +29,7 @@ Marks can enter margins within theme limits but must stay on the page.
 
 ## Alternatives
 
-Ink bounds reject accents and side bearings.
+[Ink bounds](ink-crosses-both-sample-and-slot.md) alone reject accents and side bearings.
 `measure` misses wide lines.
 Measuring prefixes repeats layout.
 Table spacers add empty PDF cells.

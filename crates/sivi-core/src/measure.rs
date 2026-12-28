@@ -169,6 +169,9 @@ pub struct PrintedRaster {
     pub width: Length,
 }
 
+/// Letters for the comparison with the ink of a line.
+pub const LINE_SAMPLE: [char; 6] = ['É', 'Å', 'Ç', 'g', 'j', '国'];
+
 /// A laid-out item with its box in page coordinates.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Leaf {
@@ -179,6 +182,8 @@ pub struct Leaf {
     pub raster: Option<PrintedRaster>,
     /// The box around the ink, or the part of it that the clips show.
     pub bounds: Rect,
+    /// The text sample at the same baseline, size, and weight, in page coordinates.
+    pub sample: Option<Rect>,
     /// What counts against a box: the line a text's pen draws up to its last advance, a shape without its stroke, or what the clips show of an image.
     pub extent: Rect,
     /// The text a text item shows, for the checks that read what a line starts with.
@@ -190,6 +195,27 @@ pub struct Leaf {
 }
 
 impl Leaf {
+    /// Excess above and below the slot, only where ink extends past the sample.
+    pub(crate) fn ink_edges(items: &[&Self], room: Rect) -> (Length, Length) {
+        let bottom = |r: Rect| i128::from(r.origin.y.0).wrapping_add(i128::from(r.size.height.0));
+        let (mut above, mut below) = (Length::ZERO, Length::ZERO);
+        for item in items {
+            let Some(sample) = item.sample else { continue };
+            let ink = item.bounds.size;
+            if !ink.width.is_positive() || !ink.height.is_positive() {
+                continue;
+            }
+            if item.bounds.origin.y < sample.origin.y {
+                above = above.max(room.origin.y.saturating_sub(item.bounds.origin.y));
+            }
+            if bottom(item.bounds) > bottom(sample) {
+                let past = bottom(item.bounds).wrapping_sub(bottom(room)).max(0);
+                below = below.max(Length(i64::try_from(past).unwrap_or(i64::MAX)));
+            }
+        }
+        (above, below)
+    }
+
     /// How far the item passes the two sides of `room` together, once a shape has passed each by `bleed`.
     #[must_use]
     pub fn overrun(&self, room: Rect, bleed: Length) -> Length {

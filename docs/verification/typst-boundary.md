@@ -29,6 +29,7 @@ An upgrade must pass the same checks.
 `a_period_at_the_end_of_a_right_aligned_line_stays_inside_the_block_without_overhang` keeps the final period inside a line with `overhang: false`.
 
 `a_clip_limits_glyph_ink_but_preserves_the_advance_and_the_labelled_frame` checks that clipping the ink preserves the advance and frame size.
+`the_sample_tracks_each_weight_size_and_baseline_even_inside_a_clip` checks the sample at two weights and sizes on five baselines.
 `a_text_baseline_can_fall_outside_its_labelled_frame` moves the baseline past each edge without changing the frame height.
 `a_line_counts_from_its_pen_to_its_last_advance_and_a_shape_without_its_stroke` checks the last advance without trailing space, the bounds of a shape without its stroke, and the `extent` of a mark.
 `a_heading_under_show_set_rules_measures_as_its_lines` removes the extra spacing and size of a heading with `show` rules and checks the resulting height.
@@ -107,6 +108,12 @@ The adapter reads the baseline from the pen position and the [width of the text 
 Accents and descenders change the [bounds of the ink](https://docs.rs/typst/0.15.1/typst/text/struct.TextItem.html#method.bbox) without moving the baseline.
 The core reports `E0903` if the baseline passes the top or bottom of its innermost labelled frame by more than the tolerance.
 Runs on one baseline in the same frame share one diagnostic.
+
+The adapter reads the outlines of `ÉÅÇgj国` with the [same face](https://docs.rs/typst/0.15.1/typst/text/struct.FontInstance.html#method.ttf) that Typst uses for the run.
+It measures the available letters once per font instance and scales the vertical limits to the size of the text.
+It translates the limits to the baseline on the page.
+A clip narrows the visible ink and leaves the [sample](../adr/ink-crosses-both-sample-and-slot.md) intact.
+Only ink outside the sample can trigger an error at the top or bottom of a slot.
 
 `World::today` returns `None`, so a theme that asks for the date fails to compile.
 The font book holds only the bundled fonts and the theme's font files.

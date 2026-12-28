@@ -95,6 +95,43 @@ struct Excess<'a> {
     content: BlockContent<'a>,
 }
 
+fn ink_edge(items: &[&Leaf], room: Rect) -> (Length, &'static str) {
+    let (above, below) = Leaf::ink_edges(items, room);
+    if above >= below {
+        (above, "top")
+    } else {
+        (below, "bottom")
+    }
+}
+
+#[derive(Default)]
+struct DecorExcess {
+    size: Size,
+    ink: Option<&'static str>,
+}
+
+impl DecorExcess {
+    fn message(&self, shown: &str) -> String {
+        let Size { width, height } = self.size;
+        if let Some(edge) = self.ink {
+            let ink =
+                format!("the {shown} in the decor extends {height} past the {edge} of its box");
+            if width > EPSILON {
+                return format!("{ink} and exceeds its width by {width}");
+            }
+            return ink;
+        }
+        let excess = if height <= EPSILON {
+            format!("{width} wider")
+        } else if width <= EPSILON {
+            format!("{height} taller")
+        } else {
+            format!("{height} taller and {width} wider")
+        };
+        format!("the {shown} in the decor is {excess} than its box")
+    }
+}
+
 impl Site<'_> {
     fn reference(&self) -> SlideRef {
         SlideRef {
@@ -677,13 +714,47 @@ impl<'a> Reporter<'a> {
                 };
                 self.vertical_overflow(&site, &bottoms, by, roomier);
             }
-            Fit::Fits => self.page_edges(&site, &excesses),
+            Fit::Fits => {
+                self.ink_edges(&site);
+                self.page_edges(&site, &excesses);
+            }
         }
         for (part, Excess { by, content }) in excesses {
             match site.block(part).map(|block| block.body.kind()) {
                 Some(BlockKind::Code) => self.code_width(&site, part, by),
                 _ => self.item_width(&site, part, by, content),
             }
+        }
+    }
+
+    /// A slot can contain a baseline even when a letter crosses its top or bottom.
+    fn ink_edges(&mut self, site: &Site<'_>) {
+        let mut largest = BTreeMap::new();
+        for BlockFrame { part, items, .. } in &site.boxes {
+            let excess = ink_edge(items, site.bounds);
+            if excess.0 > EPSILON {
+                let seen = largest.entry(*part).or_insert(excess);
+                if excess.0 > seen.0 {
+                    *seen = excess;
+                }
+            }
+        }
+        for (part, (by, edge)) in largest {
+            let span = site
+                .block(part)
+                .map_or_else(|| site.first_span(), |block| block.span);
+            let message = format!(
+                "a letter extends {by} past the {edge} of slot `{}`",
+                site.slot.name
+            );
+            self.diagnostics.push(
+                Diagnostic::new(Code::VerticalOverflow, message)
+                    .at(span, String::from("the letters need more space"))
+                    .help(String::from(
+                        "choose a theme with more space above and below the text",
+                    ))
+                    .on_slide(site.reference()),
+            );
         }
     }
 
@@ -791,12 +862,18 @@ impl<'a> Reporter<'a> {
     }
 
     /// How far the frame and its contents pass the bounds of the box at `index`.
-    fn excess(&self, index: usize, frame: Rect, bounds: Rect) -> Size {
-        let mut past = overrun(frame, bounds);
+    fn excess(&self, index: usize, frame: Rect, bounds: Rect) -> DecorExcess {
+        let mut size = overrun(frame, bounds);
+        let mut ink = None;
         if let Some(items) = self.items.get(&Some(BoxIndex(index))) {
-            past.width = past.width.max(Leaf::excess(items, bounds, Length::ZERO));
+            size.width = size.width.max(Leaf::excess(items, bounds, Length::ZERO));
+            let (by, edge) = ink_edge(items, bounds);
+            if by > size.height.max(EPSILON) {
+                size.height = by;
+                ink = Some(edge);
+            }
         }
-        past
+        DecorExcess { size, ink }
     }
 
     /// Judges each box that no measure covers: the decor, and the pictures behind the content.
@@ -804,7 +881,7 @@ impl<'a> Reporter<'a> {
     /// A text of the decor is reported once for the deck by its largest excess.
     /// The emitter cuts a shape or a picture to its box, so one that passes the box is a defect.
     fn unmeasured(&mut self) {
-        let mut largest: BTreeMap<_, (Size, SlideIndex)> = BTreeMap::new();
+        let mut largest: BTreeMap<_, (DecorExcess, SlideIndex)> = BTreeMap::new();
         let mut displaced = None;
         let expected = self.measured.expected.boxes.iter();
         let boxes = expected.zip(&self.measured.measurement.boxes).enumerate();
@@ -819,7 +896,8 @@ impl<'a> Reporter<'a> {
                 Held::Backdrop(_) => None,
                 Held::Decor(order) => self.decor_of(held.slide, order),
             };
-            let past = self.excess(index, placed.frame, held.bounds);
+            let excess = self.excess(index, placed.frame, held.bounds);
+            let past = excess.size;
             let key = match decor {
                 Some(Decor::Field { field, .. }) => Some(field.key()),
                 Some(Decor::PageNumber { .. }) => None,
@@ -834,24 +912,18 @@ impl<'a> Reporter<'a> {
             let by = past.width.max(past.height);
             if by > EPSILON {
                 let (known, slide) = largest.entry(key).or_default();
-                if by > known.width.max(known.height) {
-                    *known = past;
+                if by > known.size.width.max(known.size.height) {
+                    *known = excess;
                     *slide = held.slide;
                 }
             }
         }
-        for (key, (Size { width, height }, slide)) in largest {
-            let shown = key.unwrap_or("page number");
-            let excess = if height <= EPSILON {
-                format!("{width} wider")
-            } else if width <= EPSILON {
-                format!("{height} taller")
-            } else {
-                format!("{height} taller and {width} wider")
-            };
-            let message = format!("the {shown} in the decor is {excess} than its box");
+        for (key, (excess, slide)) in largest {
+            let message = excess.message(key.unwrap_or("page number"));
             let mut found = Diagnostic::new(Code::DecorOverflow, message);
-            if let Some(key) = key {
+            if let Some(key) = key
+                && (excess.ink.is_none() || excess.size.width > EPSILON)
+            {
                 found = found.help(format!("shorten or remove `{key}` in the front matter"));
             }
             let room = String::from("use a theme with more room for it");
@@ -1259,6 +1331,7 @@ mod tests {
             owner: Some(BoxIndex(0)),
             kind: ItemKind::Text,
             raster: None,
+            sample: None,
             bounds,
             extent: bounds,
             text: None,
@@ -1395,6 +1468,35 @@ mod tests {
     }
 
     #[test]
+    fn only_visible_ink_that_crosses_the_same_side_of_both_boxes_counts() {
+        let room = leaf((0, 0), (100, 100)).bounds;
+        let run = |sample_y, sample_height, y, width, height| Leaf {
+            sample: Some(leaf((0, sample_y), (0, sample_height)).bounds),
+            ..leaf((0, y), (width, height))
+        };
+        for (text, above, below) in [
+            (run(-10, 90, -5, 10, 100), 0, 0),
+            (run(20, 90, 5, 10, 100), 0, 0),
+            (run(-10, 120, -10, 10, 130), 0, 20),
+            (run(-10, 120, -20, 10, 130), 20, 0),
+            (run(-10, 120, -20, 10, 140), 20, 20),
+            (run(-10, 120, -20, 0, 140), 0, 0),
+            (run(-10, 120, 120, 10, 0), 0, 0),
+        ] {
+            assert_eq!(Leaf::ink_edges(&[&text], room), (mp(above), mp(below)));
+        }
+        let max = i64::MAX;
+        let most = leaf((0, max), (1, 1)).bounds;
+        let tail = run(max, 1, max, 1, 2);
+        assert_eq!(Leaf::ink_edges(&[&tail], most), (mp(0), mp(1)));
+        let head = run(0, 1, i64::MIN, 1, 1);
+        assert_eq!(
+            Leaf::ink_edges(&[&head, &tail], room),
+            (mp(max), mp(i64::MAX - 98))
+        );
+    }
+
+    #[test]
     fn a_leaf_that_fits_has_no_diagnostic() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
         let fits = measurement(
@@ -1402,6 +1504,82 @@ mod tests {
             vec![leaf((0, 25_000), (100_000, 20_000))],
         );
         assert_eq!(report(&deck, &fits), Vec::new());
+    }
+
+    #[test]
+    fn a_block_names_the_first_largest_crossing_of_a_line() {
+        let theme = theme();
+        let deck = deck(vec![code(2, "upper\nlower")]);
+        let initial = measurement(vec![region(REGION_HEIGHT)], Vec::new());
+        let (_, labels, mut measured) = layout(&theme, &deck, &initial);
+        let run = |line, y, height| {
+            let label = Held::CodeLine(RegionIndex(0), 0, line);
+            let (owner, _) = labels.find(SlideIndex(0), label).unwrap();
+            Leaf {
+                owner: Some(owner),
+                bounds: leaf((0, y), (1, height)).bounds,
+                sample: Some(leaf((0, 0), (1, REGION_HEIGHT)).bounds),
+                ..leaf((0, 1), (1, 0))
+            }
+        };
+        measured.leaves = vec![run(0, -10, 20), run(1, 99_990, 20)];
+        assert_eq!(report_on(&theme, &deck, &measured), Vec::new());
+        for (height, edge, by) in [
+            (21, "top", "0.012pt"),
+            (22, "top", "0.012pt"),
+            (23, "bottom", "0.013pt"),
+        ] {
+            measured.leaves = vec![run(0, -12, 20), run(1, 99_990, height)];
+            let found = report_on(&theme, &deck, &measured);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::VerticalOverflow);
+            assert_eq!(found[0].primary.as_ref().unwrap().span.start.line, 2);
+            assert_eq!(
+                found[0].message,
+                format!("a letter extends {by} past the {edge} of slot `body`")
+            );
+        }
+    }
+
+    #[test]
+    fn an_accent_on_a_field_needs_room_and_only_excess_width_calls_for_shorter_text() {
+        let region = leaf((0, 0), (100_000, 20_000)).bounds;
+        let decor = Decor::Field {
+            region,
+            text: StyleName::new("body").unwrap(),
+            align: Align::Center,
+            field: Field::Title,
+        };
+        let report = |width, excess: i64| {
+            let run = Leaf {
+                bounds: leaf((0, -excess), (1, 1000)).bounds,
+                sample: Some(region),
+                ..leaf((0, 500), (width, 0))
+            };
+            report_on_decor(&decor, [20_000; 3], vec![run])
+        };
+        assert_eq!(report(100_010, 10), Vec::new());
+        assert_eq!(
+            report(100_011, 10)[0].message,
+            "the title in the decor is 0.011pt wider than its box"
+        );
+        for (width, suffix, count) in [
+            (100_010, "", 1),
+            (100_011, " and exceeds its width by 0.011pt", 2),
+        ] {
+            let found = report(width, 12);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::DecorOverflow);
+            assert_eq!(
+                found[0].message,
+                format!("the title in the decor extends 0.012pt past the top of its box{suffix}")
+            );
+            assert_eq!(found[0].helps.len(), count);
+            assert_eq!(
+                found[0].helps.last().unwrap(),
+                "use a theme with more room for it"
+            );
+        }
     }
 
     #[test]
