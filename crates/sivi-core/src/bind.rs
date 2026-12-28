@@ -925,6 +925,30 @@ mod tests {
     }
 
     #[test]
+    fn a_slide_override_leaves_an_unknown_default_unused() {
+        let theme = tiny();
+        let mut input = deck(Some("a"), vec![paragraph(8)]);
+        input.head.default_master = Some(id("absent"));
+        assert_eq!(
+            bind(&input, &theme).unwrap().slides()[0].master().name,
+            id("a")
+        );
+
+        let next = Span::line(12, 8);
+        input.slides.push(Slide {
+            number: 2,
+            master: None,
+            span: next,
+            ..input.slides[0].clone()
+        });
+        let errors = bind(&input, &theme).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, Code::UnknownMaster);
+        assert_eq!(errors[0].primary.as_ref().unwrap().span, next);
+        assert!(errors[0].slide.is_none());
+    }
+
+    #[test]
     fn a_missing_or_unknown_master_is_reported_with_the_known_names() {
         let theme = page();
         assert_eq!(
