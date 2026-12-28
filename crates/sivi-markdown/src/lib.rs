@@ -6,9 +6,8 @@ pub mod convert;
 pub mod scanner;
 
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
-use sivi_core::front_matter::{self, FrontMatter, SlideMeta};
-use sivi_core::front_matter_rules::Position;
-use sivi_core::ir::{Deck, Head, Slide};
+use sivi_core::front_matter;
+use sivi_core::ir::{Deck, Slide};
 use sivi_core::span::Span;
 use sivi_core::text::Identifier;
 
@@ -53,28 +52,6 @@ fn slide_ref(slide: &Slide) -> SlideRef {
         number: slide.number,
         id: slide.id.clone(),
         master: slide.master.clone(),
-    }
-}
-
-fn head_of(entries: &[front_matter::Entry], diagnostics: &mut Vec<Diagnostic>) -> Head {
-    match front_matter::parse(Position::Head, entries) {
-        Ok(FrontMatter::Head(head)) => head,
-        Ok(FrontMatter::Slide(_)) => Head::default(),
-        Err(found) => {
-            diagnostics.extend(found);
-            Head::default()
-        }
-    }
-}
-
-fn meta_of(entries: &[front_matter::Entry], diagnostics: &mut Vec<Diagnostic>) -> SlideMeta {
-    match front_matter::parse(Position::Slide, entries) {
-        Ok(FrontMatter::Slide(meta)) => meta,
-        Ok(FrontMatter::Head(_)) => SlideMeta::default(),
-        Err(found) => {
-            diagnostics.extend(found);
-            SlideMeta::default()
-        }
     }
 }
 
@@ -133,7 +110,8 @@ pub fn parse(input: &[u8]) -> Parsed {
     };
     let scan = scanner::parse(text);
     diagnostics.extend(scan.diagnostics);
-    let head = head_of(&scan.head, &mut diagnostics);
+    let head = front_matter::read_head(&scan.head);
+    diagnostics.extend(head.diagnostics);
     if scan.slides.len() > SLIDE_LIMIT {
         diagnostics.push(
             limit_exceeded("the deck", scan.slides.len(), SLIDE_LIMIT)
@@ -150,8 +128,9 @@ pub fn parse(input: &[u8]) -> Parsed {
     let mut slides = Vec::new();
     let mut links = Vec::new();
     for (index, raw) in scan.slides.iter().enumerate() {
-        let meta = meta_of(&raw.front, &mut diagnostics);
-        let converted = convert::convert(raw, index.saturating_add(1), meta);
+        let meta = front_matter::read_slide(&raw.front);
+        diagnostics.extend(meta.diagnostics);
+        let converted = convert::convert(raw, index.saturating_add(1), meta.value);
         let reference = slide_ref(&converted.slide);
         diagnostics.extend(
             converted
@@ -185,7 +164,10 @@ pub fn parse(input: &[u8]) -> Parsed {
     let deck = if has_error(&diagnostics) {
         None
     } else {
-        Some(Deck { head, slides })
+        Some(Deck {
+            head: head.value,
+            slides,
+        })
     };
     Parsed { deck, diagnostics }
 }
@@ -250,6 +232,27 @@ mod tests {
         let head = parse(b"---\nmaster: x\n---\n# A\n");
         assert_eq!(codes(&head), vec![Code::UnknownKey]);
         assert!(head.deck.is_none());
+    }
+
+    #[test]
+    fn a_bad_master_preserves_the_slide_id_for_links_and_duplicates() {
+        for fields in ["master: Xx\nid: p1", "id: p1\nmaster: Xx"] {
+            let first = format!("{fields}\n---\nFirst.\n\n---\n");
+            let linked = parse(format!("{first}Read [one](#p1).\n").as_bytes());
+            assert_eq!(codes(&linked), vec![Code::InvalidValue]);
+            assert!(linked.deck.is_none());
+
+            let repeated = parse(format!("{first}id: p1\n---\nRead [two](#p2).\n").as_bytes());
+            assert_eq!(
+                codes(&repeated),
+                vec![
+                    Code::InvalidValue,
+                    Code::DuplicateSlideId,
+                    Code::UnknownSlideId,
+                ]
+            );
+            assert!(repeated.deck.is_none());
+        }
     }
 
     /// The deck limit the documents promise, in bytes.
