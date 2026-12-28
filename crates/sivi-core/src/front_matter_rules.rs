@@ -100,6 +100,8 @@ pub const MAX_IDENTIFIER: usize = 32;
 pub const MAX_SHORT_TEXT: usize = 200;
 
 const DATE_LENGTH: usize = 10;
+const CENTURY_END: usize = 2;
+const YEARS_PER_CENTURY: u16 = 100;
 const YEAR_END: usize = 4;
 const MONTH_START: usize = 5;
 const MONTH_END: usize = 7;
@@ -140,22 +142,27 @@ fn two_digits(bytes: Option<&[u8]>) -> Option<u8> {
         .checked_add(ones.checked_sub(b'0')?)
 }
 
+pub(crate) fn date_fields(bytes: &[u8]) -> Option<(u16, u8, u8)> {
+    if bytes.len() != DATE_LENGTH
+        || bytes.get(YEAR_END) != Some(&DASH)
+        || bytes.get(MONTH_END) != Some(&DASH)
+    {
+        return None;
+    }
+    let century = two_digits(bytes.get(..CENTURY_END))?;
+    let suffix = two_digits(bytes.get(CENTURY_END..YEAR_END))?;
+    let year = u16::from(century)
+        .checked_mul(YEARS_PER_CENTURY)?
+        .checked_add(u16::from(suffix))?;
+    let month = two_digits(bytes.get(MONTH_START..MONTH_END))?;
+    let day = two_digits(bytes.get(DAY_START..))?;
+    ((1..=MAX_MONTH).contains(&month) && (1..=MAX_DAY).contains(&day)).then_some((year, month, day))
+}
+
 /// Whether `bytes` is a date written `YYYY-MM-DD` with a month of one to twelve and a day of one to thirty-one.
 #[must_use]
 pub fn is_date(bytes: &[u8]) -> bool {
-    if bytes.len() != DATE_LENGTH {
-        return false;
-    }
-    let year_digits = bytes
-        .get(..YEAR_END)
-        .is_some_and(|year| year.iter().all(u8::is_ascii_digit));
-    let dashes = bytes.get(YEAR_END) == Some(&DASH) && bytes.get(MONTH_END) == Some(&DASH);
-    let month = two_digits(bytes.get(MONTH_START..MONTH_END));
-    let day = two_digits(bytes.get(DAY_START..DATE_LENGTH));
-    year_digits
-        && dashes
-        && month.is_some_and(|month| (1..=MAX_MONTH).contains(&month))
-        && day.is_some_and(|day| (1..=MAX_DAY).contains(&day))
+    date_fields(bytes).is_some()
 }
 
 /// Whether `bytes` is a language tag: two or three lowercase letters, then an optional dash and two uppercase letters.
@@ -471,5 +478,20 @@ mod tests {
     #[test]
     fn rejects_a_capitalized_name_as_an_identifier() {
         assert!(!is_identifier(b"Main"));
+    }
+
+    #[test]
+    fn date_fields_read_the_entire_value_as_ascii_digits_and_dashes() {
+        use super::date_fields;
+
+        assert_eq!(date_fields(b"0000-01-01"), Some((0, 1, 1)));
+        assert_eq!(date_fields(b"0061-09-08"), Some((61, 9, 8)));
+        assert_eq!(date_fields(b"2024-02-29"), Some((2024, 2, 29)));
+        assert_eq!(date_fields(b"9999-12-31"), Some((9999, 12, 31)));
+        assert_eq!(date_fields(b"\xff999-12-31"), None);
+        assert_eq!(date_fields(b"9999-1\xff-31"), None);
+        assert_eq!(date_fields(b"9999-12-3\xff"), None);
+        assert_eq!(date_fields(b"9999-12-310"), None);
+        assert_eq!(date_fields(b"9999/12/31"), None);
     }
 }

@@ -78,48 +78,6 @@ impl fmt::Display for ShortText {
     }
 }
 
-const YEAR_END: usize = 4;
-const MONTH_START: usize = 5;
-const MONTH_END: usize = 7;
-const DAY_START: usize = 8;
-const DAY_END: usize = 10;
-
-const DECIMAL: u8 = 10;
-
-/// The value of one decimal digit.
-const fn digit(byte: u8) -> Option<u8> {
-    if byte.is_ascii_digit() {
-        Some(byte.wrapping_sub(b'0'))
-    } else {
-        None
-    }
-}
-
-/// The number the two decimal digits of `text` spell.
-fn two_digits(text: Option<&str>) -> Option<u8> {
-    let [tens, ones] = text?.as_bytes() else {
-        return None;
-    };
-    digit(*tens)?
-        .checked_mul(DECIMAL)?
-        .checked_add(digit(*ones)?)
-}
-
-/// The number the decimal digits of `text` spell, if every byte is a digit and the number fits.
-fn decimal(text: Option<&str>) -> Option<u16> {
-    let text = text?;
-    if text.is_empty() {
-        return None;
-    }
-    let mut value: u16 = 0;
-    for byte in text.bytes() {
-        value = value
-            .checked_mul(u16::from(DECIMAL))?
-            .checked_add(u16::from(digit(byte)?))?;
-    }
-    Some(value)
-}
-
 /// A calendar date written `YYYY-MM-DD`.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Hash)]
 pub struct Date {
@@ -133,16 +91,9 @@ impl Date {
     ///
     /// Returns `InvalidText::Date` when `text` is not `YYYY-MM-DD` with a month of one to twelve and a day of one to thirty-one.
     pub fn new(text: &str) -> Result<Self, InvalidText> {
-        if !front_matter_rules::is_date(text.as_bytes()) {
-            return Err(InvalidText::Date);
-        }
-        let year = decimal(text.get(..YEAR_END));
-        let month = two_digits(text.get(MONTH_START..MONTH_END));
-        let day = two_digits(text.get(DAY_START..DAY_END));
-        match (year, month, day) {
-            (Some(year), Some(month), Some(day)) => Ok(Self { year, month, day }),
-            (None, _, _) | (_, None, _) | (_, _, None) => Err(InvalidText::Date),
-        }
+        let (year, month, day) =
+            front_matter_rules::date_fields(text.as_bytes()).ok_or(InvalidText::Date)?;
+        Ok(Self { year, month, day })
     }
 
     #[must_use]
