@@ -153,20 +153,44 @@ fn rendered(outcome: &Outcome, deck: &Path, setting: Setting<'_>) -> Run {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct BuildSettings {
+    timestamp: Option<UtcTimestamp>,
+    fonts_dir: Option<PathBuf>,
+}
+
+impl BuildSettings {
+    pub(crate) fn read(environment: &Environment) -> Result<Self, Run> {
+        let timestamp = timestamp(environment).map_err(|message| Run::usage(&message))?;
+        Ok(Self {
+            timestamp,
+            fonts_dir: library::fonts_dir(environment),
+        })
+    }
+
+    pub(crate) fn request<'a>(
+        self,
+        deck: &'a Path,
+        theme: Option<&'a str>,
+        sink: Sink,
+    ) -> Request<'a> {
+        Request {
+            deck,
+            theme,
+            sink,
+            timestamp: self.timestamp,
+            fonts_dir: self.fonts_dir,
+        }
+    }
+}
+
 fn deck_run(deck: &Path, sink: Sink, theme: Option<&str>, setting: Setting<'_>) -> Run {
     if sink == Sink::Stdout && setting.rendering.format == Format::Json {
         return Run::usage("`-o -` and `--format json` both write to standard output; choose one");
     }
-    let timestamp = match timestamp(setting.environment) {
-        Ok(timestamp) => timestamp,
-        Err(message) => return Run::usage(&message),
-    };
-    let request = Request {
-        deck,
-        theme,
-        sink,
-        timestamp,
-        fonts_dir: library::fonts_dir(setting.environment),
+    let request = match BuildSettings::read(setting.environment) {
+        Ok(settings) => settings.request(deck, theme, sink),
+        Err(run) => return run,
     };
     let outcome = build::run(&request);
     if let Some(failure) = &outcome.failure {

@@ -56,6 +56,11 @@ Diagnostics for a person go to standard error, in the style of rustc, with the d
 | `XDG_DATA_HOME`, `HOME` | Without `SIVI_HOME`, the library lives under `/sivi` or `/.local/share/sivi` |
 | `LOCALAPPDATA` | On Windows, without `SIVI_HOME`, the library lives under `%LOCALAPPDATA%\sivi` |
 
+The [build timestamp](https://reproducible-builds.org/specs/source-date-epoch/) counts whole seconds from `1970-01-01T00:00:00Z`.
+Use a value from `0` through `253402300799`, the last second of `9999` in UTC.
+An invalid value stops `build`, `check`, or `ui` with exit status `2`.
+The [date on a slide](deck-format.md#keys) comes from the deck.
+
 sivi reads no other variable, no clock, and no font of the host, and only `fonts install` reaches the network.
 The PDF bytes depend on the deck, the theme and its files, the images, the bundled and installed fonts, `SOURCE_DATE_EPOCH`, and the sivi version alone.
 

@@ -333,7 +333,7 @@ impl Emitter<'_> {
                 lit(author.as_str())
             ));
         }
-        self.push("#set document(date: none)\n");
+        self.push("#set document(date: auto)\n");
         self.push("#set heading(numbering: none, outlined: true, bookmarked: true)\n");
         let highlight = if theme.code.highlight {
             ""

@@ -63,6 +63,27 @@ fn an_unreadable_deck_and_a_bad_epoch_are_usage_errors() {
 }
 
 #[test]
+fn each_command_rejects_a_bad_timestamp_before_starting_a_build() {
+    for value in ["soon", "-1", "253402300800"] {
+        let refusal = |command: &str| {
+            let mut process = sivi();
+            process
+                .env("SOURCE_DATE_EPOCH", value)
+                .args([command, &deck("pass-basic")]);
+            if command == "build" {
+                process.args(["-o", "-"]);
+            }
+            let run = process.assert().code(USAGE).stdout("");
+            String::from_utf8_lossy(&run.get_output().stderr).into_owned()
+        };
+        let check = refusal("check");
+        assert!(check.contains("SOURCE_DATE_EPOCH"), "{check}");
+        assert_eq!(refusal("build"), check);
+        assert_eq!(refusal("ui"), check);
+    }
+}
+
+#[test]
 fn the_json_document_goes_to_standard_output_alone() {
     let run = sivi()
         .args(["check", "--format", "json", &deck("fail-capacity")])
