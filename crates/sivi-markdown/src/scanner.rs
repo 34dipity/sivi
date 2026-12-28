@@ -7,6 +7,7 @@ use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::front_matter::Entry;
 use sivi_core::front_matter_rules::{Key, Position};
 use sivi_core::span::{LineColumn, Span, line_end_offsets};
+use std::collections::BTreeSet;
 
 /// One slide as scanned: where it starts, its text with the front matter masked, and the entries the front matter held.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -117,6 +118,22 @@ fn underlines_content(line: Line<'_>) -> Diagnostic {
     ))
 }
 
+/// A malformed setting can lack a value while still naming a layout choice.
+#[derive(Default)]
+pub(crate) struct LayoutKeys {
+    pub theme: bool,
+    pub default_master: bool,
+}
+
+impl LayoutKeys {
+    fn observe(&mut self, line: &str) {
+        let name = line.split_once(':').map_or(line, |(key, _)| key);
+        let key = Key::from_name(name.trim_matches([' ', '\t']).as_bytes());
+        self.theme |= key == Some(Key::Theme);
+        self.default_master |= key == Some(Key::DefaultMaster);
+    }
+}
+
 struct Scanner<'a> {
     lines: &'a [Line<'a>],
     /// The index of the next line to read.
@@ -142,7 +159,7 @@ impl<'a> Scanner<'a> {
     }
 
     /// Reads the head of the deck when the first line is `---`: every line until the closing `---` is `key: value`.
-    fn head_matter(&mut self) {
+    fn head_matter(&mut self, keys: &mut LayoutKeys) {
         let Some(opening) = self.line(0) else {
             return;
         };
@@ -158,6 +175,7 @@ impl<'a> Scanner<'a> {
                 return;
             };
             self.at = self.at.saturating_add(1);
+            keys.observe(line.text);
             match line.kind {
                 LineKind::Separator => return,
                 LineKind::KeyValue(found) => self.scan.head.push(entry(line, found)),
@@ -287,11 +305,26 @@ impl<'a> Scanner<'a> {
 /// The scan of `text`: the head entries, every slide with its front matter masked, and the diagnostics of the deck's shape.
 #[must_use]
 pub fn parse(text: &str) -> Scan {
+    with_rejected(text).0
+}
+
+pub(crate) fn with_rejected(text: &str) -> (Scan, BTreeSet<usize>, LayoutKeys) {
     let lines = lines(text);
     let mut scanner = Scanner::new(&lines);
-    scanner.head_matter();
-    while scanner.slide() {}
-    scanner.scan
+    let mut keys = LayoutKeys::default();
+    scanner.head_matter(&mut keys);
+    let mut excluded = BTreeSet::new();
+    loop {
+        let index = scanner.scan.slides.len();
+        let count = scanner.scan.diagnostics.len();
+        if !scanner.slide() {
+            break;
+        }
+        if scanner.scan.diagnostics.len() != count {
+            excluded.insert(index);
+        }
+    }
+    (scanner.scan, excluded, keys)
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@ use sivi_core::front_matter;
 use sivi_core::ir::{Deck, Slide};
 use sivi_core::span::{LineColumn, Span, line_end_offsets};
 use sivi_core::text::Identifier;
+use std::collections::BTreeSet;
 
 /// The most bytes a deck may hold.
 pub const DECK_LIMIT: usize = 4 * 1024 * 1024;
@@ -22,6 +23,41 @@ pub const SLIDE_LIMIT: usize = 1000;
 pub struct Parsed {
     /// The deck, present only when no diagnostic is an error.
     pub deck: Option<Deck>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The slides still available for layout after the reader reports a problem.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Draft {
+    deck: Deck,
+    excluded: BTreeSet<usize>,
+    requires_theme: bool,
+}
+
+impl Draft {
+    /// Every slide retains its original position so links can reach it.
+    #[must_use]
+    pub const fn deck(&self) -> &Deck {
+        &self.deck
+    }
+
+    /// The zero-based positions of slides that need a page with only a marker.
+    #[must_use]
+    pub const fn excluded(&self) -> &BTreeSet<usize> {
+        &self.excluded
+    }
+
+    /// Whether layout needs an explicit theme because the deck specified an invalid one.
+    #[must_use]
+    pub const fn requires_theme(&self) -> bool {
+        self.requires_theme
+    }
+}
+
+/// The reader's diagnostics and any slides available for layout.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Inspected {
+    pub draft: Option<Draft>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -99,11 +135,21 @@ fn unknown_slide_id(slide: &Slide, id: &Identifier, span: Span) -> Diagnostic {
 /// The slide model of `input`, or every diagnostic that keeps it from being one.
 #[must_use]
 pub fn parse(input: &[u8]) -> Parsed {
+    let Inspected { draft, diagnostics } = inspect(input);
+    let deck = draft
+        .filter(|_| !has_error(&diagnostics))
+        .map(|draft| draft.deck);
+    Parsed { deck, diagnostics }
+}
+
+/// Collects diagnostics while keeping the original slide numbers for layout.
+#[must_use]
+pub fn inspect(input: &[u8]) -> Inspected {
     let mut diagnostics = Vec::new();
     if input.len() > DECK_LIMIT {
         diagnostics.push(limit_exceeded("the deck", input.len(), DECK_LIMIT));
-        return Parsed {
-            deck: None,
+        return Inspected {
+            draft: None,
             diagnostics,
         };
     }
@@ -111,16 +157,21 @@ pub fn parse(input: &[u8]) -> Parsed {
         Ok(text) => text,
         Err(error) => {
             diagnostics.push(not_utf8(input, error.valid_up_to()));
-            return Parsed {
-                deck: None,
+            return Inspected {
+                draft: None,
                 diagnostics,
             };
         }
     };
-    let scan = scanner::parse(text);
-    diagnostics.extend(scan.diagnostics);
+    inspect_text(text)
+}
+
+fn inspect_text(text: &str) -> Inspected {
+    let (scan, mut excluded, keys) = scanner::with_rejected(text);
+    let mut diagnostics = scan.diagnostics;
     let head = front_matter::read_head(&scan.head);
     diagnostics.extend(head.diagnostics);
+    let invalid_default = keys.default_master && head.value.default_master.is_none();
     if scan.slides.len() > SLIDE_LIMIT {
         diagnostics.push(
             limit_exceeded("the deck", scan.slides.len(), SLIDE_LIMIT)
@@ -138,8 +189,11 @@ pub fn parse(input: &[u8]) -> Parsed {
     let mut links = Vec::new();
     for (index, raw) in scan.slides.iter().enumerate() {
         let meta = front_matter::read_slide(&raw.front);
-        diagnostics.extend(meta.diagnostics);
         let converted = convert::convert(raw, index.saturating_add(1), meta.value);
+        if has_error(&meta.diagnostics) || has_error(&converted.diagnostics) {
+            excluded.insert(index);
+        }
+        diagnostics.extend(meta.diagnostics);
         let reference = slide_ref(&converted.slide);
         diagnostics.extend(
             converted
@@ -147,10 +201,16 @@ pub fn parse(input: &[u8]) -> Parsed {
                 .into_iter()
                 .map(|diagnostic| diagnostic.on_slide(reference.clone())),
         );
-        if converted.slide.blocks.is_empty() && converted.slide.notes.is_none() {
+        if !excluded.contains(&index)
+            && converted.slide.blocks.is_empty()
+            && converted.slide.notes.is_none()
+        {
             diagnostics.push(empty_slide(&converted.slide));
         }
         links.push(converted.links);
+        if invalid_default && converted.slide.master.is_none() {
+            excluded.insert(index);
+        }
         slides.push(converted.slide);
     }
     for (index, slide) in slides.iter().enumerate() {
@@ -160,25 +220,27 @@ pub fn parse(input: &[u8]) -> Parsed {
                 .take(index)
                 .find(|earlier| earlier.id.as_ref() == Some(id))
         {
+            excluded.insert(index);
             diagnostics.push(duplicate_id(slide, id, first));
         }
     }
-    for (slide, slide_links) in slides.iter().zip(&links) {
+    for (index, (slide, slide_links)) in slides.iter().zip(&links).enumerate() {
         for (id, span) in slide_links {
             if !slides.iter().any(|target| target.id.as_ref() == Some(id)) {
+                excluded.insert(index);
                 diagnostics.push(unknown_slide_id(slide, id, *span));
             }
         }
     }
-    let deck = if has_error(&diagnostics) {
-        None
-    } else {
-        Some(Deck {
+    let draft = (1..=SLIDE_LIMIT).contains(&slides.len()).then_some(Draft {
+        requires_theme: keys.theme && head.value.theme.is_none(),
+        deck: Deck {
             head: head.value,
             slides,
-        })
-    };
-    Parsed { deck, diagnostics }
+        },
+        excluded,
+    });
+    Inspected { draft, diagnostics }
 }
 
 #[cfg(test)]
@@ -190,6 +252,101 @@ mod tests {
 
     fn codes(parsed: &Parsed) -> Vec<Code> {
         parsed.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn an_invalid_block_is_not_an_empty_slide() {
+        for (source, code) in [
+            ("<aside>Heading</aside>", Code::HtmlBlock),
+            ("<!-- note -->", Code::HtmlComment),
+            ("### Deep", Code::HeadingTooDeep),
+            ("master: Invalid\n---\n", Code::InvalidValue),
+            ("master: blank\n", Code::UnclosedFrontMatter),
+        ] {
+            assert_eq!(codes(&parse(source.as_bytes())), vec![code], "{source}");
+        }
+        assert_eq!(codes(&parse(b"\n")), [Code::EmptySlide]);
+    }
+
+    #[test]
+    fn only_implicit_slides_depend_on_an_invalid_default() {
+        for field in [
+            "default_master: Bad",
+            "default_master:",
+            "default_master:blank",
+        ] {
+            let text =
+                format!("---\n{field}\n---\nOne.\n\n---\nmaster: blank\n---\nTwo.\n\n---\nThree.");
+            let result = super::inspect(text.as_bytes());
+            assert_eq!(result.diagnostics.len(), 1, "{field}");
+            let draft = result.draft.unwrap();
+            assert_eq!(draft.deck().slides.len(), 3);
+            assert_eq!(draft.excluded(), &[0, 2].into(), "{field}");
+            assert!(parse(text.as_bytes()).deck.is_none());
+        }
+    }
+
+    #[test]
+    fn a_link_to_a_rejected_slide_still_has_a_target() {
+        for (middle, code) in [
+            ("id: middle\n---\n<aside>Bad</aside>\n", Code::HtmlBlock),
+            ("id: middle\nUnclosed.\n", Code::UnclosedFrontMatter),
+            ("id: middle\n---\nUnderlined.", Code::SetextHeading),
+            ("id: middle\n---\n[Lost](#absent)\n", Code::UnknownSlideId),
+        ] {
+            let text =
+                format!("See [middle](#middle).\n\n---\n{middle}\n---\nid: last\n---\nLast.");
+            let strict = parse(text.as_bytes());
+            assert!(strict.deck.is_none());
+            assert_eq!(codes(&strict), [code], "{middle}");
+            let result = super::inspect(text.as_bytes());
+            let draft = result.draft.unwrap();
+            assert_eq!(draft.excluded(), &[1].into());
+            let slides = &draft.deck().slides;
+            assert_eq!(slides.len(), 3);
+            assert_eq!(
+                slides[1].id.as_ref().map(Identifier::as_str),
+                Some("middle")
+            );
+            assert_eq!(slides[2].number, 3);
+        }
+    }
+
+    #[test]
+    fn repeated_ids_exclude_only_the_later_occurrences() {
+        let text = b"id: same\n---\nOne.\n\n---\nid: same\n---\nTwo.\n\n---\nSee [one](#same).";
+        let result = super::inspect(text);
+        assert_eq!(result.diagnostics.len(), 1);
+        assert_eq!(result.diagnostics[0].code, Code::DuplicateSlideId);
+        assert_eq!(result.draft.unwrap().excluded(), &[1].into());
+    }
+
+    #[test]
+    fn a_failed_theme_needs_an_override_unless_a_valid_choice_survives() {
+        for (settings, required) in [
+            ("theme: /bad", true),
+            ("theme:", true),
+            ("theme:plain", true),
+            ("theme: /bad\ntheme: plain", true),
+            ("theme: plain\ntheme: /bad", false),
+            ("default_master: blank", false),
+        ] {
+            let text = format!("---\n{settings}\n---\nOne.");
+            let draft = super::inspect(text.as_bytes()).draft.unwrap();
+            assert_eq!(draft.requires_theme(), required, "{settings}");
+            assert!(draft.excluded().is_empty());
+        }
+    }
+
+    #[test]
+    fn only_a_deck_within_the_input_limits_can_produce_a_draft() {
+        for input in [
+            b"".as_slice(),
+            b"\xff",
+            &vec![b'a'; DECK_LIMIT.saturating_add(1)],
+        ] {
+            assert!(super::inspect(input).draft.is_none());
+        }
     }
 
     #[test]
@@ -347,7 +504,9 @@ mod tests {
         let full = parse(slides(SLIDE_LIMIT).as_bytes());
         assert_eq!(codes(&full), Vec::<Code>::new());
         assert_eq!(full.deck.map(|deck| deck.slides.len()), Some(SLIDE_LIMIT));
-        let beyond = parse(slides(SLIDE_LIMIT.saturating_add(1)).as_bytes());
+        let extra = slides(SLIDE_LIMIT.saturating_add(1));
+        assert!(super::inspect(extra.as_bytes()).draft.is_none());
+        let beyond = parse(extra.as_bytes());
         assert_eq!(codes(&beyond), vec![Code::LimitExceeded]);
     }
 }

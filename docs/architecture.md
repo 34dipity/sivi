@@ -18,6 +18,12 @@ binding + Measured ─ BoundDeck::diagnose ─> Vec<Diagnostic>
 document + PDF settings ─ sivi_typst::export ─> PDF bytes ─ publish ─> deck.pdf
 ```
 
+The [Markdown reader](../crates/sivi-markdown/src/lib.rs) also offers `inspect` for diagnostics.
+It keeps slide numbers and link targets in a draft and marks which slides to skip during layout.
+An invalid default master affects only slides that inherit it.
+If the deck specifies a theme without a valid value, layout needs an explicit theme.
+The strict `parse` entry point withholds the deck on any error.
+
 The [binding](adr/bindings-borrow-the-deck-and-theme.md) borrows the deck and theme for one build.
 Each slide keeps its master, and each region keeps its slot and the blocks it holds in reading order.
 Rust callers can emit the same source again with `bound.typst_source()`.
