@@ -324,7 +324,8 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
                     });
                 }
             }
-            Step::Refused { code: found, state } => {
+            rejected @ Step::Refused { state, .. } => {
+                let found = rejected.refusal_code().context("a refusal needs a code")?;
                 ensure!(
                     expected_bound.is_none() && code(refusal)? == found,
                     "step {index}: the binder refused with {found:?} but the model wrote {expected_bound:?} {refusal}"
@@ -397,20 +398,14 @@ fn comparison_sections_limit_depth_and_admit_long_lists() {
         assert!(matches!(decide("Table"), Ok(Step::Bound { .. })));
         assert!(matches!(decide("ListBlock"), Ok(Step::Bound { .. })));
         assert!(matches!(decide("LongList"), Ok(Step::Bound { .. })));
-        assert!(matches!(
-            decide("DeepList"),
-            Ok(Step::Refused {
-                code: Code::CapacityExceeded,
-                ..
-            })
-        ));
-        assert!(matches!(
-            decide("Quote"),
-            Ok(Step::Refused {
-                code: Code::NoSlotForBlock,
-                ..
-            })
-        ));
+        assert_eq!(
+            decide("DeepList").unwrap().refusal_code(),
+            Some(Code::CapacityExceeded)
+        );
+        assert_eq!(
+            decide("Quote").unwrap().refusal_code(),
+            Some(Code::NoSlotForBlock)
+        );
     }
 }
 
@@ -467,12 +462,10 @@ fn check_probe(text: &str) -> Result<()> {
         "the probe must continue from its predecessor"
     );
     replay(&document.to_string())?;
+    let actual = step(&slots, before, read);
     ensure!(
-        step(&slots, before, read)
-            == Step::Refused {
-                code: Code::CapacityExceeded,
-                state: before
-            },
+        actual.refusal_code() == Some(Code::CapacityExceeded)
+            && matches!(actual, Step::Refused { state, .. } if state == before),
         "the real binder must refuse the final block at capacity"
     );
     for slot in &mut slots {

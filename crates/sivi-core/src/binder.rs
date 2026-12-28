@@ -21,7 +21,7 @@ pub enum Phase {
     Section(u32),
 }
 
-/// The state of the automaton: the phase, how many blocks each slot holds, the slot of the last block, and the block count.
+/// The phase, the number of blocks in each slot, and the slot of the last block.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub struct BindState {
     pub phase: Phase,
@@ -45,6 +45,17 @@ pub enum Step {
     Bound { slot: usize, state: BindState },
     /// The block has no place, for this reason; the state does not change.
     Refused { code: Code, state: BindState },
+}
+
+impl Step {
+    /// The stable diagnostic code for a refusal, or none when the block bound.
+    #[must_use]
+    pub const fn refusal_code(self) -> Option<Code> {
+        match self {
+            Self::Bound { .. } => None,
+            Self::Refused { code, .. } => Some(code),
+        }
+    }
 }
 
 /// The index of the slot that binds `wanted`.
@@ -110,6 +121,18 @@ fn in_section(slots: &[SlotGrammar], state: BindState, number: u32, block: Block
             state,
         },
     }
+}
+
+/// The first section whose heading would let a block enter a slot of the right kind.
+pub(crate) fn opening_section(slots: &[SlotGrammar], block: BlockFacts) -> Option<u32> {
+    slots
+        .iter()
+        .filter(|slot| slot.accepts.contains(block.kind))
+        .filter_map(|slot| match slot.binds {
+            Binding::Section(number) => Some(number),
+            Binding::Flow | Binding::Title | Binding::Subtitle => None,
+        })
+        .min()
 }
 
 /// The step for a block of the flow: the subtitle right after the title, else the slot the slot rules choose.
@@ -230,9 +253,9 @@ mod tests {
                     state = next;
                     outcomes.push(Ok(slot));
                 }
-                Step::Refused { code, state: same } => {
+                rejected @ Step::Refused { state: same, .. } => {
                     assert_eq!(same, state);
-                    outcomes.push(Err(code));
+                    outcomes.push(Err(rejected.refusal_code().unwrap()));
                 }
             }
         }
@@ -341,5 +364,15 @@ mod tests {
         assert_eq!(state.last, Some(2));
         let (_, flow_first) = run(&slots, &[block(BlockKind::Paragraph)]);
         assert_eq!(flow_first, vec![Err(Code::NoSlotForBlock)]);
+    }
+
+    #[test]
+    fn only_a_refused_block_has_a_diagnostic_code() {
+        let slots = comparison_master();
+        let start = BindState::default();
+        let rejected = step(&slots, start, block(BlockKind::Paragraph));
+        assert_eq!(rejected.refusal_code(), Some(Code::NoSlotForBlock));
+        let opened = step(&slots, start, Input::Heading(HeadingLevel::Section));
+        assert_eq!(opened.refusal_code(), None);
     }
 }

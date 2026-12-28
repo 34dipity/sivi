@@ -320,6 +320,17 @@ impl Scene<'_> {
             self.title_position(span)
         } else if code == Code::SectionCount {
             self.section_count(state, span)
+        } else if code == Code::NoSlotForBlock
+            && !matches!(state.phase, Phase::Section(_))
+            && let Input::Block(block) = read.input
+            && let Some(number) = binder::opening_section(&self.slots, block)
+        {
+            let kind = block.kind.name();
+            self.diagnostic(code, format!("this {kind} block needs a section heading"))
+                .at(span, String::from("this block precedes the first section"))
+                .help(format!(
+                    "move the block below the `##` heading for section {number}"
+                ))
         } else if code == Code::NoSlotForBlock {
             self.no_slot(read.kind(), span)
         } else if code == Code::CapacityExceeded {
@@ -989,5 +1000,15 @@ mod tests {
             panic!("a block");
         };
         assert_eq!((cells.kind, cells.depth), (BlockKind::Table, 0));
+    }
+
+    #[test]
+    fn a_paragraph_before_the_first_section_needs_its_heading() {
+        let errors = bind(&deck(Some("sectioned"), vec![paragraph(1)]), &narrow()).unwrap_err();
+        assert_eq!(errors[0].code, Code::NoSlotForBlock);
+        assert!(errors[0].message.contains("section heading"));
+        assert!(errors[0].helps[0].contains("`##`"));
+        assert!(errors[0].helps[0].contains("section 1"));
+        assert!(!errors[0].helps[0].contains("`sectioned`"));
     }
 }
