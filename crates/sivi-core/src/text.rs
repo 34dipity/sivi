@@ -11,7 +11,7 @@ pub enum InvalidText {
     Identifier,
     /// Not one to two hundred characters.
     ShortText,
-    /// Not a date written `YYYY-MM-DD`.
+    /// A malformed date or a day outside the Gregorian calendar.
     Date,
     /// Not a language tag such as `ja` or `en-US`.
     Lang,
@@ -89,7 +89,7 @@ pub struct Date {
 impl Date {
     /// # Errors
     ///
-    /// Returns `InvalidText::Date` when `text` is not `YYYY-MM-DD` with a month of one to twelve and a day of one to thirty-one.
+    /// Returns `InvalidText::Date` unless `text` gives a Gregorian date as `YYYY-MM-DD`.
     pub fn new(text: &str) -> Result<Self, InvalidText> {
         let (year, month, day) =
             front_matter_rules::date_fields(text.as_bytes()).ok_or(InvalidText::Date)?;
