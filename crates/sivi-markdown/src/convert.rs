@@ -1024,6 +1024,23 @@ mod tests {
     }
 
     #[test]
+    fn a_two_digit_marker_and_a_nested_bullet_span_their_text_in_bytes() {
+        let converted = slide("12. 親項目\n    - 子項目\n13. 次\n");
+        assert_eq!(codes(&converted), Vec::<Code>::new());
+        let BlockBody::List(list) = &converted.slide.blocks[0].body else {
+            panic!("expected a list");
+        };
+        let parent = &list.items[0];
+        let child = &parent.nested.as_ref().unwrap().items[0];
+        assert_eq!(parent.span, Span::line(10, 13));
+        assert_eq!(
+            child.span,
+            Span::new(LineColumn::new(11, 5), LineColumn::new(11, 15))
+        );
+        assert_eq!(list.items[1].span, Span::line(12, 7));
+    }
+
+    #[test]
     fn a_list_item_may_be_empty_but_never_a_block_alone() {
         assert_eq!(codes(&slide("-\n")), vec![Code::EmptyBlock]);
         let block = slide("- ```\n  code\n  ```\n");
