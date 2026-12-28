@@ -38,6 +38,12 @@ Front matter lines are replaced by spaces of the same width before the slide is 
 
 An unknown key or a key in the wrong place reports `E0104`, a value outside its grammar `E0105`, a repeated key `E0106`, and a repeated slide id `E0107`.
 
+A bad value leaves the other fields available for checks.
+For example, a slide with `id: p1` and `master: Xx` reports `E0105` at `Xx`.
+Links to `#p1` still resolve to the slide.
+When an allowed key occurs twice, only the first entry can supply a value.
+If the first value is invalid, the field stays empty and the second entry reports `E0106`.
+
 Write the year with four digits, from `0000` through `9999`.
 The day must exist in the [Gregorian calendar](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.7).
 Use February 29 only in a [leap year](https://www.rfc-editor.org/rfc/rfc3339.html#appendix-C).

@@ -145,12 +145,28 @@ fn assign(
     Ok(())
 }
 
-/// The typed block the entries of a front matter at `position` declare.
-///
-/// # Errors
-///
-/// Returns every diagnostic of the block, which the caller reports together.
-pub fn parse(position: Position, entries: &[Entry]) -> Result<FrontMatter, Vec<Diagnostic>> {
+/// Valid fields and the diagnostics for the other entries in one block.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Fields<T> {
+    pub value: T,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Reads the deck head so later checks can still use each valid field.
+#[must_use]
+pub fn read_head(entries: &[Entry]) -> Fields<Head> {
+    let (value, _, diagnostics) = read(Position::Head, entries);
+    Fields { value, diagnostics }
+}
+
+/// Reads a slide so a bad master name cannot hide a valid ID.
+#[must_use]
+pub fn read_slide(entries: &[Entry]) -> Fields<SlideMeta> {
+    let (_, value, diagnostics) = read(Position::Slide, entries);
+    Fields { value, diagnostics }
+}
+
+fn read(position: Position, entries: &[Entry]) -> (Head, SlideMeta, Vec<Diagnostic>) {
     let mut diagnostics = Vec::new();
     let mut seen: Vec<(Key, Span)> = Vec::new();
     let mut head = Head::default();
@@ -176,6 +192,16 @@ pub fn parse(position: Position, entries: &[Entry]) -> Result<FrontMatter, Vec<D
             diagnostics.push(invalid_value(entry, key, invalid));
         }
     }
+    (head, slide, diagnostics)
+}
+
+/// Reads a complete front matter block at `position`.
+///
+/// # Errors
+///
+/// Returns every diagnostic if any entry fails.
+pub fn parse(position: Position, entries: &[Entry]) -> Result<FrontMatter, Vec<Diagnostic>> {
+    let (head, slide, diagnostics) = read(position, entries);
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
@@ -241,6 +267,22 @@ mod tests {
     }
 
     #[test]
+    fn the_head_keeps_fields_on_both_sides_of_a_bad_date() {
+        let entries = [
+            entry(2, "title", "Slides"),
+            entry(3, "date", "2025-02-29"),
+            entry(4, "lang", "ja"),
+        ];
+        let fields = super::read_head(&entries);
+        assert_eq!(fields.value.title.unwrap().as_str(), "Slides");
+        assert_eq!(fields.value.date, None);
+        assert_eq!(fields.value.lang.unwrap().as_str(), "ja");
+        assert_eq!(fields.diagnostics.len(), 1);
+        assert_eq!(fields.diagnostics[0].code, Code::InvalidValue);
+        assert_eq!(parse(Position::Head, &entries), Err(fields.diagnostics));
+    }
+
+    #[test]
     fn a_slide_types_its_master_and_id_and_refuses_the_rest() {
         let entries = [entry(5, "master", "bullets"), entry(6, "id", "revenue")];
         let Ok(FrontMatter::Slide(meta)) = parse(Position::Slide, &entries) else {
@@ -260,6 +302,28 @@ mod tests {
             codes(&[entry(2, "colour", "x")], Position::Head),
             vec![Code::UnknownKey]
         );
+    }
+
+    #[test]
+    fn a_second_id_never_overwrites_the_first_entry() {
+        for (first, kept, expected) in [
+            ("p1", Some("p1"), vec![Code::DuplicateKey]),
+            ("P1", None, vec![Code::InvalidValue, Code::DuplicateKey]),
+        ] {
+            let entries = [
+                entry(5, "id", first),
+                entry(6, "master", "blank"),
+                entry(7, "id", "p2"),
+            ];
+            let fields = super::read_slide(&entries);
+            assert_eq!(fields.value.id.as_ref().map(Identifier::as_str), kept);
+            assert_eq!(fields.value.master.unwrap().as_str(), "blank");
+            assert_eq!(codes(&entries, Position::Slide), expected);
+            let duplicate = fields.diagnostics.last().unwrap();
+            assert_eq!(duplicate.primary.as_ref().unwrap().span, entries[2].span);
+            assert_eq!(duplicate.secondary[0].span, entries[0].span);
+            assert_eq!(parse(Position::Slide, &entries), Err(fields.diagnostics));
+        }
     }
 
     #[test]
