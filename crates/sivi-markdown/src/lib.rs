@@ -31,6 +31,7 @@ pub struct Parsed {
 pub struct Draft {
     deck: Deck,
     excluded: BTreeSet<usize>,
+    requires_theme: bool,
 }
 
 impl Draft {
@@ -44,6 +45,12 @@ impl Draft {
     #[must_use]
     pub const fn excluded(&self) -> &BTreeSet<usize> {
         &self.excluded
+    }
+
+    /// Whether layout needs an explicit theme because the deck specified an invalid one.
+    #[must_use]
+    pub const fn requires_theme(&self) -> bool {
+        self.requires_theme
     }
 }
 
@@ -160,10 +167,11 @@ pub fn inspect(input: &[u8]) -> Inspected {
 }
 
 fn inspect_text(text: &str) -> Inspected {
-    let (scan, mut excluded) = scanner::with_rejected(text);
+    let (scan, mut excluded, keys) = scanner::with_rejected(text);
     let mut diagnostics = scan.diagnostics;
     let head = front_matter::read_head(&scan.head);
     diagnostics.extend(head.diagnostics);
+    let invalid_default = keys.default_master && head.value.default_master.is_none();
     if scan.slides.len() > SLIDE_LIMIT {
         diagnostics.push(
             limit_exceeded("the deck", scan.slides.len(), SLIDE_LIMIT)
@@ -200,6 +208,9 @@ fn inspect_text(text: &str) -> Inspected {
             diagnostics.push(empty_slide(&converted.slide));
         }
         links.push(converted.links);
+        if invalid_default && converted.slide.master.is_none() {
+            excluded.insert(index);
+        }
         slides.push(converted.slide);
     }
     for (index, slide) in slides.iter().enumerate() {
@@ -222,6 +233,7 @@ fn inspect_text(text: &str) -> Inspected {
         }
     }
     let draft = (1..=SLIDE_LIMIT).contains(&slides.len()).then_some(Draft {
+        requires_theme: keys.theme && head.value.theme.is_none(),
         deck: Deck {
             head: head.value,
             slides,
@@ -254,6 +266,24 @@ mod tests {
             assert_eq!(codes(&parse(source.as_bytes())), vec![code], "{source}");
         }
         assert_eq!(codes(&parse(b"\n")), [Code::EmptySlide]);
+    }
+
+    #[test]
+    fn only_implicit_slides_depend_on_an_invalid_default() {
+        for field in [
+            "default_master: Bad",
+            "default_master:",
+            "default_master:blank",
+        ] {
+            let text =
+                format!("---\n{field}\n---\nOne.\n\n---\nmaster: blank\n---\nTwo.\n\n---\nThree.");
+            let result = super::inspect(text.as_bytes());
+            assert_eq!(result.diagnostics.len(), 1, "{field}");
+            let draft = result.draft.unwrap();
+            assert_eq!(draft.deck().slides.len(), 3);
+            assert_eq!(draft.excluded(), &[0, 2].into(), "{field}");
+            assert!(parse(text.as_bytes()).deck.is_none());
+        }
     }
 
     #[test]

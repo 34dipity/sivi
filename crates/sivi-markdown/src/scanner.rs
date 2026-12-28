@@ -118,6 +118,22 @@ fn underlines_content(line: Line<'_>) -> Diagnostic {
     ))
 }
 
+/// A malformed setting can lack a value while still naming a layout choice.
+#[derive(Default)]
+pub(crate) struct LayoutKeys {
+    pub theme: bool,
+    pub default_master: bool,
+}
+
+impl LayoutKeys {
+    fn observe(&mut self, line: &str) {
+        let name = line.split_once(':').map_or(line, |(key, _)| key);
+        let key = Key::from_name(name.trim_matches([' ', '\t']).as_bytes());
+        self.theme |= key == Some(Key::Theme);
+        self.default_master |= key == Some(Key::DefaultMaster);
+    }
+}
+
 struct Scanner<'a> {
     lines: &'a [Line<'a>],
     /// The index of the next line to read.
@@ -143,7 +159,7 @@ impl<'a> Scanner<'a> {
     }
 
     /// Reads the head of the deck when the first line is `---`: every line until the closing `---` is `key: value`.
-    fn head_matter(&mut self) {
+    fn head_matter(&mut self, keys: &mut LayoutKeys) {
         let Some(opening) = self.line(0) else {
             return;
         };
@@ -159,6 +175,7 @@ impl<'a> Scanner<'a> {
                 return;
             };
             self.at = self.at.saturating_add(1);
+            keys.observe(line.text);
             match line.kind {
                 LineKind::Separator => return,
                 LineKind::KeyValue(found) => self.scan.head.push(entry(line, found)),
@@ -291,10 +308,11 @@ pub fn parse(text: &str) -> Scan {
     with_rejected(text).0
 }
 
-pub(crate) fn with_rejected(text: &str) -> (Scan, BTreeSet<usize>) {
+pub(crate) fn with_rejected(text: &str) -> (Scan, BTreeSet<usize>, LayoutKeys) {
     let lines = lines(text);
     let mut scanner = Scanner::new(&lines);
-    scanner.head_matter();
+    let mut keys = LayoutKeys::default();
+    scanner.head_matter(&mut keys);
     let mut excluded = BTreeSet::new();
     loop {
         let index = scanner.scan.slides.len();
@@ -306,7 +324,7 @@ pub(crate) fn with_rejected(text: &str) -> (Scan, BTreeSet<usize>) {
             excluded.insert(index);
         }
     }
-    (scanner.scan, excluded)
+    (scanner.scan, excluded, keys)
 }
 
 #[cfg(test)]
