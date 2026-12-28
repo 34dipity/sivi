@@ -392,7 +392,7 @@ pub fn load(
     }
     let from_catalog = catalog_fonts(&mut loaded, fonts_dir);
     diagnostics.extend(from_catalog.diagnostics);
-    diagnostics.extend(faces::check_except(
+    diagnostics.extend(faces::check_availability_except(
         &loaded.theme,
         &loaded.faces,
         &from_catalog.absent,

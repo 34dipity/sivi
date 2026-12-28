@@ -266,15 +266,20 @@ fn unmet(need: &Need, provided: &[Face]) -> Option<Diagnostic> {
     })
 }
 
-/// Every face the theme needs that `provided` lacks.
+/// Reports missing faces and fallback weights.
+/// Check the pitch separately with `sivi::fonts::tight_lines` and the fonts used to render the deck.
 #[must_use]
-pub fn check(theme: &Theme, provided: &[Face]) -> Vec<Diagnostic> {
-    check_except(theme, provided, &[])
+pub fn check_availability(theme: &Theme, provided: &[Face]) -> Vec<Diagnostic> {
+    check_availability_except(theme, provided, &[])
 }
 
-/// As `check`, leaving out the families of `absent`, which an earlier diagnostic already named as a whole.
+/// Runs [`check_availability`] without repeating the missing families that an earlier diagnostic named.
 #[must_use]
-pub fn check_except(theme: &Theme, provided: &[Face], absent: &[FamilyName]) -> Vec<Diagnostic> {
+pub fn check_availability_except(
+    theme: &Theme,
+    provided: &[Face],
+    absent: &[FamilyName],
+) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for need in needs(theme) {
         if absent.contains(&need.family) {
@@ -294,7 +299,10 @@ pub fn check_except(theme: &Theme, provided: &[Face], absent: &[FamilyName]) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{Face, FaceError, check, check_except, face, needs, typographic_family};
+    use super::{
+        Face, FaceError, check_availability, check_availability_except, face, needs,
+        typographic_family,
+    };
     use sivi_core::diagnostic::Code;
     use sivi_core::theme::{FamilyName, FontStack, Weight, WeightRange};
 
@@ -368,7 +376,7 @@ mod tests {
                 .any(|need| need.family.as_str() == "JetBrains Mono")
         );
         assert!(wanted.iter().all(|need| !need.italic));
-        assert_eq!(check(&theme, &faces), Vec::new());
+        assert_eq!(check_availability(&theme, &faces), Vec::new());
     }
 
     #[test]
@@ -379,7 +387,7 @@ mod tests {
     fn missing_families_and_weights_are_named() {
         let theme = crate::parse(crate::PLAIN).unwrap();
         let only_regular = vec![face(REGULAR).unwrap()];
-        let found = check(&theme, &only_regular);
+        let found = check_availability(&theme, &only_regular);
         assert!(
             found
                 .iter()
@@ -400,20 +408,20 @@ mod tests {
     fn an_absent_family_is_left_out_of_the_face_check_and_a_fallback_weight_is_a_warning() {
         let mut theme = crate::parse(crate::PLAIN).unwrap();
         let gothic = FamilyName::new("BIZ UDPGothic").unwrap();
-        let without = check_except(
+        let without = check_availability_except(
             &theme,
             &[face(MONO).unwrap()],
             std::slice::from_ref(&gothic),
         );
         assert_eq!(without, Vec::new());
-        let with = check_except(&theme, &[face(MONO).unwrap()], &[]);
+        let with = check_availability_except(&theme, &[face(MONO).unwrap()], &[]);
         assert!(with.iter().all(|d| d.code == Code::MissingFace));
         assert_ne!(with.len(), 0);
         let mono = FamilyName::new("JetBrains Mono").unwrap();
         for (_, style) in &mut theme.text {
             style.font = FontStack::new(vec![gothic.clone(), mono.clone()]).unwrap();
         }
-        let found = check(&theme, &bundled());
+        let found = check_availability(&theme, &bundled());
         assert!(
             found
                 .iter()
@@ -428,6 +436,6 @@ mod tests {
             style.font = FontStack::new(vec![gothic.clone(), nowhere.clone()]).unwrap();
         }
         // A fallback no font provides at any weight is the catalog check's finding, not a face warning.
-        assert_eq!(check(&theme, &bundled()), Vec::new());
+        assert_eq!(check_availability(&theme, &bundled()), Vec::new());
     }
 }
