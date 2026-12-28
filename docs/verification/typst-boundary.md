@@ -20,6 +20,13 @@ An upgrade must pass the same checks.
 
 ## Line layout
 
+The [line box](../spec/theme-format.md#baselines-and-gaps) measures one em even when a line mixes families.
+`inline_code_keeps_the_block_gap_and_the_list_gap` checks the pitch of repeated paragraphs and list items with a second font.
+`a_trailing_blank_code_line_takes_the_same_space_as_a_printed_line` checks the total height with both insets.
+
+For a 56 pt display in `studio`, two lines of Japanese have baselines 70 pt apart.
+The distance stays at 70 pt when either line contains Latin letters.
+
 `text_leaves_land_inside_the_region_that_placed_them` applies group transforms to text boxes with `bounds` edges and checks their positions.
 `japanese_text_wraps_at_the_region_width_without_spaces` checks wrapping and font coverage for Japanese text without spaces.
 `an_unbreakable_code_line_leaves_the_region_to_the_right` finds a wide line in the frame even when `measure` returns the width of the region.
@@ -36,6 +43,12 @@ An upgrade must pass the same checks.
 
 ## Font selection
 
+The theme check and the compiler share one font book.
+`the_world_reads_the_same_font_files_in_the_order_of_the_digest` checks the file order and contents.
+`the_sample_follows_typst_weight_and_style_selection` checks the bounds for fixed, variable, and italic faces.
+Each family contributes all available letters from `ÉÅÇgj国`, including letters in earlier families.
+Kani checks the [comparison](../../crates/sivi-core/src/theme_rules.rs) at two independent font scales.
+
 `theme_files_add_faces_in_order_after_the_bundled_fonts` checks the order of theme fonts after the bundled fonts and skips empty files.
 `a_character_no_bundled_font_has_is_reported_as_a_missing_glyph` checks that the adapter reports missing characters when `glyph.id` equals zero.
 `a_family_outside_the_bundle_is_a_warning_the_adapter_surfaces` checks that the adapter passes on an `unknown font family` warning.
@@ -48,6 +61,11 @@ Only the `show` rule overrides the default font of `raw` and uses the bundled fo
 The test compares keyword and function colors and checks the surrounding fill for a token that uses the foreground color.
 
 ## Images, shapes, and rules
+
+The [title test](../../crates/sivi/tests/geometry.rs) wraps two runs of inline code.
+In plain, both backgrounds measure 48 pt, with 9.6 pt between them.
+A second title has a marker over each run and in its subtitle.
+The test checks the gap between the bands and the position of the rule in editorial.
 
 `a_covering_image_reaches_past_its_box_as_an_item_and_reads_back_as_the_box_it_shows_through` checks the visible bounds of a vector image after clipping.
 `a_crop_keeps_the_printed_scale_of_an_image_inside_the_same_window` places a raster image of 10 × 5 pixels in a window 5 pt wide.

@@ -30,6 +30,28 @@ The `fonts` array lists the `family`, `path`, and `sha256` of each font file bes
 Each master under `masters` has a `slots` table.
 Define slots in `masters.<name>.slots.<slot>` and decorations in the `masters.<name>.decor` array.
 
+### Baselines and gaps
+
+`line_height` gives the distance between successive baselines as a multiple of the font size.
+In every [line box](../adr/baseline-distance-across-font-families.md), the baseline sits 0.88 em from the top and 0.12 em from the bottom.
+The rest of the distance is [leading](https://typst.app/docs/reference/model/par/#parameters-leading).
+
+`typography.paragraph_gap` adds space to the leading between blocks.
+`lists.gap` does the same between list items.
+Both gaps use the text style of the slot.
+The compiler rounds each sum to the nearest 0.001 pt, with ties up.
+
+In `plain`, 24 pt text at `line_height = 1.45` has 10.8 pt of leading.
+A paragraph gap of 0.15 em adds 3.6 pt, so two blocks sit 14.4 pt apart.
+A list gap of 0.05 em adds 1.2 pt and puts the baselines of two one-line items 36 pt apart.
+To keep the distance between blocks in an existing theme, subtract the leading from the previous gap.
+
+The pitch must cover one em and the full height of `ÉÅÇgj国` across the families of the style.
+The check includes fallback families, the faces of nested marks, and the weight of a table header.
+It takes the highest and lowest points across the faces before rounding.
+For example, the regular faces of JetBrains Mono and Shippori Mincho together need a pitch of at least 1.251 em.
+The top of `Å` in JetBrains Mono sits 0.994 em higher than the baseline and the bottom of `j` in Shippori Mincho sits 0.257 em lower.
+
 ### Letters near the edge of a slot
 
 The compiler [compares each run of text with a sample](../adr/ink-crosses-both-sample-and-slot.md).
@@ -54,6 +76,14 @@ For `bottom`, choose `descender`, `baseline`, or `bounds`.
 The `extent` adds space on each side and `radius` rounds the corners.
 The band is solid, from the ascender to the descender, flush, and square unless a key says otherwise.
 Typst paints each script run on its own, so keep `extent` and `radius` at zero to avoid seams between kanji and kana.
+
+An inline `background` covers the [line box](#baselines-and-gaps).
+For a `marker`, Typst honors the [top and bottom edges](https://typst.app/docs/reference/text/highlight/#parameters-top-edge) of the band.
+Each bundled theme uses `bounds` for both edges so the band follows the printed letters.
+
+For custom edges, check how the band fits between lines.
+In JetBrains Mono at 48 pt, a band from the ascender to the descender measures 63.36 pt.
+At a pitch of 57.6 pt, the next band can cover 5.76 pt of the first.
 
 Use `underline = true` for a plain line in the text color.
 For a custom line, give a table with `color`, `opacity`, `thickness`, `offset` below the baseline, `extent`, and `behind`.
@@ -171,4 +201,5 @@ Sizes below `typography.min_size` trigger `E0506`, and missing colors, styles, o
 
 Two masters with identical slots and `decor` or two title slots in one master trigger `E0508`.
 The same code covers gaps in section numbers, invalid backdrops, and `follows` cycles or references outside a master.
-Missing masters or empty slot maps trigger `E0509`, missing faces trigger `E0510`, and line heights below the natural line box trigger `E0511`.
+Missing masters or empty slot maps trigger `E0509` and missing faces trigger `E0510`.
+A pitch shorter than one em or the sample height triggers [E0511](../diagnostics.md#e0511).
