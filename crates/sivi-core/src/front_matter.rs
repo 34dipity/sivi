@@ -188,6 +188,9 @@ fn read(position: Position, entries: &[Entry]) -> (Head, SlideMeta, Vec<Diagnost
             continue;
         }
         seen.push((key, entry.span));
+        if key == Key::DefaultMaster {
+            head.default_master_span = Some(entry.value_span);
+        }
         if let Err(invalid) = assign(key, &entry.value, &mut head, &mut slide) {
             diagnostics.push(invalid_value(entry, key, invalid));
         }
