@@ -6,6 +6,7 @@ module binder_model {
   type Binding = Title | Subtitle | Section(int) | Flow
   type Phase = Start | Titled | Flowing | InSection(int)
   type Input = TitleHeading | SectionHeading | Block(Kind)
+  type Refusal = None | LateTitle | SectionCount | SectionRequired(int) | SectionKind | FlowKind | Capacity
 
   var master: str
   var missing: int
@@ -68,13 +69,22 @@ module binder_model {
 
   def anyFlowAccepts(k: Kind): bool = SLOTS.exists(s => binds(s) == Flow and accepts(s, k))
 
+  def sectionNumber(s: int): int =
+    match binds(s) { Section(n) => n | _ => NONE }
+
+  def openingSection(k: Kind): int = {
+    val sections = SLOTS.filter(s => sectionNumber(s) != NONE and accepts(s, k) and hasRoom(s, 0))
+    val fitting = sections.filter(s => admits(s, 0, k))
+    val candidates = if (fitting.size() == 0) sections else fitting
+    firstSlot(candidates.map(s => sectionNumber(s)))
+  }
+
   var phase: Phase
   var filled: int -> int
   var last: int
-  // What the last step read and decided: the slot it bound, or NONE with the code of the refusal.
   var input: Input
   var bound: int
-  var refusal: str
+  var refusal: Refusal
 
   pure def grow(count: int -> int, s: int): int -> int =
     count.set(s, if (count.get(s) < SATURATION) count.get(s) + 1 else SATURATION)
@@ -88,7 +98,7 @@ module binder_model {
     last' = NONE,
     input' = TitleHeading,
     bound' = NONE,
-    refusal' = "",
+    refusal' = None,
   }
 
   action init = {
@@ -105,10 +115,10 @@ module binder_model {
     last' = s,
     input' = read,
     bound' = s,
-    refusal' = "",
+    refusal' = None,
   }
 
-  action refuse(read: Input, code: str): bool = all {
+  action refuse(read: Input, reason: Refusal): bool = all {
     master' = master,
     previous' = last,
     missing' = missing,
@@ -117,27 +127,27 @@ module binder_model {
     last' = last,
     input' = read,
     bound' = NONE,
-    refusal' = code,
+    refusal' = reason,
   }
 
   // `#`: only the first block of the slide, into the title slot.
   action readTitle =
-    if (phase == Start) bind(TitleHeading, 0, Titled, true) else refuse(TitleHeading, "E0307")
+    if (phase == Start) bind(TitleHeading, 0, Titled, true) else refuse(TitleHeading, LateTitle)
 
   // `##`: the next section number, into its slot, which the heading labels without filling.
   action readSection = {
     val number = match phase { InSection(n) => n + 1 | _ => 1 }
     val s = sectionSlot(number)
-    if (s == NONE) refuse(SectionHeading, "E0305") else bind(SectionHeading, s, InSection(number), false)
+    if (s == NONE) refuse(SectionHeading, SectionCount) else bind(SectionHeading, s, InSection(number), false)
   }
 
   // A block inside a section goes to the section's slot or nowhere.
   action readInSection(number: int, k: Kind): bool = {
     val s = sectionSlot(number)
-    if (s == NONE) refuse(Block(k), "E0305")
+    if (s == NONE) refuse(Block(k), SectionCount)
     else if (admits(s, filled.get(s), k)) bind(Block(k), s, InSection(number), true)
-    else if (accepts(s, k)) refuse(Block(k), "E0306")
-    else refuse(Block(k), "E0303")
+    else if (accepts(s, k)) refuse(Block(k), Capacity)
+    else refuse(Block(k), SectionKind)
   }
 
   // A block of the flow: the subtitle right after the title, else the slot the slot rules choose.
@@ -146,9 +156,11 @@ module binder_model {
       bind(Block(k), 1, Flowing, true)
     else {
       val s = choose(filled, last, k)
+      val section = openingSection(k)
       if (s != NONE) bind(Block(k), s, Flowing, true)
-      else if (anyFlowAccepts(k)) refuse(Block(k), "E0306")
-      else refuse(Block(k), "E0303")
+      else if (anyFlowAccepts(k)) refuse(Block(k), Capacity)
+      else if (section != NONE) refuse(Block(k), SectionRequired(section))
+      else refuse(Block(k), FlowKind)
     }
 
   action readBlock(k: Kind): bool =
@@ -180,9 +192,16 @@ module binder_model {
     | TitleHeading => bound == NONE or bound == 0
   }
 
-  // A refusal names one of the binder's codes and leaves no slot bound.
-  val refusalNamed = (refusal != "" implies bound == NONE)
-    and (refusal == "" or Set("E0303", "E0305", "E0306", "E0307").contains(refusal))
+  val refusalNamed = (refusal != None implies bound == NONE)
+    and (match refusal {
+      | SectionRequired(n) => n == 1 and master == "comparison" and (match input {
+          | Block(k) => accepts(sectionSlot(n), k)
+          | _ => false
+        })
+      | SectionKind => match phase { InSection(_) => true | _ => false }
+      | FlowKind => match phase { InSection(_) => false | _ => true }
+      | _ => true
+    })
 
   // Inside a section every bound block went to the section's slot.
   val sectionKept = match phase {
@@ -203,19 +222,29 @@ module binder_model {
   val fallback = master == "synthetic" and previous == 2 and bound == 2
   val imageMissing = master == "figure" and missing == 1
   val subtitleBound = master == "synthetic" and bound == 1
-  val sectionRefused = refusal == "E0305"
+  val sectionRefused = refusal == SectionCount
   val secondSection = master == "comparison" and phase == InSection(2) and bound == 2
-  val refusedCapacity = refusal == "E0306"
+  val refusedCapacity = refusal == Capacity
   val longListBound = master == "comparison" and input == Block(LongList) and bound != NONE
   val depthRefused = master == "comparison" and input == Block(DeepList) and refusedCapacity
-  val refusedNoSlot = refusal == "E0303"
+  val sectionRequired = refusal == SectionRequired(1)
+  val sectionKindRefused = refusal == SectionKind
+  val flowKindRefused = refusal == FlowKind
+  val refusedNoSlot = sectionRequired or sectionKindRefused or flowKindRefused
   val sectionBound = bound == 4
-  val titleRefused = refusal == "E0307"
+  val titleRefused = refusal == LateTitle
 }
 
 // The automaton as the binder implements it.
 module binder {
   import binder_model(CAPACITY = true).*
+
+  run reasonTest = startWith("comparison")
+    .then(readBlock(Paragraph))
+    .then(all { assert(sectionRequired), readBlock(Image) })
+    .then(all { assert(flowKindRefused), readSection })
+    .then(readBlock(Image))
+    .then(all { assert(sectionKindRefused), init })
 
   run figureTest = startWith("figure")
     .then(readTitle)
@@ -246,7 +275,7 @@ module binder {
     .then(readBlock(Image))
     .then(all {
       assert(filled.get(0) == 1 and filled.get(1) == 1 and filled.get(2) == 2 and filled.get(3) == 1),
-      assert(refusal == "E0306"),
+      assert(refusal == Capacity),
       init,
     })
 
@@ -257,7 +286,7 @@ module binder {
     .then(readBlock(Code))
     .then(readSection)
     .then(all {
-      assert(phase == InSection(1) and filled.get(4) == 1 and refusal == "E0305"),
+      assert(phase == InSection(1) and filled.get(4) == 1 and refusal == SectionCount),
       init,
     })
 }

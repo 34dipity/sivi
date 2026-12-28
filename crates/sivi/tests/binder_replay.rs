@@ -192,10 +192,10 @@ fn decode(value: &Value, name: &str, slots: &[SlotGrammar]) -> Result<BindState>
 
 fn code(name: &str) -> Result<Code> {
     Ok(match name {
-        "E0303" => Code::NoSlotForBlock,
-        "E0305" => Code::SectionCount,
-        "E0306" => Code::CapacityExceeded,
-        "E0307" => Code::TitlePosition,
+        "FlowKind" | "SectionKind" | "SectionRequired" => Code::NoSlotForBlock,
+        "SectionCount" => Code::SectionCount,
+        "Capacity" => Code::CapacityExceeded,
+        "LateTitle" => Code::TitlePosition,
         other => bail!("unknown refusal {other}"),
     })
 }
@@ -273,7 +273,7 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
         decode(initial, name, &slots)? == BindState::default()
             && slot_index(variable(initial, "previous")?)?.is_none()
             && slot_index(variable(initial, "bound")?)?.is_none()
-            && variable(initial, "refusal")? == "",
+            && tag(variable(initial, "refusal")?)? == "None",
         "the binder must start empty"
     );
     let mut replayed: usize = 0;
@@ -285,9 +285,7 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
         };
         let read = input(variable(after, "input")?)?;
         let expected_bound = slot_index(variable(after, "bound")?)?;
-        let refusal = variable(after, "refusal")?
-            .as_str()
-            .context("a refusal is text")?;
+        let refusal = tag(variable(after, "refusal")?)?;
         let expected_state = decode(after, name, &slots)?;
         seen.insert(Outcome::Missing(unfilled(&slots, expected_state)));
         let prior = decode(before, name, &slots)?;
@@ -298,7 +296,7 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
         match step(&slots, prior, read) {
             Step::Bound { slot, state } => {
                 ensure!(
-                    expected_bound == Some(slot) && refusal.is_empty(),
+                    expected_bound == Some(slot) && refusal == "None",
                     "step {index}: the binder bound slot {slot} but the model wrote {expected_bound:?} {refusal}"
                 );
                 ensure!(
@@ -328,7 +326,7 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
                     "step {index}: the binder refused with {found:?} but the model wrote {expected_bound:?} {refusal}"
                 );
                 ensure!(
-                    state == expected_state,
+                    state == prior && state == expected_state,
                     "step {index}: a refusal changed the state"
                 );
                 seen.insert(Outcome::Refused(found));
@@ -356,7 +354,7 @@ fn the_figure_master_requires_its_image_after_the_title() {
             "previous": number(-1),
             "filled": {"#map": [[number(0), number(title)], [number(1), number(0)], [number(2), number(0)]]},
             "last": number(last), "missing": number(missing),
-            "input": {"tag": "TitleHeading"}, "bound": number(last), "refusal": "",
+            "input": {"tag": "TitleHeading"}, "bound": number(last), "refusal": {"tag":"None"},
         })
     };
     let mut trace = serde_json::json!({
@@ -455,7 +453,8 @@ fn check_probe(text: &str) -> Result<()> {
     let read = input(variable(&end, "input")?)?;
     let bound = slot_index(variable(&end, "bound")?)?.context("the probe must bind a block")?;
     ensure!(
-        variable(&end, "refusal")? == "" && slot_index(variable(&end, "previous")?)? == before.last,
+        tag(variable(&end, "refusal")?)? == "None"
+            && slot_index(variable(&end, "previous")?)? == before.last,
         "the probe must continue from its predecessor"
     );
     replay(&document.to_string())?;
