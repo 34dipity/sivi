@@ -3,7 +3,7 @@
 //! The emitter and the adapter share `protocol`, so the labels written here are the labels the adapter reads back.
 //! Author text reaches the source only through [`string_literal`], so Typst markup in a deck is text and never code.
 
-use crate::bind::{BoundDeck, BoundRegion, BoundSlide};
+use crate::bind::{BoundDeck, BoundRegion, BoundSlide, SlideLayouts};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::escape_rules::string_literal;
 use crate::ir::{
@@ -350,14 +350,17 @@ impl Emitter<'_> {
         ));
     }
 
+    fn marker(&mut self, index: SlideIndex) {
+        self.push(&format!(
+            "#metadata(({SLIDE_KEY}: {})) <{}>\n",
+            index.0,
+            SlideLabel::new(index)
+        ));
+    }
+
     fn slide(&mut self, bound: &BoundSlide<'_, '_>) {
         let master = bound.master();
         let slide = bound.source();
-        self.push(&format!(
-            "#metadata(({SLIDE_KEY}: {})) <{}>\n",
-            bound.index.0,
-            SlideLabel::new(bound.index)
-        ));
         let first_trailing_field = master
             .decor
             .iter()
@@ -1175,6 +1178,17 @@ impl BoundDeck<'_, '_> {
     ///
     /// Returns internal diagnostics if the emitter cannot place the binding or a count exceeds the adapter's range.
     pub fn typst_source(&self) -> Result<Emitted, Vec<Diagnostic>> {
+        self.layouts().typst_source()
+    }
+}
+
+impl SlideLayouts<'_, '_> {
+    /// Emit a marker for every slide and content for each successful binding.
+    ///
+    /// # Errors
+    ///
+    /// Returns diagnostics for invalid placements or counts beyond the adapter's range.
+    pub fn typst_source(&self) -> Result<Emitted, Vec<Diagnostic>> {
         let mut emitter = Emitter {
             theme: self.theme(),
             deck: self.deck(),
@@ -1186,17 +1200,21 @@ impl BoundDeck<'_, '_> {
             errors: Vec::new(),
         };
         emitter.preamble();
-        for (position, slide) in self.slides().iter().enumerate() {
-            if position > 0 {
-                emitter.push("#pagebreak()\n");
-            }
-            emitter.slide(slide);
-        }
-        match u32::try_from(self.slides().len()) {
+        match u32::try_from(self.deck().slides.len()) {
             Ok(slides) => emitter.expected.slides = slides,
             Err(_beyond) => emitter.internal(String::from(
                 "the deck holds more slides than the adapter counts",
             )),
+        }
+        for position in 0..emitter.expected.slides {
+            if position > 0 {
+                emitter.push("#pagebreak()\n");
+            }
+            let index = SlideIndex(position);
+            emitter.marker(index);
+            if let Some(slide) = self.selected(index) {
+                emitter.slide(slide);
+            }
         }
         if emitter.errors.is_empty() {
             Ok(Emitted {
@@ -1407,6 +1425,28 @@ mod tests {
                 .map(|(count, _)| count);
             assert_eq!(share, divisor);
         }
+    }
+
+    #[test]
+    fn a_rejected_image_slide_keeps_its_label_and_needs_no_assets() {
+        let theme = theme();
+        let input = sample();
+        let (layouts, errors) = crate::bind::bind_for_preview(&input, &theme, &[1].into());
+        assert_eq!(errors, []);
+        let emitted = layouts.typst_source().unwrap();
+        let source = emitted.source.as_str();
+        assert!(source.contains("link(label(\"sivi-slide-1\"), text(\"go\"))"));
+        assert!(source.ends_with("#pagebreak()\n#metadata((slide: 1)) <sivi-slide-1>\n"));
+        assert_eq!(emitted.assets, []);
+        assert_eq!(emitted.expected.slides, 2);
+        assert_eq!(emitted.expected.regions.len(), 2);
+        assert!(
+            emitted
+                .expected
+                .boxes
+                .iter()
+                .all(|b| b.slide == SlideIndex(0))
+        );
     }
 
     #[test]

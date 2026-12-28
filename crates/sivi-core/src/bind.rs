@@ -48,9 +48,21 @@ impl<'deck, 'theme> SlideLayouts<'deck, 'theme> {
     pub const fn bindings(&self) -> &[BoundSlide<'deck, 'theme>] {
         self.slides.as_slice()
     }
+
+    pub(crate) fn selected(&self, index: SlideIndex) -> Option<&BoundSlide<'deck, 'theme>> {
+        let position = self
+            .slides
+            .binary_search_by_key(&index, |slide| slide.index)
+            .ok()?;
+        self.slides.get(position)
+    }
 }
 
 impl<'deck, 'theme> BoundDeck<'deck, 'theme> {
+    pub(crate) const fn layouts(&self) -> &SlideLayouts<'deck, 'theme> {
+        &self.slides
+    }
+
     /// The deck whose blocks the binder placed.
     #[must_use]
     pub const fn deck(&self) -> &'deck Deck {
