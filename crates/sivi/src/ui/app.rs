@@ -650,6 +650,42 @@ mod tests {
     }
 
     #[test]
+    fn only_the_preview_sees_a_measured_page_that_failed_layout() {
+        use crate::build::{Sink, for_preview, judge};
+        use sivi_core::diagnostic::Code;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let output = default_output(&deck);
+        let source = include_bytes!("../../../../fixtures/decks/fail-overflow-body/deck.md");
+        publish(&mut Disk::default(), &deck, source).unwrap();
+        let settings = || BuildSettings::read(&Environment::default()).unwrap();
+        for sink in [Sink::File(output.clone()), Sink::Stdout, Sink::Nothing] {
+            let request = settings().request(&deck, None, sink);
+            let (outcome, measured) = for_preview(&request);
+            let (strict, accepted) = judge(&request);
+            assert!(measured.is_some());
+            assert!(accepted.is_none());
+            assert_eq!(outcome.diagnostics, strict.diagnostics);
+            assert!(
+                outcome
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == Code::VerticalOverflow)
+            );
+            assert!(outcome.product.is_none());
+            assert!(strict.product.is_none());
+            assert!(!crate::io::is_file(&output).unwrap());
+        }
+        publish(&mut Disk::default(), &deck, b"\xff").unwrap();
+        let request = settings().request(&deck, None, Sink::Nothing);
+        let (invalid, measured) = for_preview(&request);
+        assert!(measured.is_none());
+        assert!(invalid.product.is_none());
+        assert!(super::has_error(&invalid.diagnostics));
+    }
+
+    #[test]
     fn the_epoch_controls_the_creation_date_in_both_builds() {
         let dir = tempfile::tempdir().unwrap();
         let deck = dir.path().join("deck.md");
