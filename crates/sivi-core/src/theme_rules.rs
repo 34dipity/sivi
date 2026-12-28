@@ -1,4 +1,4 @@
-//! The structural decisions over a theme's masters: section numbering, follows chains, backdrops, and line boxes.
+//! Section numbering, master chains, backdrops, and line spacing.
 
 use crate::ir::BlockKind;
 use crate::theme::{Binding, BlockKindSet, Thousandths};

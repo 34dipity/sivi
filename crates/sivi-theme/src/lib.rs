@@ -1,6 +1,6 @@
 //! The theme loader of sivi.
 //!
-//! It reads a theme file into the core's theme model, refuses every value outside the format, and reads font faces for the checks that need their metrics.
+//! It validates theme files and reads each font family, weight range, and style.
 
 pub mod catalog;
 pub mod design;

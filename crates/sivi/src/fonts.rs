@@ -1,4 +1,4 @@
-//! The faces and line boxes of the bundled fonts and of a theme's files, as the theme check and the emitter read them.
+//! Faces and line heights for the theme check.
 
 use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::length::Length;

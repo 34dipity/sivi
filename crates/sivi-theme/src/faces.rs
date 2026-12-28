@@ -1,4 +1,4 @@
-//! The faces a theme needs and the faces its fonts provide, read with their metrics.
+//! The faces that theme styles need and the faces that font files provide.
 
 use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::theme::{FamilyName, FontStack, MAX_WEIGHT, MIN_WEIGHT, Theme, Weight, WeightRange};
@@ -114,7 +114,7 @@ fn weights(parsed: &ttf_parser::Face<'_>) -> Option<WeightRange> {
     }
 }
 
-/// The face `bytes` holds, with the metrics the line box rule reads.
+/// The family, weights, and style of the face in `bytes`.
 ///
 /// # Errors
 ///
