@@ -305,6 +305,28 @@ mod tests {
     }
 
     #[test]
+    fn a_second_id_never_overwrites_the_first_entry() {
+        for (first, kept, expected) in [
+            ("p1", Some("p1"), vec![Code::DuplicateKey]),
+            ("P1", None, vec![Code::InvalidValue, Code::DuplicateKey]),
+        ] {
+            let entries = [
+                entry(5, "id", first),
+                entry(6, "master", "blank"),
+                entry(7, "id", "p2"),
+            ];
+            let fields = super::read_slide(&entries);
+            assert_eq!(fields.value.id.as_ref().map(Identifier::as_str), kept);
+            assert_eq!(fields.value.master.unwrap().as_str(), "blank");
+            assert_eq!(codes(&entries, Position::Slide), expected);
+            let duplicate = fields.diagnostics.last().unwrap();
+            assert_eq!(duplicate.primary.as_ref().unwrap().span, entries[2].span);
+            assert_eq!(duplicate.secondary[0].span, entries[0].span);
+            assert_eq!(parse(Position::Slide, &entries), Err(fields.diagnostics));
+        }
+    }
+
+    #[test]
     fn each_breach_names_its_code() {
         assert_eq!(
             codes(
