@@ -2,13 +2,13 @@
 //!
 //! Every number in a diagnostic comes from the adapter's measurement; the report never guesses a layout.
 
-use crate::bind::{self, BoundDeck, BoundRegion};
+use crate::bind::{self, BoundDeck, BoundRegion, BoundSlide};
 use crate::binder::{self, BindState, Step};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::emit::bleed;
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::image::{self, MIN_PIXELS_PER_INCH};
-use crate::ir::{self, Block, BlockBody, BlockKind, Deck, Slide};
+use crate::ir::{self, Block, BlockBody, BlockKind, Slide};
 use crate::length::{EPSILON, Length, Point, Rect, Size};
 use crate::measure::{
     Expected, Held, ItemKind, Leaf, Measurement, PageNumber, Prefixes, PrintedRaster, RegionMeasure,
@@ -358,7 +358,6 @@ impl Site<'_> {
 
 struct Reporter<'a> {
     theme: &'a Theme,
-    deck: &'a Deck,
     bound: &'a BoundDeck<'a, 'a>,
     measured: Measured<'a>,
     items: BTreeMap<Option<BoxIndex>, Vec<&'a Leaf>>,
@@ -366,24 +365,31 @@ struct Reporter<'a> {
 }
 
 impl<'a> Reporter<'a> {
+    fn new(bound: &'a BoundDeck<'a, 'a>, measured: Measured<'a>) -> Self {
+        Self {
+            theme: bound.theme(),
+            bound,
+            items: measured.measurement.by_owner(),
+            measured,
+            diagnostics: Vec::new(),
+        }
+    }
+
+    fn selected(&self, index: SlideIndex) -> Option<&'a BoundSlide<'a, 'a>> {
+        self.bound.slides().get(usize::try_from(index.0).ok()?)
+    }
+
     fn slide_of(&self, index: SlideIndex) -> Option<&'a Slide> {
-        self.deck
-            .slides
-            .get(usize::try_from(index.0).unwrap_or(usize::MAX))
+        self.selected(index).map(BoundSlide::source)
     }
 
     fn reference(&self, index: SlideIndex) -> Option<SlideRef> {
-        let slide = self.slide_of(index)?;
-        let master = self
-            .bound
-            .slides()
-            .iter()
-            .find(|bound| bound.index == index)
-            .map(|bound| bound.master().name.clone());
+        let bound = self.selected(index)?;
+        let slide = bound.source();
         Some(SlideRef {
             number: slide.number,
             id: slide.id.clone(),
-            master,
+            master: Some(bound.master().name.clone()),
         })
     }
 
@@ -392,11 +398,7 @@ impl<'a> Reporter<'a> {
         slide: SlideIndex,
         region: RegionIndex,
     ) -> Option<(&'a Master, &'a BoundRegion<'a, 'a>)> {
-        let bound = self
-            .bound
-            .slides()
-            .iter()
-            .find(|bound| bound.index == slide)?;
+        let bound = self.selected(slide)?;
         let region = bound.regions.get(usize::try_from(region.0).ok()?)?;
         Some((bound.master(), region))
     }
@@ -839,12 +841,7 @@ impl<'a> Reporter<'a> {
 
     /// The decor at `order` of the master that `slide` takes.
     fn decor_of(&self, slide: SlideIndex, order: usize) -> Option<&'a Decor> {
-        let mut bound = self.bound.slides().iter();
-        bound
-            .find(|bound| bound.index == slide)?
-            .master()
-            .decor
-            .get(order)
+        self.selected(slide)?.master().decor.get(order)
     }
 
     /// How far the frame and its contents pass the bounds of the box at `index`.
@@ -1104,14 +1101,7 @@ impl BoundDeck<'_, '_> {
     /// Check the measured pages against the bound slides and their slots.
     #[must_use]
     pub fn diagnose(&self, measured: Measured<'_>) -> Vec<Diagnostic> {
-        let mut reporter = Reporter {
-            theme: self.theme(),
-            deck: self.deck(),
-            bound: self,
-            measured,
-            items: measured.measurement.by_owner(),
-            diagnostics: Vec::new(),
-        };
+        let mut reporter = Reporter::new(self, measured);
         reporter.page_count();
         reporter.regions();
         reporter.unmeasured();
@@ -1434,17 +1424,13 @@ mod tests {
             actual.boxes[i.0].frame.origin.y = mp(top);
             actual.boxes[i.0].frame.size.height = mp(height);
         }
-        let reporter = super::Reporter {
-            theme: &theme,
-            deck: &deck,
-            bound: &bound,
-            measured: Measured {
+        let reporter = super::Reporter::new(
+            &bound,
+            Measured {
                 expected: &expected,
                 measurement: &actual,
             },
-            items: actual.by_owner(),
-            diagnostics: Vec::new(),
-        };
+        );
         let site = reporter.site(&actual.regions[0]).unwrap();
         assert_eq!(site.frame.origin.y, mp(30_000));
         assert_eq!(
@@ -2865,5 +2851,32 @@ mod tests {
         let found = report(&deck, &spilled);
         assert_eq!(found[0].code, Code::MultiplePages);
         assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
+    }
+
+    #[test]
+    fn a_measurement_names_the_bound_slide_at_its_position() {
+        let theme = theme();
+        let deck = deck_of(
+            (1..=2)
+                .map(|n| slide_of(n, "page", vec![paragraph(1, "a")]))
+                .collect(),
+        );
+        let bound = bind(&deck, &theme).unwrap();
+        let (expected, actual) = bound_layout(&bound, &repeated(2, Vec::new()));
+        let reporter = super::Reporter::new(
+            &bound,
+            Measured {
+                expected: &expected,
+                measurement: &actual,
+            },
+        );
+        for (index, source) in (0..).zip(&deck.slides) {
+            let selected = reporter.slide_of(SlideIndex(index)).unwrap();
+            assert!(core::ptr::eq(selected, source));
+        }
+        for index in [2, u32::MAX] {
+            assert!(reporter.slide_of(SlideIndex(index)).is_none());
+            assert!(reporter.reference(SlideIndex(index)).is_none());
+        }
     }
 }
