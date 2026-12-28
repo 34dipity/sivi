@@ -33,6 +33,14 @@ impl BlockFacts {
     pub const fn new(kind: BlockKind, depth: u32) -> Self {
         Self { kind, depth }
     }
+
+    /// How many nesting levels a list needs to lose to fit this slot.
+    pub(crate) const fn depth_excess(self, capacity: Capacity) -> u32 {
+        match (self.kind, capacity.depth) {
+            (BlockKind::List, Some(limit)) => self.depth.saturating_sub(limit),
+            _ => 0,
+        }
+    }
 }
 
 /// Why a slot does not take a block.
@@ -60,10 +68,7 @@ pub const fn admits(slot: SlotGrammar, filled: u32, block: BlockFacts) -> Result
     if !slot.accepts.contains(block.kind) {
         return Err(Refusal::Kind);
     }
-    let room = match slot.capacity.blocks {
-        Some(limit) => filled < limit,
-        None => true,
-    };
+    let room = slot.capacity.allows_another(filled);
     let fits = room
         && (!matches!(block.kind, BlockKind::List) || within(block.depth, slot.capacity.depth));
     if fits { Ok(()) } else { Err(Refusal::Capacity) }
@@ -174,7 +179,7 @@ mod proofs {
     pub(super) fn spec_admits(slot: SlotGrammar, filled: u32, block: BlockFacts) {
         let verdict = admits(slot, filled, block);
         let kind = slot.accepts.contains(block.kind);
-        let room = slot.capacity.blocks.is_none_or(|limit| filled < limit);
+        let room = slot.capacity.blocks.is_none_or(|limit| filled < limit.0);
         let too_deep = block.kind == crate::ir::BlockKind::List
             && slot.capacity.depth.is_some_and(|limit| block.depth > limit);
         let fits = room && !too_deep;
@@ -199,7 +204,7 @@ mod proofs {
         kani::cover!(admits(slot, filled, block) == Err(Refusal::Capacity));
         kani::cover!(admits(slot, filled, block) == Err(Refusal::Kind));
         let list = block.kind == crate::ir::BlockKind::List;
-        let room = slot.capacity.blocks.is_none_or(|limit| filled < limit);
+        let room = slot.capacity.blocks.is_none_or(|limit| filled < limit.0);
         kani::cover!(
             list && slot.capacity.depth == Some(block.depth) && admits(slot, filled, block).is_ok()
         );
@@ -241,10 +246,7 @@ mod tests {
             accepts,
             required: false,
             follows,
-            capacity: Capacity {
-                blocks,
-                ..Capacity::default()
-            },
+            capacity: Capacity::default().with_max_blocks(blocks),
         }
     }
 
@@ -283,6 +285,7 @@ mod tests {
         assert_eq!(admits(slot, 0, deep), Err(Refusal::Capacity));
         let fine = BlockFacts::new(BlockKind::List, 2);
         assert_eq!(admits(slot, 1, fine), Ok(()));
+        assert_eq!(admits(slot, 2, fine), Err(Refusal::Capacity));
         for (filled, facts) in [(0, deep), (2, fine), (0, block(BlockKind::Code)), (1, fine)] {
             proofs::spec_admits(slot, filled, facts);
         }

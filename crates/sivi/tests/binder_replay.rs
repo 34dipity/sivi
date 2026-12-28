@@ -5,7 +5,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use sivi_core::bind::grammar;
-use sivi_core::binder::{BindState, Input, Phase, Step, step, unfilled};
+use sivi_core::binder::{BindState, Input, Phase, Refusal, Step, step, unfilled};
 use sivi_core::diagnostic::Code;
 use sivi_core::ir::{BlockKind, HeadingLevel};
 use sivi_core::slot_rules::{BlockFacts, MAX_SLOTS, SlotGrammar};
@@ -34,10 +34,7 @@ fn slot(
         accepts,
         required: false,
         follows,
-        capacity: Capacity {
-            blocks,
-            ..Capacity::default()
-        },
+        capacity: Capacity::default().with_max_blocks(blocks),
     }
 }
 
@@ -193,21 +190,27 @@ fn decode(value: &Value, name: &str, slots: &[SlotGrammar]) -> Result<BindState>
     Ok(state)
 }
 
-fn code(name: &str) -> Result<Code> {
-    Ok(match name {
-        "E0303" => Code::NoSlotForBlock,
-        "E0305" => Code::SectionCount,
-        "E0306" => Code::CapacityExceeded,
-        "E0307" => Code::TitlePosition,
+fn reason(value: &Value) -> Result<Option<Refusal>> {
+    let reason = match tag(value)? {
+        "None" => return Ok(None),
+        "LateTitle" => Refusal::LateTitle,
+        "SectionCount" => Refusal::SectionCount,
+        "SectionRequired" => Refusal::SectionRequired(u32::try_from(integer(
+            value.get("value").context("a section number")?,
+        )?)?),
+        "SectionKind" => Refusal::SectionKind,
+        "FlowKind" => Refusal::FlowKind,
+        "Capacity" => Refusal::Capacity,
         other => bail!("unknown refusal {other}"),
-    })
+    };
+    Ok(Some(reason))
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Outcome {
     Bound(usize),
     Labelled(usize),
-    Refused(Code),
+    Refused(Refusal),
     Missing(Option<usize>),
     Followed,
     Fallback,
@@ -218,15 +221,19 @@ type Coverage = HashMap<String, HashSet<Outcome>>;
 fn expected(name: &str) -> Result<HashSet<Outcome>> {
     let mut outcomes = HashSet::from([
         Outcome::Missing(None),
-        Outcome::Refused(Code::NoSlotForBlock),
-        Outcome::Refused(Code::SectionCount),
-        Outcome::Refused(Code::CapacityExceeded),
-        Outcome::Refused(Code::TitlePosition),
+        Outcome::Refused(Refusal::FlowKind),
+        Outcome::Refused(Refusal::SectionCount),
+        Outcome::Refused(Refusal::Capacity),
+        Outcome::Refused(Refusal::LateTitle),
     ]);
+    if name == "comparison" {
+        outcomes.insert(Outcome::Refused(Refusal::SectionRequired(1)));
+    }
     for (index, slot) in master(name)?.iter().enumerate() {
         outcomes.insert(Outcome::Bound(index));
         if matches!(slot.binds, Binding::Section(_)) {
             outcomes.insert(Outcome::Labelled(index));
+            outcomes.insert(Outcome::Refused(Refusal::SectionKind));
         }
         if slot.required {
             outcomes.insert(Outcome::Missing(Some(index)));
@@ -276,7 +283,7 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
         decode(initial, name, &slots)? == BindState::default()
             && slot_index(variable(initial, "previous")?)?.is_none()
             && slot_index(variable(initial, "bound")?)?.is_none()
-            && variable(initial, "refusal")? == "",
+            && reason(variable(initial, "refusal")?)?.is_none(),
         "the binder must start empty"
     );
     let mut replayed: usize = 0;
@@ -288,9 +295,7 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
         };
         let read = input(variable(after, "input")?)?;
         let expected_bound = slot_index(variable(after, "bound")?)?;
-        let refusal = variable(after, "refusal")?
-            .as_str()
-            .context("a refusal is text")?;
+        let refusal = reason(variable(after, "refusal")?)?;
         let expected_state = decode(after, name, &slots)?;
         seen.insert(Outcome::Missing(unfilled(&slots, expected_state)));
         let prior = decode(before, name, &slots)?;
@@ -301,8 +306,8 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
         match step(&slots, prior, read) {
             Step::Bound { slot, state } => {
                 ensure!(
-                    expected_bound == Some(slot) && refusal.is_empty(),
-                    "step {index}: the binder bound slot {slot} but the model wrote {expected_bound:?} {refusal}"
+                    expected_bound == Some(slot) && refusal.is_none(),
+                    "step {index}: the binder bound slot {slot} but the model wrote {expected_bound:?} {refusal:?}"
                 );
                 ensure!(
                     state == expected_state,
@@ -324,13 +329,16 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
                     });
                 }
             }
-            Step::Refused { code: found, state } => {
+            Step::Refused {
+                reason: found,
+                state,
+            } => {
                 ensure!(
-                    expected_bound.is_none() && code(refusal)? == found,
-                    "step {index}: the binder refused with {found:?} but the model wrote {expected_bound:?} {refusal}"
+                    expected_bound.is_none() && refusal == Some(found),
+                    "step {index}: the binder refused with {found:?} but the model wrote {expected_bound:?} {refusal:?}"
                 );
                 ensure!(
-                    state == expected_state,
+                    state == prior && state == expected_state,
                     "step {index}: a refusal changed the state"
                 );
                 seen.insert(Outcome::Refused(found));
@@ -339,6 +347,30 @@ fn collect(text: &str, coverage: &mut Coverage) -> Result<usize> {
         replayed = replayed.saturating_add(1);
     }
     Ok(replayed)
+}
+
+#[test]
+fn a_refusal_must_name_the_right_rule_and_section() {
+    let number = |value: i32| serde_json::json!({"#bigint": value.to_string()});
+    let initial = serde_json::json!({
+        "master": "comparison", "phase": {"tag": "Start"}, "previous": number(-1),
+        "filled": {"#map": [[number(0), number(0)], [number(1), number(0)], [number(2), number(0)]]},
+        "last": number(-1), "missing": number(0),
+        "input": {"tag": "TitleHeading"}, "bound": number(-1), "refusal": {"tag": "None"},
+    });
+    let mut end = initial.clone();
+    end["input"] = serde_json::json!({"tag":"Block", "value":{"tag":"Paragraph"}});
+    let trace = |reason: Value| {
+        let mut after = end.clone();
+        after["refusal"] = reason;
+        replay(&serde_json::json!({"states":[initial, after]}).to_string())
+    };
+    let needed = |n| serde_json::json!({"tag":"SectionRequired","value":number(n)});
+    assert_eq!(trace(needed(1)).unwrap(), 1);
+    trace(needed(2)).unwrap_err();
+    for wrong in ["None", "FlowKind", "SectionKind", "Unknown"] {
+        trace(serde_json::json!({"tag":wrong})).unwrap_err();
+    }
 }
 
 #[test]
@@ -358,7 +390,7 @@ fn the_figure_master_requires_its_image_after_the_title() {
             "previous": number(-1),
             "filled": {"#map": [[number(0), number(title)], [number(1), number(0)], [number(2), number(0)]]},
             "last": number(last), "missing": number(missing),
-            "input": {"tag": "TitleHeading"}, "bound": number(last), "refusal": "",
+            "input": {"tag": "TitleHeading"}, "bound": number(last), "refusal": {"tag":"None"},
         })
     };
     let mut trace = serde_json::json!({
@@ -397,20 +429,14 @@ fn comparison_sections_limit_depth_and_admit_long_lists() {
         assert!(matches!(decide("Table"), Ok(Step::Bound { .. })));
         assert!(matches!(decide("ListBlock"), Ok(Step::Bound { .. })));
         assert!(matches!(decide("LongList"), Ok(Step::Bound { .. })));
-        assert!(matches!(
-            decide("DeepList"),
-            Ok(Step::Refused {
-                code: Code::CapacityExceeded,
-                ..
-            })
-        ));
-        assert!(matches!(
-            decide("Quote"),
-            Ok(Step::Refused {
-                code: Code::NoSlotForBlock,
-                ..
-            })
-        ));
+        assert_eq!(
+            decide("DeepList").unwrap().refusal_code(),
+            Some(Code::CapacityExceeded)
+        );
+        assert_eq!(
+            decide("Quote").unwrap().refusal_code(),
+            Some(Code::NoSlotForBlock)
+        );
     }
 }
 
@@ -431,21 +457,34 @@ fn every_outcome_is_required_for_its_own_master() {
 }
 
 #[test]
-fn every_committed_trace_replays_through_the_binder() -> Result<()> {
+fn every_committed_trace_replays_through_the_binder() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join(TRACES);
     let mut coverage = Coverage::new();
+    let mut rejected_wrong_reason = false;
     for index in 0..TRACE_COUNT {
         let path = directory.join(format!("binder.{index}.itf.json"));
-        let text = sivi::io::read_to_string(&path).with_context(|| {
-            format!(
-                "read {}; run `cargo xtask gen --traces` to write the traces",
+        let text = sivi::io::read_to_string(&path)
+            .with_context(|| {
+                format!(
+                    "read {}; run `cargo xtask gen --traces` to write the traces",
+                    path.display()
+                )
+            })
+            .unwrap();
+        let steps = collect(&text, &mut coverage).map_err(|error| error.to_string());
+        assert_eq!(steps, Ok(TRACE_STEPS), "{}", path.display());
+        if !rejected_wrong_reason && text.contains(r#""FlowKind""#) {
+            let wrong = text.replacen(r#""FlowKind""#, r#""SectionKind""#, 1);
+            assert!(
+                replay(&wrong).is_err(),
+                "{} accepted the wrong reason for E0303",
                 path.display()
-            )
-        })?;
-        let steps = collect(&text, &mut coverage).with_context(|| path.display().to_string())?;
-        ensure!(steps == TRACE_STEPS, "{} has {steps} steps", path.display());
+            );
+            rejected_wrong_reason = true;
+        }
     }
-    require_coverage(&coverage)
+    assert!(rejected_wrong_reason, "no refusal in the flow to change");
+    require_coverage(&coverage).unwrap();
 }
 
 fn check_probe(text: &str) -> Result<()> {
@@ -463,20 +502,19 @@ fn check_probe(text: &str) -> Result<()> {
     let read = input(variable(&end, "input")?)?;
     let bound = slot_index(variable(&end, "bound")?)?.context("the probe must bind a block")?;
     ensure!(
-        variable(&end, "refusal")? == "" && slot_index(variable(&end, "previous")?)? == before.last,
+        reason(variable(&end, "refusal")?)?.is_none()
+            && slot_index(variable(&end, "previous")?)? == before.last,
         "the probe must continue from its predecessor"
     );
     replay(&document.to_string())?;
+    let actual = step(&slots, before, read);
     ensure!(
-        step(&slots, before, read)
-            == Step::Refused {
-                code: Code::CapacityExceeded,
-                state: before
-            },
+        actual.refusal_code() == Some(Code::CapacityExceeded)
+            && matches!(actual, Step::Refused { state, .. } if state == before),
         "the real binder must refuse the final block at capacity"
     );
     for slot in &mut slots {
-        slot.capacity.blocks = None;
+        slot.capacity = slot.capacity.with_max_blocks(None);
     }
     ensure!(
         step(&slots, before, read)
@@ -510,5 +548,10 @@ fn the_probe_trace_ends_in_a_state_the_binder_never_reaches() -> Result<()> {
             path.display()
         )
     })?;
+    ensure!(
+        synthetic().map(|slot| slot.capacity.max_blocks())
+            == [None, None, Some(2), Some(1), Some(2)],
+        "the synthetic master must match the block limits in the model"
+    );
     check_probe(&text)
 }

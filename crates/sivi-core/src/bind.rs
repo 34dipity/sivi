@@ -2,15 +2,15 @@
 //!
 //! The result names, for each slide, its master and the blocks each slot holds, which the emitter places and the report reads.
 
-use crate::binder::{self, BindState, Input, Phase, Step};
+use crate::binder::{self, BindState, Input, Phase, Refusal, Step};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::ir::{Block, BlockBody, BlockKind, Deck, Slide};
 use crate::master_rules::{self, Resolution};
 use crate::protocol::SlideIndex;
-use crate::slot_rules::{BlockFacts, SlotGrammar};
+use crate::slot_rules::{BlockFacts, SlotGrammar, admits};
 use crate::span::Span;
 use crate::text::Identifier;
-use crate::theme::{Binding, Capacity, Master, Slot, Theme};
+use crate::theme::{Binding, Master, Slot, Theme};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -84,10 +84,13 @@ pub fn input(block: &Block) -> Result<Input, Overflow> {
     Ok(Input::Block(BlockFacts::new(block.body.kind(), depth)))
 }
 
-/// Whether a master has a flow or section slot that accepts `kind`.
-fn accepts(master: &Master, kind: BlockKind) -> bool {
-    master.slots.iter().any(|slot| {
-        matches!(slot.binds, Binding::Flow | Binding::Section(_)) && slot.accepts.contains(kind)
+/// Whether a fresh slot on another master can take the block at its current depth.
+fn accepts(master: &Master, read: Read<'_>) -> bool {
+    let Input::Block(facts) = read.input else {
+        return false;
+    };
+    grammar(master).into_iter().any(|slot| {
+        matches!(slot.binds, Binding::Flow | Binding::Section(_)) && admits(slot, 0, facts).is_ok()
     })
 }
 
@@ -121,7 +124,8 @@ fn counted(count: usize, noun: &str) -> String {
 /// What a slot cannot hold of a block, one line per exceeded limit.
 fn room(slot: &Slot, filled: u32, facts: BlockFacts) -> Vec<String> {
     let name = &slot.name;
-    let Capacity { blocks, depth } = slot.capacity;
+    let blocks = slot.capacity.max_blocks();
+    let depth = slot.capacity.depth;
     let mut found = Vec::new();
     if let Some(most) = blocks
         && filled >= most
@@ -184,29 +188,38 @@ impl Scene<'_> {
         .help(String::from("split the block"))
     }
 
-    fn title_position(&self, span: Span) -> Diagnostic {
-        if self
-            .master
+    fn late_title(&self, state: BindState, span: Span) -> Diagnostic {
+        let titled = self
             .slots
             .iter()
-            .any(|slot| slot.binds == Binding::Title)
-        {
-            return self
-                .diagnostic(
-                    Code::TitlePosition,
-                    String::from("a `#` heading may only open the slide"),
-                )
-                .at(span, String::from("this heading comes after other content"))
-                .help(String::from(
-                    "move the heading to the top of the slide, or make it a `##` section heading",
-                ));
-        }
-        let titled = self
+            .zip(state.filled)
+            .any(|(slot, filled)| slot.binds == Binding::Title && filled > 0);
+        let help = if titled {
+            "merge the two titles into one heading"
+        } else {
+            "move the heading to the top of the slide"
+        };
+        self.diagnostic(
+            Code::TitlePosition,
+            String::from("a `#` heading may only open the slide"),
+        )
+        .at(span, String::from("this heading comes after other content"))
+        .help(String::from(help))
+    }
+
+    fn missing_title(&self, span: Span) -> Diagnostic {
+        let mut titled = self
             .theme
             .masters
             .iter()
             .filter(|master| master.slots.iter().any(|slot| slot.binds == Binding::Title))
-            .map(|master| &master.name);
+            .map(|master| &master.name)
+            .peekable();
+        let help = if titled.peek().is_none() {
+            String::from("remove the `#` heading")
+        } else {
+            format!("use a master with a title slot: {}", names(titled))
+        };
         self.diagnostic(
             Code::TitlePosition,
             format!(
@@ -215,7 +228,7 @@ impl Scene<'_> {
             ),
         )
         .at(span, String::from("this heading has no slot"))
-        .help(format!("use a master with a title slot: {}", names(titled)))
+        .help(help)
     }
 
     fn section_count(&self, state: BindState, span: Span) -> Diagnostic {
@@ -241,35 +254,81 @@ impl Scene<'_> {
             span,
             String::from("this heading opens one section too many"),
         )
-        .help(format!(
-            "use a master with {opened} section slots, or merge this section into the one before"
-        ))
+        .help(String::from(if available == 0 {
+            "remove the `##` heading"
+        } else {
+            "remove the extra `##` heading or move the section to another slide"
+        }))
     }
 
-    fn no_slot(&self, kind: BlockKind, span: Span) -> Diagnostic {
+    fn move_within_slide(&self, state: BindState, facts: BlockFacts) -> Option<(String, u32)> {
+        let shortest = BlockFacts::new(facts.kind, 1);
+        let (slot, _) = self
+            .slots
+            .iter()
+            .zip(state.filled)
+            .filter(|(slot, filled)| {
+                matches!(slot.binds, Binding::Flow | Binding::Section(_))
+                    && admits(**slot, *filled, shortest).is_ok()
+            })
+            .min_by_key(|(slot, _)| facts.depth_excess(slot.capacity))?;
+        let help = match slot.binds {
+            Binding::Flow => String::from("move the block before the first `##` heading"),
+            Binding::Section(number) => {
+                format!("move the block below the `##` heading for section {number}")
+            }
+            Binding::Title | Binding::Subtitle => return None,
+        };
+        Some((help, facts.depth_excess(slot.capacity)))
+    }
+
+    fn no_slot(&self, state: BindState, read: Read<'_>) -> Diagnostic {
+        let kind = read.kind();
+        let span = read.block.span;
+        let diagnostic =
+            if let (Phase::Section(number), Input::Block(facts)) = (state.phase, read.input) {
+                let rejected = self
+                    .diagnostic(
+                        Code::NoSlotForBlock,
+                        format!(
+                            "section {number} of master `{}` does not accept {} blocks",
+                            self.master.name,
+                            kind.name()
+                        ),
+                    )
+                    .at(
+                        span,
+                        format!("this {} block cannot go in section {number}", kind.name()),
+                    );
+                if let Some((help, excess)) = self.move_within_slide(state, facts) {
+                    let moved = rejected.help(help);
+                    if excess > 0 {
+                        let limit = facts.depth.saturating_sub(excess);
+                        return moved.help(format!("reduce the list depth to {limit} or less"));
+                    }
+                    return moved;
+                }
+                rejected
+            } else {
+                self.diagnostic(
+                    Code::NoSlotForBlock,
+                    format!(
+                        "no slot of master `{}` accepts {} blocks",
+                        self.master.name,
+                        kind.name()
+                    ),
+                )
+                .at(span, format!("this {} block has no slot", kind.name()))
+            };
         let accepting: Vec<&Identifier> = self
             .theme
             .masters
             .iter()
-            .filter(|master| accepts(master, kind))
+            .filter(|master| master.name != self.master.name && accepts(master, read))
             .map(|master| &master.name)
             .collect();
-        let diagnostic = self
-            .diagnostic(
-                Code::NoSlotForBlock,
-                format!(
-                    "no slot of master `{}` accepts {} blocks",
-                    self.master.name,
-                    kind.name()
-                ),
-            )
-            .at(span, format!("this {} block has no slot", kind.name()));
         if accepting.is_empty() {
-            diagnostic.help(format!(
-                "no master of theme `{}` accepts {} blocks; remove the block",
-                self.theme.name,
-                kind.name()
-            ))
+            diagnostic.help(String::from("remove the block"))
         } else {
             diagnostic.help(format!(
                 "use a master whose slots accept {} blocks: {}",
@@ -281,7 +340,7 @@ impl Scene<'_> {
 
     fn capacity(&self, state: BindState, read: Read<'_>) -> Diagnostic {
         let Input::Block(facts) = read.input else {
-            return self.no_slot(read.kind(), read.block.span);
+            return self.no_slot(state, read);
         };
         let mut diagnostic = self
             .diagnostic(
@@ -296,6 +355,7 @@ impl Scene<'_> {
                 read.block.span,
                 String::from("this block exceeds every slot that accepts it"),
             );
+        let mut correction: Option<(bool, u32)> = None;
         for (index, slot) in self.master.slots.iter().enumerate() {
             let candidate = match state.phase {
                 Phase::Section(number) => slot.binds == Binding::Section(number),
@@ -305,49 +365,99 @@ impl Scene<'_> {
                 continue;
             }
             let filled = state.filled.get(index).copied().unwrap_or(0);
+            let shortest = BlockFacts::new(facts.kind, 1);
+            if self
+                .slots
+                .get(index)
+                .is_some_and(|grammar| admits(*grammar, 0, shortest).is_ok())
+            {
+                let full = !slot.capacity.allows_another(filled);
+                let here = (full, facts.depth_excess(slot.capacity));
+                correction = Some(correction.map_or(here, |prior| prior.min(here)));
+            }
             for line in room(slot, filled, facts) {
                 diagnostic = diagnostic.note(line);
             }
         }
-        diagnostic.help(String::from(
-            "shorten the block, split the slide, or use a master with a larger slot",
-        ))
+        if let Some((full, excess)) = correction {
+            if full {
+                diagnostic = diagnostic.help(String::from("move a block to another slide"));
+            }
+            if excess > 0 {
+                let limit = facts.depth.saturating_sub(excess);
+                diagnostic = diagnostic.help(format!("reduce the list depth to {limit} or less"));
+            }
+        } else {
+            diagnostic = diagnostic.help(String::from("remove the block"));
+        }
+        diagnostic
     }
 
-    fn refusal(&self, state: BindState, read: Read<'_>, code: Code) -> Diagnostic {
-        let span = read.block.span;
-        if code == Code::TitlePosition {
-            self.title_position(span)
-        } else if code == Code::SectionCount {
-            self.section_count(state, span)
-        } else if code == Code::NoSlotForBlock {
-            self.no_slot(read.kind(), span)
-        } else if code == Code::CapacityExceeded {
-            self.capacity(state, read)
-        } else {
-            self.diagnostic(
-                code,
-                format!("the binder refused this {} block", read.kind().name()),
+    fn under_heading(&self, number: u32, read: Read<'_>) -> Diagnostic {
+        let kind = read.kind().name();
+        let diagnostic = self
+            .diagnostic(
+                Code::NoSlotForBlock,
+                format!("this {kind} block needs a section heading"),
             )
-            .at(span, String::from("this block"))
+            .at(
+                read.block.span,
+                String::from("this block precedes the first section"),
+            )
+            .help(format!(
+                "move the block below the `##` heading for section {number}"
+            ));
+        if let Input::Block(BlockFacts {
+            kind: BlockKind::List,
+            depth,
+        }) = read.input
+            && let Some(limit) = self
+                .slots
+                .iter()
+                .find(|slot| slot.binds == Binding::Section(number))
+                .and_then(|slot| slot.capacity.depth)
+            && depth > limit
+        {
+            return diagnostic.help(format!("reduce the list depth to {limit} or less"));
+        }
+        diagnostic
+    }
+
+    fn refusal(&self, state: BindState, read: Read<'_>, reason: Refusal) -> Diagnostic {
+        let span = read.block.span;
+        match reason {
+            Refusal::MissingTitle => self.missing_title(span),
+            Refusal::LateTitle => self.late_title(state, span),
+            Refusal::SectionCount => self.section_count(state, span),
+            Refusal::SectionRequired(number) => self.under_heading(number, read),
+            Refusal::SectionKind | Refusal::FlowKind => self.no_slot(state, read),
+            Refusal::Capacity => self.capacity(state, read),
         }
     }
 
-    fn empty(&self, index: usize) -> Diagnostic {
-        let Some(slot) = self.master.slots.get(index) else {
+    fn empty(&self, index: usize, state: BindState) -> Diagnostic {
+        let Some((slot, grammar)) = self.master.slots.get(index).zip(self.slots.get(index)) else {
             return self.diagnostic(
                 Code::Internal,
                 format!("the binder named slot {index}, which the master lacks"),
             );
         };
+        let kinds = names_of_kinds(*grammar);
         let help = match slot.binds {
             Binding::Title => String::from("open the slide with a `#` heading"),
             Binding::Subtitle => String::from("write a paragraph right after the `#` heading"),
-            Binding::Section(number) => format!("add a `##` heading that opens section {number}"),
-            Binding::Flow => format!(
-                "add a block the slot accepts: {}",
-                names_of_kinds(slot.accepts)
+            Binding::Section(_) | Binding::Flow if kinds.is_empty() => format!(
+                "change slot `{}` in the theme so it can hold at least one content block",
+                slot.name
             ),
+            Binding::Section(number) => {
+                if matches!(state.phase, Phase::Section(open) if open >= number) {
+                    format!("add a block ({kinds}) under the `##` heading for section {number}")
+                } else {
+                    format!("open section {number} with `##` and add a block ({kinds})")
+                }
+            }
+            Binding::Flow => format!("add a block the slot accepts: {kinds}"),
         };
         self.diagnostic(
             Code::RequiredSlotEmpty,
@@ -361,11 +471,11 @@ impl Scene<'_> {
     }
 }
 
-/// The kinds a set holds, by name and separated by commas.
-fn names_of_kinds(set: crate::theme::BlockKindSet) -> String {
+/// The kinds a slot can hold when a list has no nested items.
+fn names_of_kinds(slot: SlotGrammar) -> String {
     let mut listed = String::new();
     for kind in BlockKind::ALL {
-        if set.contains(kind) {
+        if kind != BlockKind::Heading && admits(slot, 0, BlockFacts::new(kind, 1)).is_ok() {
             if !listed.is_empty() {
                 listed.push_str(", ");
             }
@@ -489,14 +599,17 @@ fn bind_slide(
                 state = next;
                 hold(&mut regions, slot, position);
             }
-            Step::Refused { code, state: same } => {
+            Step::Refused {
+                reason,
+                state: same,
+            } => {
                 state = same;
-                diagnostics.push(scene.refusal(state, read, code));
+                diagnostics.push(scene.refusal(state, read, reason));
             }
         }
     }
     if let Some(slot) = binder::unfilled(&scene.slots, state) {
-        diagnostics.push(scene.empty(slot));
+        diagnostics.push(scene.empty(slot, state));
     }
     BoundSlide {
         index,
@@ -591,10 +704,7 @@ mod tests {
             },
             Slot {
                 follows: Some(id("body")),
-                capacity: Capacity {
-                    blocks: Some(1),
-                    ..Capacity::default()
-                },
+                capacity: Capacity::default().with_max_blocks(Some(1)),
                 ..slot("caption")
             },
             Slot {
@@ -787,7 +897,7 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(sections[0].code, Code::SectionCount);
-        assert!(sections[0].message.contains("1 section slot"));
+        assert!(sections[0].message.ends_with("1 section slot"));
         let late = bind(
             &deck(Some("page"), vec![title, heading(3, HeadingLevel::Title)]),
             &theme,
@@ -816,10 +926,7 @@ mod tests {
         let mut theme = tiny();
         let mut narrow = master("narrow", &[]);
         narrow.slots = vec![Slot {
-            capacity: Capacity {
-                blocks: Some(1),
-                ..Capacity::default()
-            },
+            capacity: Capacity::default().with_max_blocks(Some(1)),
             ..slot("only")
         }];
         theme.masters.push(narrow);
@@ -861,7 +968,7 @@ mod tests {
     #[test]
     fn a_slot_names_the_block_limit_and_the_depth_of_a_list() {
         let mut body = slot("body");
-        body.capacity.blocks = Some(1);
+        body.capacity = body.capacity.with_max_blocks(Some(1));
         body.capacity.depth = Some(1);
         let full = "slot `body` has reached its `max_blocks` limit of 1";
         let deep = "slot `body` sets `max_depth` to 1, but the list has depth 2";
@@ -989,5 +1096,294 @@ mod tests {
             panic!("a block");
         };
         assert_eq!((cells.kind, cells.depth), (BlockKind::Table, 0));
+    }
+
+    #[test]
+    fn a_paragraph_before_the_first_section_needs_its_heading() {
+        let errors = bind(&deck(Some("sectioned"), vec![paragraph(1)]), &narrow()).unwrap_err();
+        assert_eq!(errors[0].code, Code::NoSlotForBlock);
+        assert!(errors[0].message.contains("section heading"));
+        assert!(errors[0].helps[0].contains("`##`"));
+        assert!(errors[0].helps[0].contains("section 1"));
+        assert!(!errors[0].helps[0].contains("`sectioned`"));
+    }
+
+    #[test]
+    fn a_theme_without_title_slots_offers_no_switch_of_master() {
+        let mut theme = narrow();
+        theme
+            .masters
+            .retain(|item| item.name.as_str() == "flow-only");
+        let blocks = vec![paragraph(1), heading(3, HeadingLevel::Title)];
+        let errors = bind(&deck(Some("flow-only"), blocks), &theme).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, Code::TitlePosition);
+        assert!(errors[0].message.contains("no title slot"));
+        assert_eq!(errors[0].helps, ["remove the `#` heading"]);
+    }
+
+    #[test]
+    fn a_heading_fix_never_needs_a_missing_slot_or_a_second_title() {
+        let theme = page();
+        let title = |line| heading(line, HeadingLevel::Title);
+        let late = bind(&deck(Some("page"), vec![paragraph(1), title(3)]), &theme).unwrap_err();
+        assert_eq!(late[0].helps, ["move the heading to the top of the slide"]);
+        let duplicate = bind(&deck(Some("page"), vec![title(1), title(3)]), &theme).unwrap_err();
+        assert_eq!(
+            duplicate[0].helps,
+            ["merge the two titles into one heading"]
+        );
+        let section = heading(1, HeadingLevel::Section);
+        let missing = bind(
+            &deck(Some("flow-only"), vec![section, paragraph(2)]),
+            &narrow(),
+        )
+        .unwrap_err();
+        assert!(missing[0].message.ends_with("has no section slots"));
+        assert_eq!(missing[0].helps, ["remove the `##` heading"]);
+    }
+
+    #[test]
+    fn an_open_required_section_needs_a_body() {
+        let mut theme = narrow();
+        let mut pair = master("pair", &[]);
+        pair.slots = vec![
+            Slot {
+                binds: Binding::Section(1),
+                required: true,
+                accepts: BlockKindSet::EMPTY.with(BlockKind::Paragraph),
+                ..slot("left")
+            },
+            Slot {
+                binds: Binding::Section(2),
+                required: true,
+                accepts: BlockKindSet::EMPTY.with(BlockKind::List),
+                ..slot("right")
+            },
+        ];
+        theme.masters.push(pair);
+        let section = |line| heading(line, HeadingLevel::Section);
+        let missing =
+            bind(&deck(Some("pair"), vec![section(1), paragraph(3)]), &theme).unwrap_err();
+        let empty = bind(
+            &deck(Some("pair"), vec![section(1), section(3), list(5, 2)]),
+            &theme,
+        )
+        .unwrap_err();
+        assert!(missing[0].helps[0].contains("section 2"));
+        assert!(missing[0].helps[0].contains("list"));
+        assert!(empty[0].helps[0].contains("paragraph"));
+        assert!(!empty[0].helps[0].contains("add a `##` heading"));
+    }
+
+    #[test]
+    fn the_section_must_take_the_whole_nesting_depth() {
+        let mut theme = narrow();
+        let mut page = master("pair", &[]);
+        let section = |number, depth| Slot {
+            binds: Binding::Section(number),
+            accepts: BlockKindSet::EMPTY.with(BlockKind::List),
+            capacity: Capacity {
+                depth: Some(depth),
+                ..Capacity::default()
+            },
+            ..slot(if number == 1 { "left" } else { "right" })
+        };
+        page.slots = vec![section(2, 3), section(1, 1)];
+        let mut narrow = master("shallow", &[]);
+        narrow.slots = vec![section(1, 1), section(2, 2)];
+        theme.masters.push(narrow);
+        theme.masters.push(page);
+        let needed = |block| bind(&deck(Some("pair"), vec![block]), &theme).unwrap_err();
+        assert!(needed(nested_list(1))[0].helps[0].contains("section 2"));
+        assert!(needed(list(1, 4))[0].helps[0].contains("section 1"));
+        let shallow = bind(&deck(Some("shallow"), vec![nested_list(1)]), &theme).unwrap_err();
+        assert_eq!(
+            shallow[0].helps,
+            [
+                "move the block below the `##` heading for section 2",
+                "reduce the list depth to 2 or less"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_open_section_can_refuse_a_block_that_fits_elsewhere() {
+        let mut theme = narrow();
+        let mut split = master("split", &[]);
+        let mut left = slot("left");
+        left.binds = Binding::Section(1);
+        left.accepts = BlockKindSet::EMPTY.with(BlockKind::Paragraph);
+        let mut right = slot("right");
+        right.binds = Binding::Section(2);
+        right.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
+        let mut flow = right.clone();
+        flow.binds = Binding::Flow;
+        flow.name = id("flow");
+        flow.capacity = flow.capacity.with_max_blocks(Some(1));
+        split.slots = vec![flow, left, right];
+        theme.masters.push(split);
+        let section = heading(2, HeadingLevel::Section);
+        let error = |blocks| {
+            bind(&deck(Some("split"), blocks), &theme)
+                .unwrap_err()
+                .remove(0)
+        };
+        let moved = error(vec![section.clone(), nested_list(3)]);
+        assert_eq!(moved.code, Code::NoSlotForBlock);
+        assert!(moved.message.contains("section 1"));
+        assert_eq!(
+            moved.helps,
+            ["move the block before the first `##` heading"]
+        );
+        let full = error(vec![list(1, 2), section, nested_list(3)]);
+        assert_eq!(
+            full.helps,
+            ["move the block below the `##` heading for section 2"]
+        );
+    }
+
+    #[test]
+    fn a_different_master_must_admit_the_block_at_its_current_depth() {
+        let mut theme = narrow();
+        theme
+            .masters
+            .retain(|m| matches!(m.name.as_str(), "sectioned" | "flow-only"));
+        let mut paragraphs = master("plain", &[]);
+        let mut section = slot("side");
+        section.binds = Binding::Section(1);
+        section.accepts = BlockKindSet::EMPTY.with(BlockKind::Paragraph);
+        paragraphs.slots.push(section);
+        theme.masters.push(paragraphs);
+        let blocks = vec![heading(1, HeadingLevel::Section), nested_list(2)];
+        let error = |catalog: &Theme| {
+            bind(&deck(Some("plain"), blocks.clone()), catalog)
+                .unwrap_err()
+                .remove(0)
+        };
+        assert_eq!(
+            error(&theme).helps,
+            ["use a master whose slots accept list blocks: `flow-only`"]
+        );
+        theme.masters.retain(|m| m.name.as_str() != "flow-only");
+        assert_eq!(error(&theme).helps, ["remove the block"]);
+    }
+
+    #[test]
+    fn a_full_slot_and_a_deep_list_require_different_changes() {
+        let mut theme = narrow();
+        let mut limited = master("limited", &[]);
+        let mut body = slot("body");
+        body.accepts = body.accepts.with(BlockKind::List);
+        body.capacity = body.capacity.with_max_blocks(Some(1));
+        body.capacity.depth = Some(2);
+        limited.slots.push(body);
+        theme.masters.push(limited);
+        let error = |blocks| {
+            bind(&deck(Some("limited"), blocks), &theme)
+                .unwrap_err()
+                .remove(0)
+        };
+        let move_block = "move a block to another slide";
+        let reduce = "reduce the list depth to 2 or less";
+        assert_eq!(error(vec![paragraph(1), list(3, 10)]).helps, [move_block]);
+        assert_eq!(error(vec![nested_list(1)]).helps, [reduce]);
+        assert_eq!(
+            error(vec![paragraph(1), nested_list(3)]).helps,
+            [move_block, reduce]
+        );
+        let other = Slot {
+            accepts: BlockKindSet::EMPTY.with(BlockKind::List),
+            capacity: Capacity {
+                depth: Some(1),
+                ..Capacity::default()
+            },
+            ..slot("other")
+        };
+        theme.masters.last_mut().unwrap().slots.push(other);
+        let both = deck(Some("limited"), vec![paragraph(1), nested_list(2)]);
+        assert_eq!(
+            bind(&both, &theme).unwrap_err()[0].helps,
+            ["reduce the list depth to 1 or less"]
+        );
+    }
+
+    #[test]
+    fn a_zero_block_or_list_limit_offers_no_destination() {
+        for (blocks, depth) in [(Some(0), None), (None, Some(0))] {
+            let mut theme = narrow();
+            let mut only = master("only", &[]);
+            let mut target = slot("target");
+            target.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
+            target.binds = Binding::Section(1);
+            target.capacity = target.capacity.with_max_blocks(blocks);
+            target.capacity.depth = depth;
+            only.slots.push(target);
+            theme.masters = vec![only];
+            let rejected = |parts| {
+                bind(&deck(Some("only"), parts), &theme)
+                    .unwrap_err()
+                    .remove(0)
+            };
+            let first = rejected(vec![nested_list(1)]);
+            assert_eq!(first.code, Code::NoSlotForBlock);
+            assert_eq!(first.helps, ["remove the block"]);
+            let after = rejected(vec![heading(1, HeadingLevel::Section), nested_list(2)]);
+            assert_eq!(after.code, Code::CapacityExceeded);
+            assert_eq!(after.helps, ["remove the block"]);
+        }
+    }
+
+    #[test]
+    fn moving_a_list_can_also_require_reducing_its_depth() {
+        let mut theme = narrow();
+        let mut first = slot("first");
+        first.binds = Binding::Section(1);
+        let mut second = slot("second");
+        second.binds = Binding::Section(2);
+        second.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
+        second.capacity.depth = Some(2);
+        let mut split = master("split", &[]);
+        split.slots = vec![first, second];
+        theme.masters.push(split);
+        let blocks = vec![heading(1, HeadingLevel::Section), nested_list(2)];
+        let error = bind(&deck(Some("split"), blocks), &theme).unwrap_err();
+        assert_eq!(
+            error[0].helps,
+            [
+                "move the block below the `##` heading for section 2",
+                "reduce the list depth to 2 or less"
+            ]
+        );
+    }
+
+    #[test]
+    fn only_reachable_block_kinds_can_fill_an_empty_slot() {
+        let mut theme = narrow();
+        theme.masters = vec![master("custom", &["body"])];
+        let body = &mut theme.masters[0].slots[0];
+        body.required = true;
+        body.accepts = body.accepts.with(BlockKind::List).with(BlockKind::Heading);
+        body.capacity.depth = Some(0);
+        let empty = deck(Some("custom"), Vec::new());
+        let error = |catalog: &Theme| bind(&empty, catalog).unwrap_err().remove(0);
+        assert_eq!(
+            error(&theme).helps,
+            ["add a block the slot accepts: paragraph"]
+        );
+        theme.masters[0].slots[0].capacity =
+            theme.masters[0].slots[0].capacity.with_max_blocks(Some(0));
+        assert_eq!(
+            error(&theme).helps,
+            ["change slot `body` in the theme so it can hold at least one content block"]
+        );
+        let section = &mut theme.masters[0].slots[0];
+        section.binds = Binding::Section(1);
+        section.capacity = section.capacity.with_max_blocks(None);
+        section.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
+        let diagnosed = error(&theme);
+        assert_eq!(diagnosed.code, Code::RequiredSlotEmpty);
+        assert!(!diagnosed.helps[0].contains("`##`"));
+        assert!(diagnosed.helps[0].contains("change slot `body`"));
     }
 }

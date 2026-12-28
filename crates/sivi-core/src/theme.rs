@@ -561,14 +561,49 @@ impl BlockKindSet {
     }
 }
 
+/// How many blocks one slot may hold, regardless of their kinds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+pub struct SlotBlockLimit(pub u32);
+
 /// Structural limits on a slot before layout measures the content.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct Capacity {
     /// The total number of blocks in the slot across all accepted kinds.
-    pub blocks: Option<u32>,
+    pub blocks: Option<SlotBlockLimit>,
     /// The nesting limit for each list, counting the outer level.
     pub depth: Option<u32>,
+}
+
+impl Capacity {
+    /// Whether the count of earlier blocks leaves room for one more in this slot.
+    #[must_use]
+    pub(crate) const fn allows_another(self, filled: u32) -> bool {
+        match self.blocks {
+            Some(SlotBlockLimit(limit)) => filled < limit,
+            None => true,
+        }
+    }
+
+    /// Limit the total number of blocks of all kinds in one slot.
+    #[must_use]
+    pub const fn with_max_blocks(mut self, limit: Option<u32>) -> Self {
+        self.blocks = match limit {
+            Some(count) => Some(SlotBlockLimit(count)),
+            None => None,
+        };
+        self
+    }
+
+    /// The slot's block limit, if the master defines one.
+    #[must_use]
+    pub const fn max_blocks(self) -> Option<u32> {
+        match self.blocks {
+            Some(SlotBlockLimit(limit)) => Some(limit),
+            None => None,
+        }
+    }
 }
 
 /// Where a slot lies: in front with the content, or behind it as a backdrop other slots may cover.
@@ -1123,5 +1158,30 @@ mod tests {
         assert_eq!(theme.families(), vec![&gothic]);
         theme.typography.fallback = vec![mincho.clone(), gothic.clone()];
         assert_eq!(theme.families(), vec![&gothic, &mincho]);
+    }
+
+    #[test]
+    fn the_slot_block_limit_does_not_change_a_list_depth_limit() {
+        let mut capacity = super::Capacity {
+            depth: Some(2),
+            ..super::Capacity::default()
+        };
+        for limit in [Some(1), Some(u32::MAX), None] {
+            capacity = capacity.with_max_blocks(limit);
+            assert_eq!(capacity.max_blocks(), limit);
+            assert_eq!(capacity.depth, Some(2));
+        }
+    }
+
+    #[test]
+    fn a_slot_accepts_one_more_block_only_below_its_limit() {
+        let slot = super::Capacity::default();
+        for limit in [1, 2, u32::MAX] {
+            let limited = slot.with_max_blocks(Some(limit));
+            assert!(limited.allows_another(limit - 1));
+            assert!(!limited.allows_another(limit));
+        }
+        assert!(!slot.with_max_blocks(Some(0)).allows_another(0));
+        assert!(slot.allows_another(u32::MAX));
     }
 }

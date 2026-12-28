@@ -21,7 +21,7 @@ pub enum Phase {
     Section(u32),
 }
 
-/// The state of the automaton: the phase, how many blocks each slot holds, the slot of the last block, and the block count.
+/// The phase, the number of blocks in each slot, and the slot of the last block.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub struct BindState {
     pub phase: Phase,
@@ -38,13 +38,44 @@ pub enum Input {
     Block(BlockFacts),
 }
 
+/// The rule that prevents a block from binding at its current position.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum Refusal {
+    MissingTitle,
+    LateTitle,
+    SectionCount,
+    /// The section number whose heading the block needs.
+    SectionRequired(u32),
+    SectionKind,
+    FlowKind,
+    Capacity,
+}
+
 /// What one step decides.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Step {
     /// The block went to the slot at this index.
     Bound { slot: usize, state: BindState },
-    /// The block has no place, for this reason; the state does not change.
-    Refused { code: Code, state: BindState },
+    /// The block failed a rule and left the state unchanged.
+    Refused { reason: Refusal, state: BindState },
+}
+
+impl Step {
+    /// The stable diagnostic code for a refusal, or none when the block bound.
+    #[must_use]
+    pub const fn refusal_code(self) -> Option<Code> {
+        match self {
+            Self::Bound { .. } => None,
+            Self::Refused { reason, .. } => Some(match reason {
+                Refusal::MissingTitle | Refusal::LateTitle => Code::TitlePosition,
+                Refusal::SectionCount => Code::SectionCount,
+                Refusal::SectionRequired(_) | Refusal::SectionKind | Refusal::FlowKind => {
+                    Code::NoSlotForBlock
+                }
+                Refusal::Capacity => Code::CapacityExceeded,
+            }),
+        }
+    }
 }
 
 /// The index of the slot that binds `wanted`.
@@ -66,12 +97,14 @@ fn bound(mut state: BindState, index: usize, phase: Phase, fills: bool) -> Step 
 fn title(slots: &[SlotGrammar], state: BindState) -> Step {
     match (state.phase, slot_binding(slots, Binding::Title)) {
         (Phase::Start, Some(index)) => bound(state, index, Phase::Titled, true),
-        (Phase::Start, None) | (Phase::Titled | Phase::Flow | Phase::Section(_), _) => {
-            Step::Refused {
-                code: Code::TitlePosition,
-                state,
-            }
-        }
+        (_, None) => Step::Refused {
+            reason: Refusal::MissingTitle,
+            state,
+        },
+        (Phase::Titled | Phase::Flow | Phase::Section(_), Some(_)) => Step::Refused {
+            reason: Refusal::LateTitle,
+            state,
+        },
     }
 }
 
@@ -83,7 +116,7 @@ fn section(slots: &[SlotGrammar], state: BindState) -> Step {
     };
     slot_binding(slots, Binding::Section(number)).map_or_else(
         || Step::Refused {
-            code: Code::SectionCount,
+            reason: Refusal::SectionCount,
             state,
         },
         |index| bound(state, index, Phase::Section(number), false),
@@ -94,7 +127,7 @@ fn section(slots: &[SlotGrammar], state: BindState) -> Step {
 fn in_section(slots: &[SlotGrammar], state: BindState, number: u32, block: BlockFacts) -> Step {
     let Some(index) = slot_binding(slots, Binding::Section(number)) else {
         return Step::Refused {
-            code: Code::SectionCount,
+            reason: Refusal::SectionCount,
             state,
         };
     };
@@ -102,14 +135,31 @@ fn in_section(slots: &[SlotGrammar], state: BindState, number: u32, block: Block
     match slots.get(index).map(|slot| admits(*slot, filled, block)) {
         Some(Ok(())) => bound(state, index, Phase::Section(number), true),
         Some(Err(crate::slot_rules::Refusal::Capacity)) => Step::Refused {
-            code: Code::CapacityExceeded,
+            reason: Refusal::Capacity,
             state,
         },
         Some(Err(crate::slot_rules::Refusal::Kind)) | None => Step::Refused {
-            code: Code::NoSlotForBlock,
+            reason: Refusal::SectionKind,
             state,
         },
     }
+}
+
+/// Prefer a section that takes the block as written.
+/// Otherwise choose the least reduction in list depth, breaking ties by section number.
+fn opening_section(slots: &[SlotGrammar], block: BlockFacts) -> Option<u32> {
+    slots
+        .iter()
+        .filter(|slot| admits(**slot, 0, BlockFacts::new(block.kind, 1)).is_ok())
+        .filter_map(|slot| {
+            let Binding::Section(number) = slot.binds else {
+                return None;
+            };
+            let excess = block.depth_excess(slot.capacity);
+            Some((excess, number))
+        })
+        .min()
+        .map(|(_, number)| number)
 }
 
 /// The step for a block of the flow: the subtitle right after the title, else the slot the slot rules choose.
@@ -124,11 +174,12 @@ fn flow(slots: &[SlotGrammar], state: BindState, block: BlockFacts) -> Step {
     match choose(slots, &state.filled, state.last, block) {
         Choice::Slot(index) => bound(state, index, Phase::Flow, true),
         Choice::Full => Step::Refused {
-            code: Code::CapacityExceeded,
+            reason: Refusal::Capacity,
             state,
         },
         Choice::NoSlot => Step::Refused {
-            code: Code::NoSlotForBlock,
+            reason: opening_section(slots, block)
+                .map_or(Refusal::FlowKind, Refusal::SectionRequired),
             state,
         },
     }
@@ -181,10 +232,7 @@ mod tests {
             accepts,
             required,
             follows,
-            capacity: Capacity {
-                blocks,
-                ..Capacity::default()
-            },
+            capacity: Capacity::default().with_max_blocks(blocks),
         }
     }
 
@@ -230,9 +278,9 @@ mod tests {
                     state = next;
                     outcomes.push(Ok(slot));
                 }
-                Step::Refused { code, state: same } => {
+                rejected @ Step::Refused { state: same, .. } => {
                     assert_eq!(same, state);
-                    outcomes.push(Err(code));
+                    outcomes.push(Err(rejected.refusal_code().unwrap()));
                 }
             }
         }
@@ -341,5 +389,44 @@ mod tests {
         assert_eq!(state.last, Some(2));
         let (_, flow_first) = run(&slots, &[block(BlockKind::Paragraph)]);
         assert_eq!(flow_first, vec![Err(Code::NoSlotForBlock)]);
+    }
+
+    #[test]
+    fn only_a_refused_block_has_a_diagnostic_code() {
+        let slots = comparison_master();
+        let start = BindState::default();
+        let rejected = step(&slots, start, block(BlockKind::Paragraph));
+        assert_eq!(rejected.refusal_code(), Some(Code::NoSlotForBlock));
+        let opened = step(&slots, start, Input::Heading(HeadingLevel::Section));
+        assert_eq!(opened.refusal_code(), None);
+    }
+
+    #[test]
+    fn a_section_labels_its_slot_but_only_content_counts_against_the_limit() {
+        let kinds = BlockKindSet::EMPTY
+            .with(BlockKind::Paragraph)
+            .with(BlockKind::List)
+            .with(BlockKind::Table);
+        let slots = [slot(Binding::Section(1), kinds, true, None, Some(3))];
+        let heading = Input::Heading(HeadingLevel::Section);
+        let paragraph = block(BlockKind::Paragraph);
+        let table = block(BlockKind::Table);
+        let list = Input::Block(BlockFacts::new(BlockKind::List, 3));
+        let (labelled, _) = run(&slots, &[heading]);
+        assert_eq!(unfilled(&slots, labelled), Some(0));
+        for blocks in [
+            [list, paragraph, table],
+            [paragraph, table, list],
+            [table, list, paragraph],
+        ] {
+            let [a, b, c] = blocks;
+            let (state, outcomes) = run(&slots, &[heading, a, b, c, a]);
+            assert_eq!(state.filled[0], 3);
+            assert_eq!(unfilled(&slots, state), None);
+            assert_eq!(
+                outcomes,
+                [Ok(0), Ok(0), Ok(0), Ok(0), Err(Code::CapacityExceeded)]
+            );
+        }
     }
 }

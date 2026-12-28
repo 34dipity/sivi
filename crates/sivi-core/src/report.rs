@@ -2333,10 +2333,7 @@ mod tests {
                     },
                 ),
                 layer: Layer::Back,
-                capacity: Capacity {
-                    blocks: Some(1),
-                    ..Capacity::default()
-                },
+                capacity: Capacity::default().with_max_blocks(Some(1)),
                 ..slot("backdrop")
             },
             Slot {
@@ -2491,7 +2488,10 @@ mod tests {
             masters_suggested(&report_on(&theme, &deck, &tall)[0].helps)
         };
         let none = Vec::<String>::new();
-        assert_eq!(suggested(|s| s[0].capacity.blocks = Some(1)), none);
+        assert_eq!(
+            suggested(|s| s[0].capacity = s[0].capacity.with_max_blocks(Some(1))),
+            none
+        );
         assert_eq!(
             suggested(|s| s[0].region.size.width = mp(REGION_WIDTH / 2)),
             none
@@ -2512,7 +2512,7 @@ mod tests {
         assert_eq!(
             suggested(|s| {
                 let mut first = slot("first");
-                first.capacity.blocks = Some(1);
+                first.capacity = first.capacity.with_max_blocks(Some(1));
                 first.region = s[0].region;
                 s.insert(0, first);
             }),
@@ -2808,7 +2808,7 @@ mod tests {
             .iter_mut()
             .find(|m| m.name.as_str() == "page")
             .unwrap();
-        master.slots[0].capacity.blocks = Some(1);
+        master.slots[0].capacity = master.slots[0].capacity.with_max_blocks(Some(1));
         let mut second = master.slots[0].clone();
         second.name = Identifier::new("right").unwrap();
         second.region.origin.x = mp(460_000);

@@ -989,7 +989,7 @@ fn backdrop_fault(loader: &mut Loader, path: &str, slot: &Slot) {
     if slot.layer != Layer::Back {
         return;
     }
-    let fault = theme_rules::backdrop_fault(slot.binds, slot.accepts, slot.capacity.blocks);
+    let fault = theme_rules::backdrop_fault(slot.binds, slot.accepts, slot.capacity.max_blocks());
     let (key, why) = match fault {
         None => return,
         Some(BackdropFault::Binds) => ("binds", "binds a heading"),
@@ -1039,9 +1039,10 @@ fn slot(loader: &mut Loader, path: &str, name: &str, section: &SlotSection) -> O
         required: section.required,
         follows: follows?,
         capacity: Capacity {
-            blocks: section.max_blocks,
             depth: section.max_depth,
-        },
+            ..Capacity::default()
+        }
+        .with_max_blocks(section.max_blocks),
         region: region?,
         text: text?,
         valign: valign?,

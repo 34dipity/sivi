@@ -96,7 +96,10 @@ The replay reads the `figure` and `comparison` masters from the plain theme.
 In each comparison section, a long list fits the grammar if its depth stays within the limit.
 Quint must find a run that admits a long list and one that refuses a list beyond the depth limit.
 A synthetic master adds a subtitle and a flow slot that can still accept a block when its follower refuses it.
-For each master, the replay requires all slot bindings, section labels, refusal codes, and possible values of `binder::unfilled`.
+For each master, the replay requires all slot bindings, section labels, reachable refusal reasons, and possible values of `binder::unfilled`.
+For [E0303](../diagnostics.md#e0303), the model distinguishes a missing section heading from a kind that the current section or the flow rejects.
+The replay checks the section number on a missing heading and checks that the state stays unchanged after a refusal.
+All three masters have a title slot, so a separate Rust test covers a master without one.
 The probe must agree with the binder until its final block.
 The binder must refuse the final block at capacity and reproduce the model's decision when the test removes the block limits.
 The [interface replay](../../crates/sivi/tests/ui_replay.rs) checks traces from the [interface model](../../specs/ui.qnt) through `ui_rules::step`.
