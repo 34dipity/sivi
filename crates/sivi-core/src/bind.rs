@@ -595,7 +595,10 @@ fn unknown_master(theme: &Theme, name: &Identifier, source: MasterSource<'_>) ->
         .collect();
     let (span, label) = match source {
         MasterSource::Default(span) => (*span, "the deck's `default_master` names it"),
-        MasterSource::Slide(slide) => (slide.span, "this slide names it"),
+        MasterSource::Slide(slide) => (
+            slide.master_span.unwrap_or(slide.span),
+            "this slide names it",
+        ),
     };
     let mut diagnostic = Diagnostic::new(
         Code::UnknownMaster,
@@ -769,7 +772,7 @@ mod tests {
         Inline, List, ListItem, ListKind, Paragraph, PlainText, Slide, Table, TableRow,
     };
     use crate::slot_rules::BlockFacts;
-    use crate::span::Span;
+    use crate::span::{LineColumn, Span};
     use crate::text::Identifier;
     use crate::theme::fixture::{id, master, slot, tiny};
     use crate::theme::{Binding, BlockKindSet, Capacity, Slot, Theme};
@@ -942,6 +945,19 @@ mod tests {
         assert_eq!(errors[0].code, Code::UnknownMaster);
         assert_eq!(errors[0].primary.as_ref().unwrap().span, next);
         assert!(errors[0].slide.is_none());
+    }
+
+    #[test]
+    fn an_unknown_master_labels_its_value_in_the_slide() {
+        let theme = page();
+        let mut input = deck(Some("pag"), vec![paragraph(1)]);
+        let value = Span::new(LineColumn::new(5, 9), LineColumn::new(5, 11));
+        input.slides[0].master_span = Some(value);
+        let found = bind(&input, &theme).unwrap_err();
+        assert_eq!(found[0].primary.as_ref().unwrap().span, value);
+        assert_eq!(found[0].slide.as_ref().unwrap().number, 1);
+        assert_eq!(found[0].code, Code::UnknownMaster);
+        assert_eq!(found[0].helps, vec!["did you mean `page`?"]);
     }
 
     #[test]
