@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-28
 ---
 # Bind slides and slots by borrowing the deck and theme
