@@ -11,7 +11,7 @@ use sivi_core::emit::{self, Emitted};
 use sivi_core::ir::{BlockBody, Deck};
 use sivi_core::lints;
 use sivi_core::measure::Measurement;
-use sivi_core::report::{self, Measured};
+use sivi_core::report::Measured;
 use sivi_typst::raw;
 use sivi_typst::{
     Asset, CompileError, Compiled, PdfSettings, SiviWorld, UtcTimestamp, compile, export, measure,
@@ -270,15 +270,13 @@ impl Build<'_> {
                 return None;
             }
         };
-        self.outcome.diagnostics.extend(report::diagnose(
-            composed.bound.theme(),
-            composed.bound.deck(),
-            &composed.bound,
-            Measured {
-                expected: &composed.emitted.expected,
-                measurement: &measurement,
-            },
-        ));
+        let measured = Measured {
+            expected: &composed.emitted.expected,
+            measurement: &measurement,
+        };
+        self.outcome
+            .diagnostics
+            .extend(composed.bound.diagnose(measured));
         if has_error(&self.outcome.diagnostics) {
             None
         } else {

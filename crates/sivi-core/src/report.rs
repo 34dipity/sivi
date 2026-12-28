@@ -1104,40 +1104,37 @@ impl<'a> Reporter<'a> {
     }
 }
 
-/// The diagnostics a measured deck earns: nothing when every region fits on its page.
-#[must_use]
-pub fn diagnose(
-    theme: &Theme,
-    deck: &Deck,
-    bound: &BoundDeck<'_, '_>,
-    measured: Measured<'_>,
-) -> Vec<Diagnostic> {
-    let mut reporter = Reporter {
-        theme,
-        deck,
-        bound,
-        measured,
-        items: measured.measurement.by_owner(),
-        diagnostics: Vec::new(),
-    };
-    reporter.page_count();
-    reporter.regions();
-    reporter.unmeasured();
-    reporter.unowned();
-    reporter.baselines();
-    for image in &measured.measurement.leaves {
-        if let Some(warning) = reporter.image_warning(image) {
-            reporter.diagnostics.push(warning);
+impl BoundDeck<'_, '_> {
+    /// Check the measured pages against the bound slides and their slots.
+    #[must_use]
+    pub fn diagnose(&self, measured: Measured<'_>) -> Vec<Diagnostic> {
+        let mut reporter = Reporter {
+            theme: self.theme(),
+            deck: self.deck(),
+            bound: self,
+            measured,
+            items: measured.measurement.by_owner(),
+            diagnostics: Vec::new(),
+        };
+        reporter.page_count();
+        reporter.regions();
+        reporter.unmeasured();
+        reporter.unowned();
+        reporter.baselines();
+        for image in &measured.measurement.leaves {
+            if let Some(warning) = reporter.image_warning(image) {
+                reporter.diagnostics.push(warning);
+            }
         }
+        reporter.missing_glyphs();
+        reporter.diagnostics
     }
-    reporter.missing_glyphs();
-    reporter.diagnostics
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DIAGNOSTICS_DOC, Measured, diagnose};
-    use crate::bind::bind;
+    use super::{DIAGNOSTICS_DOC, Measured};
+    use crate::bind::{BoundDeck, bind};
     use crate::diagnostic::{Code, Diagnostic};
     use crate::emit::compose;
     use crate::ir::{
@@ -1356,15 +1353,22 @@ mod tests {
 
     /// Place each region as its slot requires unless the test provides frames.
     fn layout(theme: &Theme, deck: &Deck, measurement: &Measurement) -> (Expected, Measurement) {
-        let (bound, emitted) = compose(deck, theme).unwrap();
-        let expected = emitted.expected;
+        let bound = bind(deck, theme).unwrap();
+        bound_layout(&bound, measurement)
+    }
+
+    fn bound_layout(
+        bound: &BoundDeck<'_, '_>,
+        measurement: &Measurement,
+    ) -> (Expected, Measurement) {
+        let expected = bound.typst_source().unwrap().expected;
         let frame = |placed: &ExpectedBox| {
             let mut frame = placed.bounds;
             for found in &measurement.regions {
                 if found.slide == placed.slide && placed.holds == Held::Region(found.region) {
                     let slide = &bound.slides[usize::try_from(found.slide.0).unwrap()];
                     let region = &slide.regions[usize::try_from(found.region.0).unwrap()];
-                    let slot = &theme.masters[slide.master].slots[region.slot];
+                    let slot = &bound.theme().masters[slide.master].slots[region.slot];
                     let spare = frame
                         .size
                         .height
@@ -1391,12 +1395,12 @@ mod tests {
 
     fn report_on(theme: &Theme, deck: &Deck, measurement: &Measurement) -> Vec<Diagnostic> {
         let bound = bind(deck, theme).unwrap();
-        let (expected, actual) = layout(theme, deck, measurement);
+        let (expected, actual) = bound_layout(&bound, measurement);
         let measured = Measured {
             expected: &expected,
             measurement: &actual,
         };
-        diagnose(theme, deck, &bound, measured)
+        bound.diagnose(measured)
     }
 
     fn report(deck: &Deck, measurement: &Measurement) -> Vec<Diagnostic> {
@@ -1426,7 +1430,7 @@ mod tests {
         let theme = theme();
         let requested = measurement(vec![region(40_000)], Vec::new());
         let bound = bind(&deck, &theme).unwrap();
-        let (expected, mut actual) = layout(&theme, &deck, &requested);
+        let (expected, mut actual) = bound_layout(&bound, &requested);
         for (part, top, height) in [(0, 30_000, 9_000), (1, 43_000, 27_000)] {
             let (i, _) = expected
                 .find(SlideIndex(0), Held::Block(RegionIndex(0), part))
@@ -1603,7 +1607,7 @@ mod tests {
         let theme = theme();
         let tall = measurement(vec![region(182_800)], Vec::new());
         let bound = bind(&deck, &theme).unwrap();
-        let (mut expected, mut placed) = layout(&theme, &deck, &tall);
+        let (mut expected, mut placed) = bound_layout(&bound, &tall);
         for (part, bottom) in bottoms.into_iter().enumerate() {
             let (index, _) = expected
                 .find(SlideIndex(0), Held::Block(RegionIndex(0), part))
@@ -1618,7 +1622,7 @@ mod tests {
             expected: &expected,
             measurement: &placed,
         };
-        diagnose(&theme, &deck, &bound, measured)
+        bound.diagnose(measured)
     }
 
     #[test]
@@ -2704,7 +2708,7 @@ mod tests {
         let deck = deck_of(vec![slide_of(1, "tall-images", blocks)]);
         let measured = measurement(vec![region(120_000)], Vec::new());
         let bound = bind(&deck, &theme).unwrap();
-        let (expected, mut actual) = layout(&theme, &deck, &measured);
+        let (expected, mut actual) = bound_layout(&bound, &measured);
         for (part, top) in [(0, 0), (1, 70_000)] {
             let (index, _) = expected
                 .find(SlideIndex(0), Held::Block(RegionIndex(0), part))
@@ -2722,15 +2726,10 @@ mod tests {
                 ..leaf((0, top), (100_000, 50_000))
             });
         }
-        let found = diagnose(
-            &theme,
-            &deck,
-            &bound,
-            Measured {
-                expected: &expected,
-                measurement: &actual,
-            },
-        );
+        let found = bound.diagnose(Measured {
+            expected: &expected,
+            measurement: &actual,
+        });
         assert_eq!(found.len(), 2, "{found:?}");
         for (warning, line, path) in [(&found[0], 3, "top.png"), (&found[1], 5, "bottom.png")] {
             assert_eq!(warning.code, Code::LowResolution);
