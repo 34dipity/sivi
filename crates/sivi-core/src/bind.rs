@@ -260,22 +260,25 @@ impl Scene<'_> {
         }))
     }
 
-    fn move_within_slide(&self, state: BindState, facts: BlockFacts) -> Option<String> {
-        self.slots
+    fn move_within_slide(&self, state: BindState, facts: BlockFacts) -> Option<(String, u32)> {
+        let shortest = BlockFacts::new(facts.kind, 1);
+        let (slot, _) = self
+            .slots
             .iter()
             .zip(state.filled)
-            .find_map(|(slot, filled)| {
-                admits(*slot, filled, facts).ok()?;
-                match slot.binds {
-                    Binding::Flow => {
-                        Some(String::from("move the block before the first `##` heading"))
-                    }
-                    Binding::Section(number) => Some(format!(
-                        "move the block below the `##` heading for section {number}"
-                    )),
-                    Binding::Title | Binding::Subtitle => None,
-                }
+            .filter(|(slot, filled)| {
+                matches!(slot.binds, Binding::Flow | Binding::Section(_))
+                    && admits(**slot, *filled, shortest).is_ok()
             })
+            .min_by_key(|(slot, _)| facts.depth_excess(slot.capacity))?;
+        let help = match slot.binds {
+            Binding::Flow => String::from("move the block before the first `##` heading"),
+            Binding::Section(number) => {
+                format!("move the block below the `##` heading for section {number}")
+            }
+            Binding::Title | Binding::Subtitle => return None,
+        };
+        Some((help, facts.depth_excess(slot.capacity)))
     }
 
     fn no_slot(&self, state: BindState, read: Read<'_>) -> Diagnostic {
@@ -296,8 +299,13 @@ impl Scene<'_> {
                         span,
                         format!("this {} block cannot go in section {number}", kind.name()),
                     );
-                if let Some(help) = self.move_within_slide(state, facts) {
-                    return rejected.help(help);
+                if let Some((help, excess)) = self.move_within_slide(state, facts) {
+                    let moved = rejected.help(help);
+                    if excess > 0 {
+                        let limit = facts.depth.saturating_sub(excess);
+                        return moved.help(format!("reduce the list depth to {limit} or less"));
+                    }
+                    return moved;
                 }
                 rejected
             } else {
@@ -1329,5 +1337,28 @@ mod tests {
             assert_eq!(after.code, Code::CapacityExceeded);
             assert_eq!(after.helps, ["remove the block"]);
         }
+    }
+
+    #[test]
+    fn moving_a_list_can_also_require_reducing_its_depth() {
+        let mut theme = narrow();
+        let mut first = slot("first");
+        first.binds = Binding::Section(1);
+        let mut second = slot("second");
+        second.binds = Binding::Section(2);
+        second.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
+        second.capacity.depth = Some(2);
+        let mut split = master("split", &[]);
+        split.slots = vec![first, second];
+        theme.masters.push(split);
+        let blocks = vec![heading(1, HeadingLevel::Section), nested_list(2)];
+        let error = bind(&deck(Some("split"), blocks), &theme).unwrap_err();
+        assert_eq!(
+            error[0].helps,
+            [
+                "move the block below the `##` heading for section 2",
+                "reduce the list depth to 2 or less"
+            ]
+        );
     }
 }
