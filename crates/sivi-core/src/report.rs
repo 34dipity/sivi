@@ -2314,7 +2314,7 @@ mod tests {
                 paragraph(1, "a"),
                 Block {
                     body: BlockBody::Image(Image {
-                        path: crate::ir::AssetRef::new("pics/a.svg").unwrap(),
+                        path: crate::ir::AssetRef::new("pics/a.png").unwrap(),
                         alt: crate::ir::PlainText::default(),
                     }),
                     span: Span::line(3, 1),
@@ -2368,7 +2368,26 @@ mod tests {
             kind: ItemKind::Shape,
             ..leaf((0, 0), (PAGE_WIDTH, PAGE_HEIGHT))
         };
-        assert_eq!(report(vec![picture, scrim.clone()]), Vec::new());
+        assert_eq!(report(vec![picture.clone(), scrim.clone()]), Vec::new());
+        let low = Leaf {
+            raster: Some(crate::measure::PrintedRaster {
+                pixels: crate::image::Pixels {
+                    width: 960,
+                    height: 540,
+                },
+                width: mp(PAGE_WIDTH),
+            }),
+            ..picture
+        };
+        let warnings = report(vec![low]);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].code, Code::LowResolution);
+        assert_eq!(warnings[0].primary.as_ref().unwrap().span, Span::line(3, 1));
+        assert!(
+            warnings[0]
+                .message
+                .contains("`pics/a.png` prints at 72 pixels per inch")
+        );
         let mut wide = scrim;
         wide.extent.size.width = mp(PAGE_WIDTH + 12_000);
         let defect = report(vec![wide]);
@@ -2671,6 +2690,54 @@ mod tests {
                 .contains("`symbol.png` prints at 143 pixels per inch")
         );
         assert!(warning.notes.iter().any(|note| note.contains("theme")));
+    }
+
+    #[test]
+    fn image_density_warnings_follow_the_block_on_each_side_of_a_gap() {
+        let theme = theme();
+        let image = |line, path| Block {
+            body: BlockBody::Image(crate::ir::Image {
+                path: crate::ir::AssetRef::new(path).unwrap(),
+                alt: crate::ir::PlainText::default(),
+            }),
+            span: Span::line(line, 16),
+        };
+        let blocks = vec![image(3, "top.png"), image(5, "bottom.png")];
+        let deck = deck_of(vec![slide_of(1, "tall-images", blocks)]);
+        let measured = measurement(vec![region(120_000)], Vec::new());
+        let (bound, expected, mut actual) = layout(&theme, &deck, &measured);
+        for (part, top) in [(0, 0), (1, 70_000)] {
+            let (index, _) = expected
+                .find(SlideIndex(0), Held::Block(RegionIndex(0), part))
+                .unwrap();
+            actual.leaves.push(Leaf {
+                owner: Some(index),
+                kind: ItemKind::Image,
+                raster: Some(crate::measure::PrintedRaster {
+                    pixels: crate::image::Pixels {
+                        width: 100,
+                        height: 50,
+                    },
+                    width: mp(100_000),
+                }),
+                ..leaf((0, top), (100_000, 50_000))
+            });
+        }
+        let found = diagnose(
+            &theme,
+            &deck,
+            &bound,
+            Measured {
+                expected: &expected,
+                measurement: &actual,
+            },
+        );
+        assert_eq!(found.len(), 2, "{found:?}");
+        for (warning, line, path) in [(&found[0], 3, "top.png"), (&found[1], 5, "bottom.png")] {
+            assert_eq!(warning.code, Code::LowResolution);
+            assert_eq!(warning.primary.as_ref().unwrap().span, Span::line(line, 16));
+            assert!(warning.message.contains(path));
+        }
     }
 
     #[test]

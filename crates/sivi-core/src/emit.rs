@@ -2166,6 +2166,50 @@ mod tests {
     }
 
     #[test]
+    fn each_table_cell_keeps_its_text_and_row_between_the_gutters() {
+        let mut theme = theme();
+        theme.tables.padding = Length::from_millipoints(6000);
+        let body = &mut theme.masters.last_mut().unwrap().slots[1];
+        body.accepts = body.accepts.with(crate::ir::BlockKind::Table);
+        let rows = [["City", "Count"], ["Hilo", "5"], ["Oslo", "9"]];
+        let make_row = |line, values: [&str; 2]| TableRow {
+            span: Span::line(line, 14),
+            cells: values.map(|s| vec![Inline::Text(String::from(s))]).into(),
+        };
+        let table = Table {
+            alignments: vec![Alignment::Left, Alignment::Right],
+            header: make_row(1, rows[0]),
+            rows: vec![make_row(3, rows[1]), make_row(4, rows[2])],
+        };
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![block(BlockBody::Table(table))])],
+        };
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
+        let mut source = emitted.source.as_str();
+        assert!(source.contains("column-gutter: 12.000pt, inset: (x: 0pt, y: 6.000pt)"));
+        let mut cells = emitted
+            .expected
+            .boxes
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| matches!(item.holds, Held::Cell(..)));
+        for (row, values) in rows.iter().enumerate() {
+            for text in values {
+                let (index, item) = cells.next().unwrap();
+                assert_eq!(item.holds, Held::Cell(RegionIndex(0), 0, row));
+                let mut content = alloc::format!(r#"text("{text}")"#);
+                if row == 0 {
+                    content = alloc::format!("text(weight: 700, {content})");
+                }
+                let cell = alloc::format!("[#block({content}) <sivi-b-{index}>]");
+                source = source.split_once(&cell).unwrap().1;
+            }
+        }
+        assert_eq!(cells.next(), None);
+    }
+
+    #[test]
     fn a_shape_bleeds_by_the_widest_reach_of_a_mark_and_by_at_least_half_a_table_rule() {
         let marks: [fn(&mut InlineStyles) -> &mut Mark; 5] = [
             |inline| &mut inline.emphasis,
