@@ -113,8 +113,7 @@ const CLEAR: Thousandths = Thousandths(0);
 #[derive(Clone, Copy)]
 struct Placement<'a> {
     slide: &'a Slide,
-    slot: &'a Slot,
-    region: &'a BoundRegion,
+    region: &'a BoundRegion<'a, 'a>,
     at: (SlideIndex, RegionIndex),
 }
 
@@ -351,21 +350,9 @@ impl Emitter<'_> {
         ));
     }
 
-    fn slide(&mut self, bound: &BoundSlide) {
-        let (Ok(position), Some(master)) = (
-            usize::try_from(bound.index.0),
-            self.theme.masters.get(bound.master),
-        ) else {
-            self.internal(format!(
-                "slide {} is bound to master {}, which the theme lacks",
-                bound.index.0, bound.master
-            ));
-            return;
-        };
-        let Some(slide) = self.deck.slides.get(position) else {
-            self.internal(format!("slide {position} is bound but the deck lacks it"));
-            return;
-        };
+    fn slide(&mut self, bound: &BoundSlide<'_, '_>) {
+        let master = bound.master();
+        let slide = bound.source();
         self.push(&format!(
             "#metadata(({SLIDE_KEY}: {})) <{}>\n",
             bound.index.0,
@@ -390,21 +377,15 @@ impl Emitter<'_> {
                 byline = self.source.split_off(start);
             }
             for (number, region) in bound.regions.iter().enumerate() {
-                let (Some(slot), Ok(index)) =
-                    (master.slots.get(region.slot), u32::try_from(number))
-                else {
-                    self.internal(format!(
-                        "slide {} binds slot {}, which master `{}` lacks",
-                        slide.number, region.slot, master.name
-                    ));
+                let Ok(index) = u32::try_from(number) else {
+                    self.internal(format!("slide {} has too many regions", slide.number));
                     continue;
                 };
-                if slot.layer != layer {
+                if region.slot().layer != layer {
                     continue;
                 }
                 self.region(Placement {
                     slide,
-                    slot,
                     region,
                     at: (bound.index, RegionIndex(index)),
                 });
@@ -512,25 +493,11 @@ impl Emitter<'_> {
     fn backdrop(&mut self, placement: Placement<'_>) {
         let Placement {
             slide,
-            slot,
             region,
             at: (slide_index, region_index),
         } = placement;
-        let image = region.blocks.first().and_then(|position| {
-            slide
-                .blocks
-                .get(*position)
-                .and_then(|block| match &block.body {
-                    BlockBody::Image(image) => Some(image),
-                    BlockBody::Heading(_)
-                    | BlockBody::Paragraph(_)
-                    | BlockBody::List(_)
-                    | BlockBody::Code(_)
-                    | BlockBody::Quote(_)
-                    | BlockBody::Table(_) => None,
-                })
-        });
-        let Some(image) = image else {
+        let slot = region.slot();
+        let Some(BlockBody::Image(image)) = region.blocks().first().map(|block| &block.body) else {
             self.internal(format!(
                 "slide {} binds the backdrop `{}` to something other than one image",
                 slide.number, slot.name
@@ -548,27 +515,20 @@ impl Emitter<'_> {
     }
 
     fn region(&mut self, placement: Placement<'_>) {
-        if placement.slot.layer == Layer::Back {
+        if placement.region.slot().layer == Layer::Back {
             self.backdrop(placement);
             return;
         }
         let Placement {
-            slide,
-            slot,
             region,
             at: (slide_index, region_index),
+            ..
         } = placement;
-        let sole = region.blocks.len() == 1;
+        let slot = region.slot();
+        let sole = region.blocks().len() == 1;
         let mut parts = Vec::new();
         let mut pictures = 0_usize;
-        for position in &region.blocks {
-            let Some(block) = slide.blocks.get(*position) else {
-                self.internal(format!(
-                    "slide {} binds block {position}, which it lacks",
-                    slide.number
-                ));
-                continue;
-            };
+        for &block in region.blocks() {
             let placed = ExpectedBox {
                 slide: slide_index,
                 holds: Held::Block(region_index, parts.len()),
@@ -1199,60 +1159,61 @@ impl Emitter<'_> {
 /// # Errors
 ///
 /// Returns the diagnostics of the first stage that fails.
-pub fn compose(deck: &Deck, theme: &Theme) -> Result<(BoundDeck, Emitted), Vec<Diagnostic>> {
+pub fn compose<'deck, 'theme>(
+    deck: &'deck Deck,
+    theme: &'theme Theme,
+) -> Result<(BoundDeck<'deck, 'theme>, Emitted), Vec<Diagnostic>> {
     let bound = crate::bind::bind(deck, theme)?;
-    let emitted = typst_source(theme, deck, &bound)?;
+    let emitted = bound.typst_source()?;
     Ok((bound, emitted))
 }
 
-/// The Typst source of `bound`, what the adapter must read back, and the files the source names.
-///
-/// # Errors
-///
-/// Returns internal diagnostics when the binding names a master, slot, block, style, or color the theme or deck lacks.
-pub fn typst_source(
-    theme: &Theme,
-    deck: &Deck,
-    bound: &BoundDeck,
-) -> Result<Emitted, Vec<Diagnostic>> {
-    let mut emitter = Emitter {
-        theme,
-        deck,
-        source: String::new(),
-        expected: Expected::default(),
-        shown_fields: Vec::new(),
-        assets: Vec::new(),
-        files: Vec::new(),
-        errors: Vec::new(),
-    };
-    emitter.preamble();
-    for (position, slide) in bound.slides.iter().enumerate() {
-        if position > 0 {
-            emitter.push("#pagebreak()\n");
+impl BoundDeck<'_, '_> {
+    /// Emit the Typst source, expected measurements, and assets for the bound slides.
+    ///
+    /// # Errors
+    ///
+    /// Returns internal diagnostics if the emitter cannot place the binding or a count exceeds the adapter's range.
+    pub fn typst_source(&self) -> Result<Emitted, Vec<Diagnostic>> {
+        let mut emitter = Emitter {
+            theme: self.theme(),
+            deck: self.deck(),
+            source: String::new(),
+            expected: Expected::default(),
+            shown_fields: Vec::new(),
+            assets: Vec::new(),
+            files: Vec::new(),
+            errors: Vec::new(),
+        };
+        emitter.preamble();
+        for (position, slide) in self.slides().iter().enumerate() {
+            if position > 0 {
+                emitter.push("#pagebreak()\n");
+            }
+            emitter.slide(slide);
         }
-        emitter.slide(slide);
-    }
-    match u32::try_from(bound.slides.len()) {
-        Ok(slides) => emitter.expected.slides = slides,
-        Err(_beyond) => emitter.internal(String::from(
-            "the deck holds more slides than the adapter counts",
-        )),
-    }
-    if emitter.errors.is_empty() {
-        Ok(Emitted {
-            source: TypstSource(emitter.source),
-            expected: emitter.expected,
-            assets: emitter.assets,
-            files: emitter.files,
-        })
-    } else {
-        Err(emitter.errors)
+        match u32::try_from(self.slides().len()) {
+            Ok(slides) => emitter.expected.slides = slides,
+            Err(_beyond) => emitter.internal(String::from(
+                "the deck holds more slides than the adapter counts",
+            )),
+        }
+        if emitter.errors.is_empty() {
+            Ok(Emitted {
+                source: TypstSource(emitter.source),
+                expected: emitter.expected,
+                assets: emitter.assets,
+                files: emitter.files,
+            })
+        } else {
+            Err(emitter.errors)
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AssetOrigin, DECK_ASSET_PREFIX, bleed, typst_source};
+    use super::{AssetOrigin, DECK_ASSET_PREFIX, bleed};
     use crate::bind::bind;
     use crate::diagnostic::Diagnostic;
     use crate::ir::{
@@ -1437,8 +1398,7 @@ mod tests {
                 head: Head::default(),
                 slides: vec![slide(1, None, blocks)],
             };
-            let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound).unwrap();
+            let (_, emitted) = super::compose(&deck, &theme).unwrap();
             let source = emitted.source.as_str();
             assert_eq!(
                 source.contains("let parts(picture-height)"),
@@ -1458,6 +1418,7 @@ mod tests {
         let deck = sample();
         let (bound, emitted) = super::compose(&deck, &theme).unwrap();
         assert_eq!(bound, bind(&deck, &theme).unwrap());
+        assert_eq!(bound.typst_source().unwrap(), emitted);
         let source = emitted.source.as_str();
         assert!(source.contains("lang: \"ja\""), "{source}");
         assert!(source.contains("<sivi-slide-0>"), "{source}");
@@ -1513,8 +1474,8 @@ mod tests {
     fn a_reused_file_is_independent_of_the_width_of_its_first_slot() {
         let deck = sample();
         let files = |theme: &Theme| {
-            let bound = bind(&deck, theme).unwrap();
-            typst_source(theme, &deck, &bound).unwrap().assets
+            let (_, emitted) = super::compose(&deck, theme).unwrap();
+            emitted.assets
         };
         let mut page = theme();
         let expected = files(&page);
@@ -1584,8 +1545,7 @@ mod tests {
         if let Some(first) = hero_deck.slides.first_mut() {
             first.master = Some(crate::theme::fixture::id("hero"));
         }
-        let bound = bind(&hero_deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &hero_deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&hero_deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let backdrop = source.find("fit: \"cover\"").unwrap();
         let rect = source
@@ -1623,8 +1583,7 @@ mod tests {
     fn the_source_keeps_author_text_in_literals_and_spells_every_block() {
         let theme = theme();
         let deck = sample();
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"say \\\"hi\\\" #no\")"), "{source}");
         assert!(!source.contains("\n#no"), "{source}");
@@ -1651,8 +1610,7 @@ mod tests {
     #[test]
     fn the_content_of_each_region_goes_down_under_a_label_where_no_height_cuts_it() {
         let (theme, deck) = (theme(), sample());
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let uncut = "block(width: 400.000pt, height: 1000000000.000pt, {\n  let parts";
         assert_eq!(source.matches(uncut).count(), 3, "{source}");
@@ -1663,8 +1621,7 @@ mod tests {
     #[test]
     fn the_blocks_and_the_list_item_take_the_width_of_their_container() {
         let (theme, deck) = (theme(), sample());
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let blocks = source.matches("[#block(width: 100%, ").count();
         assert_eq!(blocks, 6, "{source}");
@@ -1684,8 +1641,7 @@ mod tests {
     #[test]
     fn a_decor_goes_down_under_a_label_over_the_middle_of_its_box() {
         let (theme, deck) = (theme(), sample());
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let uncut =
             "block(width: 400.000pt, height: 1000000000.000pt, {\n  let drawn = { set text(";
@@ -1714,8 +1670,7 @@ mod tests {
                 field,
             });
         }
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let (first, second) = emitted.source.as_str().split_once("#pagebreak()").unwrap();
         for (source, repeats) in [(first, 0), (second, 2)] {
             assert_eq!(source.matches("par(text(\"Local sample\"))").count(), 2);
@@ -1776,8 +1731,7 @@ mod tests {
                 accepts: BlockKindSet::EMPTY.with(crate::ir::BlockKind::Image),
                 ..slot("backdrop")
             });
-            let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound).unwrap();
+            let (_, emitted) = super::compose(&deck, &theme).unwrap();
             let label = |held| emitted.expected.find(SlideIndex(0), held).unwrap().0;
             assert_eq!(label(first), BoxIndex(0));
             let positions = order.into_iter().map(|held| {
@@ -1796,8 +1750,7 @@ mod tests {
     #[test]
     fn a_page_number_takes_the_alignment_of_its_decor_and_not_of_its_text_style() {
         let (theme, deck) = (theme(), sample());
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let held = ["1", "2"].map(|number| {
             let line = alloc::format!("set align(right); par(text(\"p. {number}\"))");
@@ -1848,8 +1801,7 @@ mod tests {
                 }))],
             )],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(
             source.contains(
@@ -1885,8 +1837,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![body])],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"one two\")"));
         assert!(!source.contains("show raw.line:"));
@@ -1910,8 +1861,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![first, second])],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"first \")"));
         assert!(source.contains("text(\"middle \")"));
@@ -1938,8 +1888,7 @@ mod tests {
                 head: Head::default(),
                 slides: vec![slide(1, None, vec![code])],
             };
-            let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound).unwrap();
+            let (_, emitted) = super::compose(&deck, &theme).unwrap();
             let declared = emitted
                 .expected
                 .boxes
@@ -1975,8 +1924,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![body])],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let content = super::lit("  a b\n\n\tc\u{a0}\n");
         let source = emitted.source.as_str();
         assert!(source.contains(&content));
@@ -2028,8 +1976,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![code(), code()])],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(
             source.contains("fill: rgb(\"#f8f8f2\")); set par(leading: 6.300pt, "),
@@ -2062,8 +2009,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![block(body)])],
         };
-        let bound = bind(&deck, &theme)?;
-        typst_source(&theme, &deck, &bound)
+        super::compose(&deck, &theme).map(|(_, emitted)| emitted)
     }
 
     fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
@@ -2249,8 +2195,7 @@ mod tests {
                 }))],
             )],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         assert!(
             emitted
                 .source
@@ -2262,8 +2207,9 @@ mod tests {
     }
 
     #[test]
-    fn a_binding_the_theme_cannot_place_is_an_internal_error() {
-        let theme = theme();
+    fn a_slot_without_its_text_style_is_an_internal_error() {
+        let mut theme = theme();
+        theme.text.clear();
         let deck = Deck {
             head: Head::default(),
             slides: vec![slide(
@@ -2274,9 +2220,8 @@ mod tests {
                 }))],
             )],
         };
-        let mut bound = bind(&deck, &theme).unwrap();
-        bound.slides[0].master = 9;
-        let errors = typst_source(&theme, &deck, &bound).unwrap_err();
+        let bound = bind(&deck, &theme).unwrap();
+        let errors = bound.typst_source().unwrap_err();
         assert_eq!(errors[0].code, crate::diagnostic::Code::Internal);
     }
 }

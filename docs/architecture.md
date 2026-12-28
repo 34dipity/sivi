@@ -7,18 +7,49 @@ When content does not fit, the compiler never shrinks or splits it; it reports a
 
 ## Pipeline
 
+A build that targets a file writes the PDF only after the layout checks pass.
+
 ```text
-deck text ─ scan + parse ─> Deck ─ deck and front matter rules ─> Slides
-          ─ emit::compose(&Deck, &Theme) ─> (BoundDeck, Emitted)
-          ─ sivi_typst::compile_and_measure ─> Measurement
-          ─ report::diagnose(&Theme, &BoundDeck, &Measurement) ─> Report
-          ─ (no errors) sivi_typst::pdf ─> PdfBytes ─ publish ─> deck.pdf
+deck bytes ─ sivi_markdown::parse ─> Parsed ─> Deck
+deck + theme ─ emit::compose ─> (BoundDeck, Emitted)
+source + assets + fonts ─ sivi_typst::compile ─> Compiled
+document + expected boxes ─ sivi_typst::measure ─> Measurement
+binding + Measured ─ BoundDeck::diagnose ─> Vec<Diagnostic>
+document + PDF settings ─ sivi_typst::export ─> PDF bytes ─ publish ─> deck.pdf
 ```
 
-Every arrow without a crate name is a pure function of `sivi-core`.
-The adapters read files, run Typst, and write the PDF; they turn every fact into a value before the core sees it.
+The [binding](adr/bindings-borrow-the-deck-and-theme.md) borrows the deck and theme for one build.
+Each slide keeps its master, and each region keeps its slot and the blocks it holds in reading order.
+Rust callers can emit the same source again with `bound.typst_source()`.
+The layout check takes the expected boxes and the measurement together in `Measured`.
+The preview keeps the compiled document and the measurements.
+The binding ends with the build.
+
+The core receives data from the adapters and returns its decisions as values.
+The adapters read files, run Typst, and write the PDF.
 `Expected` lists the markers and the labelled boxes that the adapter must read back, so a missing one is an error and never a silent "fits".
 `Measurement` names the box that holds each item, and the report compares the item with that box alone.
+
+### Rust API for a bound deck
+
+Methods on the binding replace the free functions `emit::typst_source` and `report::diagnose`.
+Follow the references to inspect each selection in order.
+Use `&slide.regions` to visit the slots of a borrowed slide.
+
+```text
+bound
+├─ deck()      → &Deck
+├─ theme()     → &Theme
+└─ slides()    → &[BoundSlide]
+   ├─ source() → &Slide
+   ├─ master() → &Master
+   └─ regions  → Vec<BoundRegion>
+      ├─ slot()   → &Slot
+      └─ blocks() → &[&Block]
+```
+
+Measurement labels identify positions within one build.
+Pair `Expected` and `Measurement` from the same emission in `Measured` before calling `bound.diagnose(measured)`.
 
 ## Crates
 

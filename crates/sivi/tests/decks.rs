@@ -907,7 +907,7 @@ fn the_source_uses_the_same_edges_for_every_family_in_the_parsed_theme() {
     for text in [sivi_theme::PLAIN, sivi_theme::STUDIO, sivi_theme::EDITORIAL] {
         let theme = sivi_theme::parse(text).unwrap();
         let (bound, emitted) = sivi_core::emit::compose(&deck, &theme).unwrap();
-        assert_eq!(bound.slides.len(), deck.slides.len());
+        assert_eq!(bound.slides().len(), deck.slides.len());
         let source = emitted.source.as_str();
         assert!(source.contains("top-edge: 0.88em, bottom-edge: -0.12em"));
         assert!(!source.contains("top-edge: \"ascender\""));

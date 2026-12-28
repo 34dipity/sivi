@@ -175,8 +175,7 @@ fn masters(theme: &Theme) -> Result<Vec<&Master>> {
     let text = sivi::io::read(&PathBuf::from(DECKS).join(SHARED).join("deck.md"))?;
     let deck = sivi_markdown::parse(&text).deck.context(SHARED)?;
     let bound = bind(&deck, theme).map_err(|faults| anyhow!("{faults:?}"))?;
-    let master = |slide: &BoundSlide| theme.masters.get(slide.master).context(slide.master);
-    bound.slides.iter().map(master).collect()
+    Ok(bound.slides().iter().map(BoundSlide::master).collect())
 }
 
 /// Whether `item` lies in `region`, whose sides a shape passes by `free` at most.
