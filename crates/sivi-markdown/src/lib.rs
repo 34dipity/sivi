@@ -8,7 +8,7 @@ pub mod scanner;
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
 use sivi_core::front_matter;
 use sivi_core::ir::{Deck, Slide};
-use sivi_core::span::Span;
+use sivi_core::span::{Span, line_end_offsets};
 use sivi_core::text::Identifier;
 
 /// The most bytes a deck may hold.
@@ -34,9 +34,9 @@ fn limit_exceeded(what: &str, size: usize, limit: usize) -> Diagnostic {
 }
 
 fn not_utf8(text: &[u8], valid_up_to: usize) -> Diagnostic {
-    let line = text
-        .get(..valid_up_to)
-        .map_or(1, |prefix| prefix.split(|byte| *byte == b'\n').count());
+    let line = text.get(..valid_up_to).map_or(1, |prefix| {
+        line_end_offsets(prefix).count().saturating_add(1)
+    });
     Diagnostic::new(Code::NotUtf8, String::from("the deck is not UTF-8"))
         .at(
             Span::line(line, 1),
@@ -180,6 +180,34 @@ mod tests {
 
     fn codes(parsed: &Parsed) -> Vec<Code> {
         parsed.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn line_endings_move_neither_a_code_fence_nor_the_next_slide() {
+        let source = "---\nlang: ja\ndefault_master: blank\n---\n~~~\n\t円\n---\n~~~\n\n---\nid: two\n---\n二";
+        let expected = parse(source.as_bytes());
+        assert_eq!(expected.deck.as_ref().unwrap().slides.len(), 2);
+        for ending in ["\r", "\r\n", "\n"] {
+            let mut bytes = source.replace('\n', ending).into_bytes();
+            assert_eq!(parse(&bytes), expected);
+            let offset = bytes.len();
+            bytes.push(0xff);
+            let invalid = parse(&bytes);
+            let label = invalid.diagnostics[0].primary.as_ref().unwrap();
+            assert_eq!(label.span.start.line, 13);
+            assert!(label.text.ends_with(&offset.to_string()));
+        }
+        let invalid = parse(b"\r\r\n\n\xff");
+        assert_eq!(
+            invalid.diagnostics[0]
+                .primary
+                .as_ref()
+                .unwrap()
+                .span
+                .start
+                .line,
+            4
+        );
     }
 
     #[test]
