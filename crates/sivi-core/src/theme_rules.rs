@@ -249,6 +249,15 @@ mod proofs {
         pitch >= face
     }
 
+    pub(super) fn spec_covers(height: Thousandths, top: super::Edge, bottom: super::Edge) -> bool {
+        let scale = |x: u16, y: u16| u64::from(x).wrapping_mul(u64::from(y));
+        let up = scale(top.units, bottom.em);
+        let down = scale(bottom.units, top.em);
+        let need = up.wrapping_add(down).wrapping_mul(1000);
+        let pitch = i128::from(height.0).wrapping_mul(i128::from(scale(top.em, bottom.em)));
+        pitch >= i128::from(need)
+    }
+
     #[cfg(kani)]
     #[kani::proof]
     #[kani::unwind(6)]
@@ -307,6 +316,22 @@ mod proofs {
             descender,
             units_per_em
         ));
+    }
+
+    #[cfg(kani)]
+    #[kani::proof]
+    fn the_pitch_covers_both_edges_at_their_own_scales() {
+        let height = Thousandths(kani::any());
+        let edge = || super::Edge {
+            units: kani::any(),
+            em: kani::any(),
+        };
+        let (top, bottom) = (edge(), edge());
+        kani::assume(top.em != 0 && bottom.em != 0);
+        let fits = super::covers(height, top, bottom);
+        assert_eq!(fits, spec_covers(height, top, bottom));
+        kani::cover!(fits);
+        kani::cover!(!fits);
     }
 
     #[cfg(kani)]
@@ -491,6 +516,24 @@ mod tests {
         }
         assert!(!fits(1000, &[(0, 0, 0)]));
         assert!(fits(i64::MAX, &[(i16::MIN, i16::MAX, u16::MAX)]));
+    }
+
+    #[test]
+    fn the_wide_reference_agrees_at_both_mixed_scale_boundaries() {
+        let top = super::Edge {
+            units: 1819,
+            em: 2048,
+        };
+        let bottom = super::Edge {
+            units: 257,
+            em: 1000,
+        };
+        for value in [i64::MIN, -1, 0, 1145, 1146, i64::MAX] {
+            let height = Thousandths(value);
+            let expected = proofs::spec_covers(height, top, bottom);
+            assert_eq!(expected, value >= 1146);
+            assert_eq!(super::covers(height, top, bottom), expected);
+        }
     }
 
     #[test]
