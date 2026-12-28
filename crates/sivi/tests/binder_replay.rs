@@ -34,10 +34,7 @@ fn slot(
         accepts,
         required: false,
         follows,
-        capacity: Capacity {
-            blocks,
-            ..Capacity::default()
-        },
+        capacity: Capacity::default().with_max_blocks(blocks),
     }
 }
 
@@ -469,7 +466,7 @@ fn check_probe(text: &str) -> Result<()> {
         "the real binder must refuse the final block at capacity"
     );
     for slot in &mut slots {
-        slot.capacity.blocks = None;
+        slot.capacity = slot.capacity.with_max_blocks(None);
     }
     ensure!(
         step(&slots, before, read)
@@ -503,5 +500,10 @@ fn the_probe_trace_ends_in_a_state_the_binder_never_reaches() -> Result<()> {
             path.display()
         )
     })?;
+    ensure!(
+        synthetic().map(|slot| slot.capacity.max_blocks())
+            == [None, None, Some(2), Some(1), Some(2)],
+        "the synthetic master must match the block limits in the model"
+    );
     check_probe(&text)
 }

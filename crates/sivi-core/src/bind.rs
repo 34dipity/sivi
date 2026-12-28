@@ -703,10 +703,7 @@ mod tests {
             },
             Slot {
                 follows: Some(id("body")),
-                capacity: Capacity {
-                    blocks: Some(1),
-                    ..Capacity::default()
-                },
+                capacity: Capacity::default().with_max_blocks(Some(1)),
                 ..slot("caption")
             },
             Slot {
@@ -928,10 +925,7 @@ mod tests {
         let mut theme = tiny();
         let mut narrow = master("narrow", &[]);
         narrow.slots = vec![Slot {
-            capacity: Capacity {
-                blocks: Some(1),
-                ..Capacity::default()
-            },
+            capacity: Capacity::default().with_max_blocks(Some(1)),
             ..slot("only")
         }];
         theme.masters.push(narrow);
@@ -973,7 +967,7 @@ mod tests {
     #[test]
     fn a_slot_names_the_block_limit_and_the_depth_of_a_list() {
         let mut body = slot("body");
-        body.capacity.blocks = Some(1);
+        body.capacity = body.capacity.with_max_blocks(Some(1));
         body.capacity.depth = Some(1);
         let full = "slot `body` has reached its `max_blocks` limit of 1";
         let deep = "slot `body` sets `max_depth` to 1, but the list has depth 2";
@@ -1225,7 +1219,7 @@ mod tests {
         let mut flow = right.clone();
         flow.binds = Binding::Flow;
         flow.name = id("flow");
-        flow.capacity.blocks = Some(1);
+        flow.capacity = flow.capacity.with_max_blocks(Some(1));
         split.slots = vec![flow, left, right];
         theme.masters.push(split);
         let section = heading(2, HeadingLevel::Section);
@@ -1280,10 +1274,8 @@ mod tests {
         let mut limited = master("limited", &[]);
         let mut body = slot("body");
         body.accepts = body.accepts.with(BlockKind::List);
-        body.capacity = Capacity {
-            blocks: Some(1),
-            depth: Some(2),
-        };
+        body.capacity = body.capacity.with_max_blocks(Some(1));
+        body.capacity.depth = Some(2);
         limited.slots.push(body);
         theme.masters.push(limited);
         let error = |blocks| {
@@ -1323,7 +1315,8 @@ mod tests {
             let mut target = slot("target");
             target.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
             target.binds = Binding::Section(1);
-            target.capacity = Capacity { blocks, depth };
+            target.capacity = target.capacity.with_max_blocks(blocks);
+            target.capacity.depth = depth;
             only.slots.push(target);
             theme.masters = vec![only];
             let rejected = |parts| {
@@ -1377,14 +1370,15 @@ mod tests {
             error(&theme).helps,
             ["add a block the slot accepts: paragraph"]
         );
-        theme.masters[0].slots[0].capacity.blocks = Some(0);
+        theme.masters[0].slots[0].capacity =
+            theme.masters[0].slots[0].capacity.with_max_blocks(Some(0));
         assert_eq!(
             error(&theme).helps,
             ["change slot `body` in the theme so it can hold at least one content block"]
         );
         let section = &mut theme.masters[0].slots[0];
         section.binds = Binding::Section(1);
-        section.capacity.blocks = None;
+        section.capacity = section.capacity.with_max_blocks(None);
         section.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
         let diagnosed = error(&theme);
         assert_eq!(diagnosed.code, Code::RequiredSlotEmpty);

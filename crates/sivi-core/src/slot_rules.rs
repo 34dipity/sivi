@@ -249,10 +249,7 @@ mod tests {
             accepts,
             required: false,
             follows,
-            capacity: Capacity {
-                blocks,
-                ..Capacity::default()
-            },
+            capacity: Capacity::default().with_max_blocks(blocks),
         }
     }
 
@@ -291,6 +288,7 @@ mod tests {
         assert_eq!(admits(slot, 0, deep), Err(Refusal::Capacity));
         let fine = BlockFacts::new(BlockKind::List, 2);
         assert_eq!(admits(slot, 1, fine), Ok(()));
+        assert_eq!(admits(slot, 2, fine), Err(Refusal::Capacity));
         for (filled, facts) in [(0, deep), (2, fine), (0, block(BlockKind::Code)), (1, fine)] {
             proofs::spec_admits(slot, filled, facts);
         }
