@@ -67,12 +67,31 @@ fn variants<'a>(theme: &'a Theme, name: &StyleName, style: &'a TextStyle) -> Has
     runs
 }
 
+/// Solid fills reach the edges of the line box even where a face has shorter letters.
+fn solid_box(inline: &sivi_core::theme::InlineStyles) -> Option<(i16, i16, u16)> {
+    let sivi_core::theme::InlineStyles {
+        emphasis,
+        strong,
+        code,
+        link,
+        mark,
+    } = inline;
+    [emphasis, strong, code, link, mark]
+        .iter()
+        .any(|run| run.background.is_some())
+        .then_some((-120, 880, 1000))
+}
+
 /// One diagnostic per style whose baseline distance cannot hold the sample.
 #[must_use]
 pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
-    let mut check = |name: String, size: Length, pitch, runs: HashSet<Run<'_>>| {
-        let mut samples = Vec::new();
+    let mut check = |name: String,
+                     size: Length,
+                     pitch,
+                     runs: HashSet<Run<'_>>,
+                     background: Option<(i16, i16, u16)>| {
+        let mut samples = Vec::from_iter(background);
         let mut families = std::collections::BTreeSet::new();
         for (stack, weight, italic) in runs {
             for family in stack.families().chain(&theme.typography.fallback) {
@@ -95,7 +114,7 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
                     format!("the line pitch of `{name}` is too small"),
                 )
                 .note(String::from(
-                    "the pitch must fit one em and the full height of the ÉÅÇgj国 sample across the font families",
+                    "the pitch must fit one em, the ÉÅÇgj国 sample across the font families, and any solid inline background",
                 ))
                 .note(description)
                 .help(String::from(if samples_fit(Thousandths::ONE, &samples) {
@@ -106,9 +125,16 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
             );
         }
     };
+    let background = solid_box(&theme.inline);
     for (name, style) in &theme.text {
         let runs = variants(theme, name, style);
-        check(format!("text.{name}"), style.size, style.line_height, runs);
+        check(
+            format!("text.{name}"),
+            style.size,
+            style.line_height,
+            runs,
+            background,
+        );
     }
     let code = &theme.code;
     let mut runs = HashSet::from([(&code.font, 400, false)]);
@@ -119,7 +145,13 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
             (&code.font, 700, true),
         ]);
     }
-    check(String::from("code"), code.size, code.line_height, runs);
+    check(
+        String::from("code"),
+        code.size,
+        code.line_height,
+        runs,
+        None,
+    );
     errors
 }
 
@@ -127,6 +159,34 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
 mod tests {
     use super::bundled_faces;
     use sivi_core::theme::Thousandths;
+
+    #[test]
+    fn solid_inline_fills_clear_low_descenders_and_high_accents() {
+        use sivi_core::theme::{InlineStyles, Mark};
+        let mut styles = sivi_theme::parse(sivi_theme::PLAIN).unwrap().inline;
+        let color = styles.code.background.take().unwrap();
+        let check = |style: &InlineStyles, bounds, height| {
+            let mut sample = vec![bounds];
+            sample.extend(super::solid_box(style));
+            super::samples_fit(Thousandths(height), &sample)
+        };
+        assert!(check(&styles, (-200, 800, 1000), 1000));
+        let marks: [fn(&mut InlineStyles) -> &mut Mark; 5] = [
+            |s| &mut s.code,
+            |s| &mut s.strong,
+            |s| &mut s.emphasis,
+            |s| &mut s.link,
+            |s| &mut s.mark,
+        ];
+        for mark in marks {
+            let mut fills = styles.clone();
+            mark(&mut fills).background = Some(color.clone());
+            assert!(!check(&fills, (-200, 800, 1000), 1079));
+            assert!(check(&fills, (-200, 800, 1000), 1080));
+            assert!(!check(&fills, (-80, 920, 1000), 1039));
+            assert!(check(&fills, (-80, 920, 1000), 1040));
+        }
+    }
 
     #[test]
     fn an_inline_face_and_a_fallback_can_raise_the_pitch_a_line_needs() {
