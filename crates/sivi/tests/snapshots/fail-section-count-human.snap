@@ -9,6 +9,6 @@ error[E0305]: this `##` opens section 3, but master `comparison` has 2 section s
    | ^^^^^^^^^ this heading opens one section too many
    |
    = note: slide 1, master `comparison`
-   = help: use a master with 3 section slots, or merge this section into the one before
+   = help: remove the extra `##` heading or move the section to another slide
 
 error: aborting due to 1 errors

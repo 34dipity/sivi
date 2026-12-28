@@ -9,7 +9,7 @@ error[E0307]: a `#` heading may only open the slide
   | ^^^^^^^^^^^^^^^^^^ this heading comes after other content
   |
   = note: slide 1, master `bullets`
-  = help: move the heading to the top of the slide, or make it a `##` section heading
+  = help: move the heading to the top of the slide
 
 error[E0304]: slot `title` of master `bullets` is required but holds nothing
  --> ../../fixtures/decks/fail-title-position/deck.md:7:1
