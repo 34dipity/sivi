@@ -4,7 +4,7 @@ expression: rows
 ---
 1 shape 60000 120000 48000 6000 fill #5ef2c2
 1 text 60728 247304 195440 46872 fill #f3f4f8 "Studio"
-1 text 61128 315792 534936 22512 fill #9aa0b4 "Zen Kaku Gothic New and Montserrat on deep navy"
+1 text 61128 323792 534936 22512 fill #9aa0b4 "Zen Kaku Gothic New and Montserrat on deep navy"
 1 text 60468 447484 26262 13428 fill #9aa0b4 "sivi"
 1 text 806886 448132 92844 12816 fill #9aa0b4 "2026-10-14"
 2 shape 60000 180000 48000 6000 fill #5ef2c2
@@ -15,14 +15,14 @@ expression: rows
 3 text 61776 165336 3720 3696 fill #f3f4f8 "•"
 3 text 97728 159792 401496 17592 fill #f3f4f8 "A dark canvas with one electric accent"
 3 text 61776 203736 3720 3696 fill #f3f4f8 "•"
-3 shape 97272 194400 77064 24000 fill #ffd16673
+3 shape 97272 198192 77064 17592 fill #ffd16673
 3 text 99288 198192 73248 17592 fill #f3f4f8 "Marked"
 3 text 182832 198192 125016 22320 fill #f3f4f8 " phrases and "
 3 text 318144 199320 43512 16464 fill #5ef2c2 "mint"
 3 text 370416 198192 96624 22320 fill #f3f4f8 " emphasis"
 3 text 61776 242136 3720 3696 fill #f3f4f8 "•"
 3 text 99288 236592 261456 22512 fill #f3f4f8 "Numbers set huge on the "
-3 shape 368592 229440 129600 31680 fill #171b2e
+3 shape 368592 232800 129600 24000 fill #171b2e
 3 text 370632 237000 125640 17160 fill #f3f4f8 "statement"
 3 text 506688 238200 71208 15984 fill #f3f4f8 " master"
 4 text 888822 502240 10908 12600 fill #9aa0b4 "4"

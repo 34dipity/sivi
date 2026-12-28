@@ -3,7 +3,7 @@ source: crates/sivi/tests/geometry.rs
 expression: rows
 ---
 1 text 64758 244396 146414 41860 fill #111111 "Blank"
-1 text 60293 301198 535348 22781 fill #6a6a6a "A white page and black ink, nothing else"
+1 text 60293 307198 535348 22781 fill #6a6a6a "A white page and black ink, nothing else"
 2 text 62109 239638 104766 40782 fill #111111 "One"
 3 text 61758 105997 588847 37969 fill #111111 "Only what the deck writes"
 3 text 62402 165354 5286 5286 fill #111111 "•"
@@ -11,7 +11,7 @@ expression: rows
 3 text 62402 201354 5286 5286 fill #111111 "•"
 3 text 102340 193198 113566 20930 fill #111111 "No fields"
 3 text 62402 237354 5286 5286 fill #111111 "•"
-3 shape 100078 228003 98637 24000 fill #ffe98a99
+3 shape 100078 229198 98637 20930 fill #ffe98a99
 3 text 102281 229198 94125 20930 fill #111111 "Marked"
 3 text 207105 229198 134192 20930 fill #111111 " words and "
 3 text 352324 229198 113789 21012 fill #111111 "stressed"

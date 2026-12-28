@@ -4,7 +4,7 @@ expression: rows
 ---
 1 text 64313 186796 674601 45563 fill #1f1f1f "Every master of the plain "
 1 text 60469 244396 166898 42024 fill #1f1f1f "theme"
-1 text 60293 301198 608098 22781 fill #5f6368 "A deck that passes through each master once"
+1 text 60293 307198 608098 22781 fill #5f6368 "A deck that passes through each master once"
 1 text 60896 446444 29787 15134 fill #5f6368 "sivi"
 1 text 779739 446101 118407 15512 fill #5f6368 "2026-10-13"
 2 text 888073 500435 10152 14853 fill #5f6368 "2"
@@ -17,7 +17,7 @@ expression: rows
 3 text 100371 193198 293789 22781 fill #1f1f1f "The second point with "
 3 text 406031 193198 121711 22781 fill #0b57d0 "emphasis"
 3 text 538441 193198 45762 20930 fill #1f1f1f " and "
-3 shape 594516 188640 57600 31680 fill #f3f5f7
+3 shape 594516 192000 57600 24000 fill #f3f5f7
 3 text 596628 195600 53472 17760 fill #1f1f1f "code"
 3 text 100078 239429 12000 1148 fill #1f1f1f "–"
 3 text 142371 229198 194449 22781 fill #1f1f1f "A nested point"
