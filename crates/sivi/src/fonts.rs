@@ -114,7 +114,11 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
                 .note(String::from(
                     "the pitch must fit one em and the full height of ÉÅÇgj国 across the font families",
                 ))
-                .help(String::from("raise `line_height` in the theme")),
+                .help(String::from(if samples_fit(Thousandths::ONE, &samples) {
+                    "set `line_height` to at least 1 in the theme"
+                } else {
+                    "raise `line_height` in the theme"
+                })),
             );
         }
     };
@@ -157,6 +161,21 @@ mod tests {
         assert_eq!(super::tight_lines(&plain, &fonts).len(), 1);
         plain.inline.code.font = None;
         assert_eq!(super::tight_lines(&plain, &fonts), Vec::new());
+    }
+
+    #[test]
+    fn the_one_em_help_applies_only_if_one_em_holds_the_sample() {
+        let fonts = sivi_typst::fonts::LoadedFonts::bundled();
+        let mut plain = sivi_theme::parse(sivi_theme::PLAIN).unwrap();
+        plain.text[0].1.line_height = Thousandths(999);
+        let raised = super::tight_lines(&plain, &fonts);
+        plain.inline.code.font = None;
+        let floor = super::tight_lines(&plain, &fonts);
+        assert_eq!(
+            floor[0].helps,
+            ["set `line_height` to at least 1 in the theme"]
+        );
+        assert_ne!(raised[0].helps, floor[0].helps);
     }
 
     #[test]

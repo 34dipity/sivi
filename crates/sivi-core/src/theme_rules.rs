@@ -144,34 +144,12 @@ pub fn samples_fit(height: Thousandths, faces: &[(i16, i16, u16)]) -> bool {
     covers(height, top, bottom)
 }
 
-/// Whether a line pitch of `line_height` times the size covers the face's natural line box.
-///
-/// The box is `ascender - descender` font units of `units_per_em`, so the size cancels out.
-#[must_use]
-pub fn line_box_fits(
-    line_height: Thousandths,
-    ascender: i16,
-    descender: i16,
-    units_per_em: u16,
-) -> bool {
-    let pitch = line_height.0.checked_mul(i64::from(units_per_em));
-    let face = i64::from(ascender)
-        .checked_sub(i64::from(descender))
-        .and_then(|box_units| box_units.checked_mul(THOUSAND));
-    match (pitch, face) {
-        (Some(pitch), Some(face)) => pitch >= face,
-        (None, _) | (_, None) => false,
-    }
-}
-
 /// The properties Kani proves for every short master and the tests check over the masters they list.
 #[cfg(any(test, kani))]
 mod proofs {
     use super::{BACKDROP_BLOCKS, Thousandths};
     #[cfg(kani)]
-    use super::{
-        BackdropFault, FollowsFault, backdrop_fault, follows_fault, line_box_fits, missing_section,
-    };
+    use super::{BackdropFault, FollowsFault, backdrop_fault, follows_fault, missing_section};
     use crate::ir::BlockKind;
     use crate::theme::{Binding, BlockKindSet};
 
@@ -235,20 +213,6 @@ mod proofs {
         in_range && ends
     }
 
-    /// The line box inequality, over integers wide enough never to overflow.
-    pub(super) fn spec_line_box(
-        line_height: Thousandths,
-        ascender: i16,
-        descender: i16,
-        units_per_em: u16,
-    ) -> bool {
-        let pitch = i128::from(line_height.0).wrapping_mul(i128::from(units_per_em));
-        let face = i128::from(ascender)
-            .wrapping_sub(i128::from(descender))
-            .wrapping_mul(i128::from(super::THOUSAND));
-        pitch >= face
-    }
-
     pub(super) fn spec_covers(height: Thousandths, top: super::Edge, bottom: super::Edge) -> bool {
         let scale = |x: u16, y: u16| u64::from(x).wrapping_mul(u64::from(y));
         let up = scale(top.units, bottom.em);
@@ -290,32 +254,6 @@ mod proofs {
         kani::cover!(fault.is_none() && slice.iter().any(Option::is_some));
         kani::cover!(matches!(fault, Some(FollowsFault::Cycle(_))));
         kani::cover!(matches!(fault, Some(FollowsFault::Unknown(_))));
-    }
-
-    #[cfg(kani)]
-    #[kani::proof]
-    fn a_line_box_fits_exactly_when_the_pitch_covers_the_face() {
-        let line_height = Thousandths(kani::any());
-        let ascender: i16 = kani::any();
-        let descender: i16 = kani::any();
-        let units_per_em: u16 = kani::any();
-        kani::assume(line_height.0 >= 0 && line_height.0 <= 10 * super::THOUSAND);
-        assert_eq!(
-            line_box_fits(line_height, ascender, descender, units_per_em),
-            spec_line_box(line_height, ascender, descender, units_per_em)
-        );
-        kani::cover!(line_box_fits(
-            line_height,
-            ascender,
-            descender,
-            units_per_em
-        ));
-        kani::cover!(!line_box_fits(
-            line_height,
-            ascender,
-            descender,
-            units_per_em
-        ));
     }
 
     #[cfg(kani)]
@@ -377,8 +315,8 @@ mod proofs {
 #[cfg(test)]
 mod tests {
     use super::{
-        BackdropFault, FollowsFault, Thousandths, backdrop_fault, follows_fault, line_box_fits,
-        missing_section, proofs,
+        BackdropFault, FollowsFault, Thousandths, backdrop_fault, follows_fault, missing_section,
+        proofs,
     };
     use crate::ir::BlockKind;
     use crate::theme::{Binding, BlockKindSet};
@@ -533,32 +471,6 @@ mod tests {
             let expected = proofs::spec_covers(height, top, bottom);
             assert_eq!(expected, value >= 1146);
             assert_eq!(super::covers(height, top, bottom), expected);
-        }
-    }
-
-    #[test]
-    fn a_line_box_fits_when_the_pitch_reaches_the_face() {
-        let cases = [
-            (Thousandths(1450), 880_i16, -120_i16, 1000_u16, true),
-            (Thousandths(1000), 880, -120, 1000, true),
-            (Thousandths(999), 880, -120, 1000, false),
-            (Thousandths(1200), 1800, -400, 2048, true),
-            (Thousandths(1000), 1800, -400, 2048, false),
-            (Thousandths(0), 0, 0, 1000, true),
-            (Thousandths(i64::MAX), 1, -1, 2, false),
-        ];
-        for (line_height, ascender, descender, units_per_em, expected) in cases {
-            assert_eq!(
-                line_box_fits(line_height, ascender, descender, units_per_em),
-                expected,
-                "{line_height:?} {ascender} {descender} {units_per_em}"
-            );
-            if line_height.0 < 100_000 {
-                assert_eq!(
-                    line_box_fits(line_height, ascender, descender, units_per_em),
-                    proofs::spec_line_box(line_height, ascender, descender, units_per_em)
-                );
-            }
         }
     }
 
