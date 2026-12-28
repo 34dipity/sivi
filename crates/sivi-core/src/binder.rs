@@ -44,6 +44,7 @@ pub enum Refusal {
     MissingTitle,
     LateTitle,
     SectionCount,
+    /// The section number whose heading the block needs.
     SectionRequired(u32),
     SectionKind,
     FlowKind,
@@ -55,7 +56,7 @@ pub enum Refusal {
 pub enum Step {
     /// The block went to the slot at this index.
     Bound { slot: usize, state: BindState },
-    /// The block has no place, for this reason; the state does not change.
+    /// The block failed a rule and left the state unchanged.
     Refused { reason: Refusal, state: BindState },
 }
 
@@ -144,16 +145,24 @@ fn in_section(slots: &[SlotGrammar], state: BindState, number: u32, block: Block
     }
 }
 
-/// The first section whose heading would let a block enter a slot of the right kind.
-pub(crate) fn opening_section(slots: &[SlotGrammar], block: BlockFacts) -> Option<u32> {
+/// Prefer a section that takes the block as written.
+/// Otherwise choose the least reduction in list depth, breaking ties by section number.
+fn opening_section(slots: &[SlotGrammar], block: BlockFacts) -> Option<u32> {
     slots
         .iter()
         .filter(|slot| slot.accepts.contains(block.kind))
-        .filter_map(|slot| match slot.binds {
-            Binding::Section(number) => Some(number),
-            Binding::Flow | Binding::Title | Binding::Subtitle => None,
+        .filter_map(|slot| {
+            let Binding::Section(number) = slot.binds else {
+                return None;
+            };
+            let excess = match (block.kind, slot.capacity.depth) {
+                (BlockKind::List, Some(limit)) => block.depth.saturating_sub(limit),
+                _ => 0,
+            };
+            Some((excess, number))
         })
         .min()
+        .map(|(_, number)| number)
 }
 
 /// The step for a block of the flow: the subtitle right after the title, else the slot the slot rules choose.

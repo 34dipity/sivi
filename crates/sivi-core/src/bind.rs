@@ -325,23 +325,43 @@ impl Scene<'_> {
         ))
     }
 
+    fn under_heading(&self, number: u32, read: Read<'_>) -> Diagnostic {
+        let kind = read.kind().name();
+        let diagnostic = self
+            .diagnostic(
+                Code::NoSlotForBlock,
+                format!("this {kind} block needs a section heading"),
+            )
+            .at(
+                read.block.span,
+                String::from("this block precedes the first section"),
+            )
+            .help(format!(
+                "move the block below the `##` heading for section {number}"
+            ));
+        if let Input::Block(BlockFacts {
+            kind: BlockKind::List,
+            depth,
+        }) = read.input
+            && let Some(limit) = self
+                .slots
+                .iter()
+                .find(|slot| slot.binds == Binding::Section(number))
+                .and_then(|slot| slot.capacity.depth)
+            && depth > limit
+        {
+            return diagnostic.help(format!("reduce the list depth to {limit} or less"));
+        }
+        diagnostic
+    }
+
     fn refusal(&self, state: BindState, read: Read<'_>, reason: Refusal) -> Diagnostic {
         let span = read.block.span;
         match reason {
             Refusal::MissingTitle => self.missing_title(span),
             Refusal::LateTitle => self.late_title(state, span),
             Refusal::SectionCount => self.section_count(state, span),
-            Refusal::SectionRequired(number) => {
-                let kind = read.kind().name();
-                self.diagnostic(
-                    Code::NoSlotForBlock,
-                    format!("this {kind} block needs a section heading"),
-                )
-                .at(span, String::from("this block precedes the first section"))
-                .help(format!(
-                    "move the block below the `##` heading for section {number}"
-                ))
-            }
+            Refusal::SectionRequired(number) => self.under_heading(number, read),
             Refusal::SectionKind | Refusal::FlowKind => self.no_slot(read.kind(), span),
             Refusal::Capacity => self.capacity(state, read),
         }
@@ -1091,5 +1111,36 @@ mod tests {
         assert!(missing[0].helps[0].contains("list"));
         assert!(empty[0].helps[0].contains("paragraph"));
         assert!(!empty[0].helps[0].contains("add a `##` heading"));
+    }
+
+    #[test]
+    fn the_section_must_take_the_whole_nesting_depth() {
+        let mut theme = narrow();
+        let mut page = master("pair", &[]);
+        let section = |number, depth| Slot {
+            binds: Binding::Section(number),
+            accepts: BlockKindSet::EMPTY.with(BlockKind::List),
+            capacity: Capacity {
+                depth: Some(depth),
+                ..Capacity::default()
+            },
+            ..slot(if number == 1 { "left" } else { "right" })
+        };
+        page.slots = vec![section(2, 3), section(1, 1)];
+        let mut narrow = master("shallow", &[]);
+        narrow.slots = vec![section(1, 1), section(2, 2)];
+        theme.masters.push(narrow);
+        theme.masters.push(page);
+        let needed = |block| bind(&deck(Some("pair"), vec![block]), &theme).unwrap_err();
+        assert!(needed(nested_list(1))[0].helps[0].contains("section 2"));
+        assert!(needed(list(1, 4))[0].helps[0].contains("section 1"));
+        let shallow = bind(&deck(Some("shallow"), vec![nested_list(1)]), &theme).unwrap_err();
+        assert_eq!(
+            shallow[0].helps,
+            [
+                "move the block below the `##` heading for section 2",
+                "reduce the list depth to 2 or less"
+            ]
+        );
     }
 }
