@@ -4,7 +4,6 @@ use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::theme::{
     FamilyName, FontStack, MAX_WEIGHT, MIN_WEIGHT, Theme, Thousandths, Weight, WeightRange,
 };
-use sivi_core::theme_rules;
 use ttf_parser::name_id;
 
 /// The regular weight, which code and marks without a weight are set at.
@@ -290,7 +289,7 @@ fn unmet(need: &Need, provided: &[Face]) -> Option<Diagnostic> {
     })
 }
 
-/// Every face the theme needs that `provided` lacks, and every line height below its face's line box.
+/// Every face the theme needs that `provided` lacks.
 #[must_use]
 pub fn check(theme: &Theme, provided: &[Face]) -> Vec<Diagnostic> {
     check_except(theme, provided, &[])
@@ -304,39 +303,13 @@ pub fn check_except(theme: &Theme, provided: &[Face], absent: &[FamilyName]) -> 
         if absent.contains(&need.family) {
             continue;
         }
-        let found = provided.iter().find(|face| {
+        let found = provided.iter().any(|face| {
             face.family == need.family
                 && face.weights.contains(need.weight)
                 && face.italic == need.italic
         });
-        let Some(face) = found else {
+        if !found {
             diagnostics.extend(unmet(&need, provided));
-            continue;
-        };
-        if let Some(line_height) = need.line_height
-            && !theme_rules::line_box_fits(
-                line_height,
-                face.ascender,
-                face.descender,
-                face.units_per_em,
-            )
-        {
-            diagnostics.push(
-                Diagnostic::new(
-                    Code::LineHeightBelowFace,
-                    format!(
-                        "the line height of `{}` is below the natural line box of `{}`",
-                        need.by, need.family
-                    ),
-                )
-                .note(format!(
-                    "the face spans {} to {} of {} units per em",
-                    face.ascender, face.descender, face.units_per_em
-                ))
-                .help(String::from(
-                    "raise `line_height` until the lines no longer touch",
-                )),
-            );
         }
     }
     diagnostics
@@ -346,7 +319,7 @@ pub fn check_except(theme: &Theme, provided: &[Face], absent: &[FamilyName]) -> 
 mod tests {
     use super::{Face, FaceError, check, check_except, face, needs, typographic_family};
     use sivi_core::diagnostic::Code;
-    use sivi_core::theme::{FamilyName, FontStack, Thousandths, Weight, WeightRange};
+    use sivi_core::theme::{FamilyName, FontStack, Weight, WeightRange};
 
     const REGULAR: &[u8] = include_bytes!("../../../fonts/BIZUDPGothic-Regular.ttf");
     const BOLD: &[u8] = include_bytes!("../../../fonts/BIZUDPGothic-Bold.ttf");
@@ -428,7 +401,7 @@ mod tests {
         miri,
         ignore = "the bundled fonts and the plain theme take minutes under Miri"
     )]
-    fn a_missing_face_and_a_tight_line_height_are_named() {
+    fn missing_families_and_weights_are_named() {
         let theme = crate::parse(crate::PLAIN).unwrap();
         let only_regular = vec![face(REGULAR).unwrap()];
         let found = check(&theme, &only_regular);
@@ -442,28 +415,6 @@ mod tests {
                 .iter()
                 .any(|d| d.code == Code::MissingFace && d.message.contains("JetBrains Mono"))
         );
-        let mut squashed = bundled();
-        for face in &mut squashed {
-            face.ascender = i16::MAX;
-            face.descender = i16::MIN;
-        }
-        let tight = check(&theme, &squashed);
-        assert!(tight.iter().all(|d| d.code == Code::LineHeightBelowFace));
-        assert_ne!(tight.len(), 0);
-        let fake = Face {
-            family: FamilyName::new("Other").unwrap(),
-            weights: WeightRange::single(Weight::new(400).unwrap()),
-            italic: false,
-            ascender: 800,
-            descender: -200,
-            units_per_em: 1000,
-        };
-        assert!(sivi_core::theme_rules::line_box_fits(
-            Thousandths(1000),
-            fake.ascender,
-            fake.descender,
-            fake.units_per_em
-        ));
     }
 
     #[test]
