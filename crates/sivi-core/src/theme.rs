@@ -954,6 +954,22 @@ mod tests {
     use alloc::vec::Vec;
 
     #[test]
+    fn code_padding_reduces_the_available_width_without_changing_the_leading() {
+        use super::{Length, Thousandths};
+
+        let mut code = tiny().code;
+        code.size = Length(18_000);
+        code.padding = Length(12_000);
+        code.line_height = Thousandths(1350);
+        let spacing = code.spacing();
+        assert_eq!(spacing.leading, Length(6300));
+        assert_eq!(spacing.inset, Length(12_000));
+        assert_eq!(spacing.room(Length(400_000)), Length(376_000));
+        assert_eq!(spacing.room(Length(24_000)), Length::ZERO);
+        assert_eq!(spacing.room(Length(23_999)), Length::ZERO);
+    }
+
+    #[test]
     fn spacing_adds_the_gap_to_the_leading_and_rounds_only_the_sum() {
         use super::{Length, Measure, Thousandths, spacing};
 

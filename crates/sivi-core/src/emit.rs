@@ -1400,6 +1400,24 @@ mod tests {
     }
 
     #[test]
+    fn headings_and_paragraphs_share_leading_but_lists_add_their_own_gap() {
+        let mut theme = theme();
+        theme.text[0].1.line_height = Thousandths(1450);
+        theme.inline.code.background = Some(style("paper"));
+        let (_, emitted) = super::compose(&sample(), &theme).unwrap();
+        let source = emitted.source.as_str();
+        for fragment in [
+            "show heading: set par(leading: 10.800pt, justify: false)",
+            "set par(leading: 10.800pt, justify: false); set align(center);",
+            "spacing: 19.200pt, tight: true",
+            "stack(dir: ttb, spacing: 25.200pt, ..parts)",
+            r##"highlight(fill: rgb("#ffffff"), top-edge: 0.88em, bottom-edge: -0.12em, text("c"))"##,
+        ] {
+            assert!(source.contains(fragment), "missing {fragment} in {source}");
+        }
+    }
+
+    #[test]
     fn only_images_in_a_stack_share_the_remaining_height() {
         let image = block(BlockBody::Image(Image {
             path: AssetRef::new("pics/a.svg").unwrap(),
@@ -1438,8 +1456,8 @@ mod tests {
     fn the_source_sets_the_language_the_fonts_the_markers_and_the_page_breaks() {
         let theme = theme();
         let deck = sample();
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (bound, emitted) = super::compose(&deck, &theme).unwrap();
+        assert_eq!(bound, bind(&deck, &theme).unwrap());
         let source = emitted.source.as_str();
         assert!(source.contains("lang: \"ja\""), "{source}");
         assert!(source.contains("<sivi-slide-0>"), "{source}");
@@ -1480,6 +1498,15 @@ mod tests {
             emitted.assets[0].origin,
             AssetOrigin::Deck(AssetRef::new("pics/a.svg").unwrap())
         );
+    }
+
+    #[test]
+    fn composition_returns_the_binding_errors_for_an_unknown_master() {
+        let theme = theme();
+        let mut deck = sample();
+        deck.slides[0].master = Some(Identifier::new("missing").unwrap());
+        let errors = super::compose(&deck, &theme).unwrap_err();
+        assert_eq!(errors, bind(&deck, &theme).unwrap_err());
     }
 
     #[test]
@@ -1569,6 +1596,13 @@ mod tests {
             .unwrap();
         let title = source.find("<sivi-m-0-0>").unwrap();
         assert!(backdrop < rect && rect < title, "{source}");
+        assert!(
+            !source
+                .get(backdrop..rect)
+                .unwrap()
+                .contains("pdf.artifact("),
+            "{source}"
+        );
         let held = Held::Backdrop(RegionIndex(1));
         let (index, placed) = emitted.expected.find(SlideIndex(0), held).unwrap();
         assert_eq!((index, placed.bounds), (BoxIndex(0), region(0)));
@@ -1947,12 +1981,24 @@ mod tests {
         let bound = bind(&deck, &theme).unwrap();
         let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let content = super::lit("  a b\n\n\tc\u{a0}\n");
-        assert!(emitted.source.as_str().contains(&content));
+        let source = emitted.source.as_str();
+        assert!(source.contains(&content));
+        assert!(source.contains(
+            r#"if it.text == "" { box(width: 0pt, hide(sym.space.nobreak)) } else { box(it) }"#
+        ));
+        let (BoxIndex(first), _) = emitted
+            .expected
+            .find(SlideIndex(0), Held::CodeLine(RegionIndex(0), 0, 0))
+            .unwrap();
+        let label = alloc::format!(r#"label("sivi-b-" + str({first} + it.number - 1))"#);
+        assert!(source.contains(&label), "{source}");
     }
 
     #[test]
     fn a_code_scheme_colors_the_block_and_writes_its_theme_file_once() {
         let mut theme = theme();
+        theme.code.padding = Length::from_millipoints(12_000);
+        theme.code.line_height = Thousandths(1350);
         if let Some(page) = theme.masters.last_mut()
             && let Some(body) = page.slots.get_mut(1)
         {
@@ -1989,7 +2035,7 @@ mod tests {
         let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(
-            source.contains("fill: rgb(\"#f8f8f2\")); set par(leading: "),
+            source.contains("fill: rgb(\"#f8f8f2\")); set par(leading: 6.300pt, "),
             "{source}"
         );
         assert!(
@@ -1997,7 +2043,7 @@ mod tests {
             "{source}"
         );
         assert!(
-            source.contains("block(width: 100%, fill: rgb(\"#282a36\"), inset: "),
+            source.contains("block(width: 100%, fill: rgb(\"#282a36\"), inset: 12.000pt, "),
             "{source}"
         );
         assert_eq!(emitted.files.len(), 1);
@@ -2034,6 +2080,17 @@ mod tests {
         }))
         .unwrap();
         let boxes = &emitted.expected.boxes;
+        assert!(
+            emitted
+                .source
+                .as_str()
+                .contains("quote(block: true, quotes: false, ")
+        );
+        assert!(
+            boxes
+                .iter()
+                .any(|item| matches!(item.holds, Held::Quote(_, 0)))
+        );
         let count = boxes
             .iter()
             .filter(|item| matches!(item.holds, Held::Block(_, 0)))
@@ -2106,6 +2163,50 @@ mod tests {
         let source = two_column_table();
         assert!(source.contains("grid(columns: (auto, 1fr), table(columns: (auto, auto,)"));
         assert!(source.contains("align: (left, right,), column-gutter: 0.000pt"));
+    }
+
+    #[test]
+    fn each_table_cell_keeps_its_text_and_row_between_the_gutters() {
+        let mut theme = theme();
+        theme.tables.padding = Length::from_millipoints(6000);
+        let body = &mut theme.masters.last_mut().unwrap().slots[1];
+        body.accepts = body.accepts.with(crate::ir::BlockKind::Table);
+        let rows = [["City", "Count"], ["Hilo", "5"], ["Oslo", "9"]];
+        let make_row = |line, values: [&str; 2]| TableRow {
+            span: Span::line(line, 14),
+            cells: values.map(|s| vec![Inline::Text(String::from(s))]).into(),
+        };
+        let table = Table {
+            alignments: vec![Alignment::Left, Alignment::Right],
+            header: make_row(1, rows[0]),
+            rows: vec![make_row(3, rows[1]), make_row(4, rows[2])],
+        };
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![block(BlockBody::Table(table))])],
+        };
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
+        let mut source = emitted.source.as_str();
+        assert!(source.contains("column-gutter: 12.000pt, inset: (x: 0pt, y: 6.000pt)"));
+        let mut cells = emitted
+            .expected
+            .boxes
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| matches!(item.holds, Held::Cell(..)));
+        for (row, values) in rows.iter().enumerate() {
+            for text in values {
+                let (index, item) = cells.next().unwrap();
+                assert_eq!(item.holds, Held::Cell(RegionIndex(0), 0, row));
+                let mut content = alloc::format!(r#"text("{text}")"#);
+                if row == 0 {
+                    content = alloc::format!("text(weight: 700, {content})");
+                }
+                let cell = alloc::format!("[#block({content}) <sivi-b-{index}>]");
+                source = source.split_once(&cell).unwrap().1;
+            }
+        }
+        assert_eq!(cells.next(), None);
     }
 
     #[test]
