@@ -41,11 +41,11 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0221](#e0221) | error | `UnresolvedReference` | a reference link without a definition |
 | [E0301](#e0301) | error | `MasterMissing` | a slide without a master and a deck without a default |
 | [E0302](#e0302) | error | `UnknownMaster` | a master the theme does not define |
-| [E0303](#e0303) | error | `NoSlotForBlock` | a block no slot of the master accepts |
-| [E0304](#e0304) | error | `RequiredSlotEmpty` | a required slot left empty |
-| [E0305](#e0305) | error | `SectionCount` | more sections than the master holds |
-| [E0306](#e0306) | error | `CapacityExceeded` | content beyond a slot's capacity |
-| [E0307](#e0307) | error | `TitlePosition` | a title heading away from the start of its slide |
+| [E0303](#e0303) | error | `NoSlotForBlock` | a block needs a section heading or no slot at its position accepts its kind |
+| [E0304](#e0304) | error | `RequiredSlotEmpty` | a required slot lacks content, even if a heading labels its section |
+| [E0305](#e0305) | error | `SectionCount` | the slide opens more sections than its master provides |
+| [E0306](#e0306) | error | `CapacityExceeded` | the slot would exceed `max_blocks` or a list would exceed `max_depth` |
+| [E0307](#e0307) | error | `TitlePosition` | the title follows another block or the master has no title slot |
 | [E0308](#e0308) | error | `UnknownSlideId` | a link to a slide id no slide carries |
 | [E0401](#e0401) | error | `VerticalOverflow` | content past the top or bottom of its region or a mark past the top or bottom of the page |
 | [E0402](#e0402) | error | `HorizontalOverflow` | content wider than its available space or a mark beyond either side of the page |
@@ -255,27 +255,27 @@ A master the theme does not define.
 ## E0303
 
 `NoSlotForBlock`, an error.
-A block no slot of the master accepts.
+A block needs a section heading or no slot at its position accepts its kind.
 
 ## E0304
 
 `RequiredSlotEmpty`, an error.
-A required slot left empty.
+A required slot lacks content, even if a heading labels its section.
 
 ## E0305
 
 `SectionCount`, an error.
-More sections than the master holds.
+The slide opens more sections than its master provides.
 
 ## E0306
 
 `CapacityExceeded`, an error.
-Content beyond a slot's capacity.
+The slot would exceed `max_blocks` or a list would exceed `max_depth`.
 
 ## E0307
 
 `TitlePosition`, an error.
-A title heading away from the start of its slide.
+The title follows another block or the master has no title slot.
 
 ## E0308
 
