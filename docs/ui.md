@@ -27,6 +27,11 @@ Quitting is one key away from every screen, and nothing runs after it but the bu
 
 ## The preview
 
+If the layout check finds an overflow, the preview still shows the first page of the selected slide.
+Select the slide with the overflow to see its diagnostics.
+The build leaves the previous PDF intact.
+If the build stops before it can measure the pages, the preview stays blank.
+
 When the terminal is taken, the interface asks it whether it speaks the kitty graphics protocol, as kitty, Ghostty, and WezTerm do, and shows the page as a picture through it when the terminal says so, whatever the variables of the shell say.
 A terminal that does not answer in kind but whose `TERM_PROGRAM` or `LC_TERMINAL` names iTerm2 shows the page through its inline images.
 Every other terminal, and a multiplexer such as tmux that passes no picture through, shows the page as a mosaic in true color: two picture columns and two picture rows to a cell, each cell split over the two colors closest to its four quarters behind a quadrant glyph, which keeps the slide's aspect.

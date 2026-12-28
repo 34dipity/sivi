@@ -159,7 +159,7 @@ fn build_in_thread(
 ) {
     std::thread::spawn(move || {
         let request = settings.request(&deck, theme.as_deref(), Sink::File(default_output(&deck)));
-        let (outcome, judged) = build::judge(&request);
+        let (outcome, judged) = build::for_preview(&request);
         let parsed = sivi_markdown::parse(outcome.deck_text.as_bytes());
         let slides = slide_rows(parsed.deck.as_ref(), &outcome.diagnostics);
         match sender.send(Signal::Done(Box::new(Done {
@@ -318,9 +318,7 @@ impl App {
                 self.outcome = Some(done.outcome);
                 self.judged = done.judged;
                 self.pages.clear();
-                self.shown = None;
-                self.sent.clear();
-                self.kept = None;
+                self.invalidate_image();
                 self.event(Event::BuildDone(verdict));
             }
             Signal::Installed(text) => self.note(text),
@@ -331,14 +329,22 @@ impl App {
     pub(super) fn page(&mut self, index: usize) -> Option<&Rendered> {
         if !self.pages.contains_key(&index) {
             let judged = self.judged.as_ref()?;
+            let (_, page) = judged
+                .measurement
+                .slide_pages
+                .iter()
+                .find(|(slide, _)| usize::try_from(slide.0) == Ok(index))?;
+            let Ok(physical) = usize::try_from(page.0.checked_sub(1)?) else {
+                return None;
+            };
             let rendered = match self.protocol {
                 Protocol::Mosaic => Rendered::Pixels(render::raster(
                     &judged.compiled,
-                    index,
+                    physical,
                     MOSAIC_PIXELS_PER_POINT,
                 )?),
                 Protocol::Kitty | Protocol::Iterm2 => {
-                    match render::picture(&judged.compiled, index, PICTURE_PIXELS_PER_POINT) {
+                    match render::picture(&judged.compiled, physical, PICTURE_PIXELS_PER_POINT) {
                         Ok(Some(picture)) => Rendered::Picture {
                             png: picture.png,
                             width: picture.width,
@@ -378,7 +384,7 @@ impl App {
             Key::Char(_) | Key::Ctrl(_) | Key::Resize | Key::Other => None,
         };
         if key == Key::Resize {
-            self.shown = None;
+            self.invalidate_image();
         }
         if let Some(action) = action {
             self.event(Event::Key(action));
@@ -402,32 +408,52 @@ impl App {
         }
     }
 
+    fn invalidate_image(&mut self) {
+        self.sent.clear();
+        if self.protocol != Protocol::Kitty {
+            self.shown = None;
+        }
+    }
+
+    fn hide_image(
+        &mut self,
+        write: impl FnOnce(&[u8]) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        if let Some(shown) = self.shown
+            && self.protocol == Protocol::Kitty
+        {
+            write(&preview::kitty_clear(preview::kitty_image(shown.page)))?;
+        }
+        self.shown = None;
+        Ok(())
+    }
+
     /// Sends the selected page to the terminal through its image protocol, when the frame shows a preview and the page or its place changed.
     ///
     /// A kitty terminal receives each page once per build and per frame size, and then only the placement, so a page shows again at once.
-    fn place_image(&mut self, session: &mut Session) -> std::io::Result<()> {
-        let frame = session.terminal.get_frame().area();
+    fn place_image(
+        &mut self,
+        frame: ratatui::layout::Rect,
+        write: impl FnOnce(&[u8]) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
         let Some(area) = view::preview_area(self, frame) else {
-            if let Some(shown) = self.shown.take()
-                && self.protocol == Protocol::Kitty
-            {
-                session.write(&preview::kitty_clear(preview::kitty_image(shown.page)))?;
-            }
-            return Ok(());
+            return self.hide_image(write);
         };
         let page = self.machine.slide;
-        if self.shown == Some(Shown { page, frame, area }) {
+        let protocol = self.protocol;
+        let fresh = self.kept != Some(frame) || self.sent.is_empty();
+        if self.shown == Some(Shown { page, frame, area })
+            && (protocol != Protocol::Kitty || !fresh)
+        {
             return Ok(());
         }
-        let protocol = self.protocol;
         let shown = self.shown;
-        let fresh = self.kept != Some(frame);
         let sent = !fresh && self.sent.contains(&page);
         let Some(Rendered::Picture { png, width, height }) = self.page(page) else {
-            return Ok(());
+            return self.hide_image(write);
         };
         let Some((columns, rows)) = preview::fitted_cells(*width, *height, area) else {
-            return Ok(());
+            return self.hide_image(write);
         };
         let mut bytes = Vec::new();
         match protocol {
@@ -450,7 +476,7 @@ impl App {
             }
             Protocol::Mosaic => return Ok(()),
         }
-        session.write(&bytes)?;
+        write(&bytes)?;
         if protocol == Protocol::Kitty {
             if fresh {
                 self.sent.clear();
@@ -491,7 +517,8 @@ fn session_loop(app: &mut App, session: &mut Session) -> std::io::Result<()> {
     app.event(Event::Key(Action::Build));
     while app.running() {
         session.terminal.draw(|frame| view::draw(frame, app))?;
-        app.place_image(session)?;
+        let frame = session.terminal.get_frame().area();
+        app.place_image(frame, |bytes| session.write(bytes))?;
         app.drain();
         match terminal::poll_key()? {
             Some(key) => app.key(key),
@@ -571,6 +598,162 @@ mod tests {
     use crate::publish::{Disk, publish};
     use std::path::PathBuf;
     use std::sync::mpsc;
+
+    #[test]
+    fn an_overflow_keeps_the_page_for_preview_and_the_last_pdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let source = include_bytes!("../../../../fixtures/decks/fail-overflow-body/deck.md");
+        publish(&mut Disk::default(), &deck, source).unwrap();
+        let output = default_output(&deck);
+        publish(&mut Disk::default(), &output, b"previous PDF").unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let settings = BuildSettings::read(&Environment::default()).unwrap();
+        build_in_thread(deck, None, settings, sender);
+        let Signal::Done(done) = receiver.recv().unwrap() else {
+            panic!("the preview needs the build result");
+        };
+        assert_eq!(done.outcome.failure, None);
+        assert!(done.outcome.product.is_none());
+        assert!(
+            done.outcome
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == sivi_core::diagnostic::Code::VerticalOverflow)
+        );
+        assert_eq!(done.slides.len(), 1);
+        assert!(done.slides[0].errors > 0);
+        assert_eq!(crate::io::read(&output).unwrap(), b"previous PDF");
+        assert!(done.judged.is_some());
+        let measurement = done.judged.unwrap().measurement;
+        assert_eq!(measurement.pages.0, 1);
+        assert_ne!(measurement.leaves.len(), 0);
+    }
+
+    #[test]
+    fn a_preview_starts_where_the_selected_slide_begins() {
+        use super::{App, MOSAIC_PIXELS_PER_POINT, PICTURE_PIXELS_PER_POINT, Protocol, Rendered};
+        use crate::build::{Sink, judge};
+        use sivi_core::{measure::PageNumber, protocol::SlideIndex};
+        use sivi_typst::render;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let source = b"---\ntheme: plain\nlang: en\ndefault_master: blank\n---\nFirst\n\n---\n\nExtra\n\n---\n\nLast\n";
+        publish(&mut Disk::default(), &deck, source).unwrap();
+        let env = Environment::default();
+        let settings = || BuildSettings::read(&env).unwrap();
+        let request = settings().request(&deck, None, Sink::Nothing);
+        let mut judged = judge(&request).1.unwrap();
+        assert_eq!(judged.measurement.pages.0, 3);
+        judged.measurement.slide_pages = vec![
+            (SlideIndex(0), PageNumber(1)),
+            (SlideIndex(1), PageNumber(3)),
+        ];
+        let raster = render::raster(&judged.compiled, 2, MOSAIC_PIXELS_PER_POINT).unwrap();
+        let image = render::picture(&judged.compiled, 2, PICTURE_PIXELS_PER_POINT)
+            .unwrap()
+            .unwrap();
+        let mut app = App::new(deck, &env, Protocol::Mosaic, settings());
+        app.judged = Some(judged);
+        assert!(matches!(app.page(1), Some(Rendered::Pixels(pixels)) if *pixels == raster));
+        assert!(app.page(2).is_none());
+        for protocol in [Protocol::Kitty, Protocol::Iterm2] {
+            app.protocol = protocol;
+            app.pages.clear();
+            assert!(
+                matches!(app.page(1), Some(Rendered::Picture { png, .. }) if *png == image.png)
+            );
+            assert!(app.page(2).is_none());
+        }
+    }
+
+    #[test]
+    fn only_the_preview_sees_a_measured_page_that_failed_layout() {
+        use crate::build::{Sink, for_preview, judge};
+        use sivi_core::diagnostic::Code;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let output = default_output(&deck);
+        let source = include_bytes!("../../../../fixtures/decks/fail-overflow-body/deck.md");
+        publish(&mut Disk::default(), &deck, source).unwrap();
+        let settings = || BuildSettings::read(&Environment::default()).unwrap();
+        for sink in [Sink::File(output.clone()), Sink::Stdout, Sink::Nothing] {
+            let request = settings().request(&deck, None, sink);
+            let (outcome, measured) = for_preview(&request);
+            let (strict, accepted) = judge(&request);
+            assert!(measured.is_some());
+            assert!(accepted.is_none());
+            assert_eq!(outcome.diagnostics, strict.diagnostics);
+            assert!(
+                outcome
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == Code::VerticalOverflow)
+            );
+            assert!(outcome.product.is_none());
+            assert!(strict.product.is_none());
+            assert!(!crate::io::is_file(&output).unwrap());
+        }
+        publish(&mut Disk::default(), &deck, b"\xff").unwrap();
+        let request = settings().request(&deck, None, Sink::Nothing);
+        let (invalid, measured) = for_preview(&request);
+        assert!(measured.is_none());
+        assert!(invalid.product.is_none());
+        assert!(super::has_error(&invalid.diagnostics));
+    }
+
+    #[test]
+    fn a_failed_rebuild_keeps_the_kitty_placement_until_the_screen_clears() {
+        use super::{App, Done, Key, Outcome, Protocol, Shown};
+        use ratatui::layout::Rect;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let env = Environment::default();
+        let settings = BuildSettings::read(&env).unwrap();
+        let mut app = App::new(deck, &env, Protocol::Kitty, settings);
+        let frame = Rect::new(0, 0, 100, 60);
+        let shown = Shown {
+            page: 2,
+            frame,
+            area: Rect::new(2, 1, 24, 8),
+        };
+        app.shown = Some(shown);
+        app.kept = Some(frame);
+        app.sent.insert(shown.page);
+        app.signal(Signal::Done(Box::new(Done {
+            outcome: Outcome {
+                failure: Some(String::from("could not read the deck")),
+                ..Outcome::default()
+            },
+            judged: None,
+            slides: Vec::new(),
+        })));
+        assert_eq!(app.shown, Some(shown));
+        assert_eq!(app.kept, Some(frame));
+        assert_eq!(app.sent.len(), 0);
+        app.key(Key::Resize);
+        assert_eq!(app.shown, Some(shown));
+        let expected = super::preview::kitty_clear(super::preview::kitty_image(shown.page));
+        let failure = app.place_image(frame, |bytes| {
+            assert_eq!(bytes, expected);
+            Err(std::io::Error::other("terminal unavailable"))
+        });
+        assert!(failure.is_err());
+        assert_eq!(app.shown, Some(shown));
+        let mut sent = Vec::new();
+        app.place_image(frame, |bytes| {
+            sent.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sent, expected);
+        assert_eq!(app.shown, None);
+        app.place_image(frame, |_| panic!("the image already disappeared"))
+            .unwrap();
+    }
 
     #[test]
     fn the_epoch_controls_the_creation_date_in_both_builds() {
