@@ -10,7 +10,7 @@ use crate::protocol::SlideIndex;
 use crate::slot_rules::{BlockFacts, SlotGrammar, admits};
 use crate::span::Span;
 use crate::text::Identifier;
-use crate::theme::{Binding, Capacity, Master, Slot, Theme};
+use crate::theme::{Binding, Master, Slot, Theme};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -124,7 +124,8 @@ fn counted(count: usize, noun: &str) -> String {
 /// What a slot cannot hold of a block, one line per exceeded limit.
 fn room(slot: &Slot, filled: u32, facts: BlockFacts) -> Vec<String> {
     let name = &slot.name;
-    let Capacity { blocks, depth } = slot.capacity;
+    let blocks = slot.capacity.max_blocks();
+    let depth = slot.capacity.depth;
     let mut found = Vec::new();
     if let Some(most) = blocks
         && filled >= most
@@ -370,7 +371,7 @@ impl Scene<'_> {
                 .get(index)
                 .is_some_and(|grammar| admits(*grammar, 0, shortest).is_ok())
             {
-                let full = slot.capacity.blocks.is_some_and(|limit| filled >= limit);
+                let full = !slot.capacity.allows_another(filled);
                 let here = (full, facts.depth_excess(slot.capacity));
                 correction = Some(correction.map_or(here, |prior| prior.min(here)));
             }
