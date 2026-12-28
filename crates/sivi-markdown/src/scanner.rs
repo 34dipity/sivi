@@ -7,6 +7,7 @@ use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::front_matter::Entry;
 use sivi_core::front_matter_rules::{Key, Position};
 use sivi_core::span::{LineColumn, Span, line_end_offsets};
+use std::collections::BTreeSet;
 
 /// One slide as scanned: where it starts, its text with the front matter masked, and the entries the front matter held.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -287,11 +288,25 @@ impl<'a> Scanner<'a> {
 /// The scan of `text`: the head entries, every slide with its front matter masked, and the diagnostics of the deck's shape.
 #[must_use]
 pub fn parse(text: &str) -> Scan {
+    with_rejected(text).0
+}
+
+pub(crate) fn with_rejected(text: &str) -> (Scan, BTreeSet<usize>) {
     let lines = lines(text);
     let mut scanner = Scanner::new(&lines);
     scanner.head_matter();
-    while scanner.slide() {}
-    scanner.scan
+    let mut excluded = BTreeSet::new();
+    loop {
+        let index = scanner.scan.slides.len();
+        let count = scanner.scan.diagnostics.len();
+        if !scanner.slide() {
+            break;
+        }
+        if scanner.scan.diagnostics.len() != count {
+            excluded.insert(index);
+        }
+    }
+    (scanner.scan, excluded)
 }
 
 #[cfg(test)]

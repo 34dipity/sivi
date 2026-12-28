@@ -10,6 +10,7 @@ use sivi_core::front_matter;
 use sivi_core::ir::{Deck, Slide};
 use sivi_core::span::{LineColumn, Span, line_end_offsets};
 use sivi_core::text::Identifier;
+use std::collections::BTreeSet;
 
 /// The most bytes a deck may hold.
 pub const DECK_LIMIT: usize = 4 * 1024 * 1024;
@@ -22,6 +23,34 @@ pub const SLIDE_LIMIT: usize = 1000;
 pub struct Parsed {
     /// The deck, present only when no diagnostic is an error.
     pub deck: Option<Deck>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The slides still available for layout after the reader reports a problem.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Draft {
+    deck: Deck,
+    excluded: BTreeSet<usize>,
+}
+
+impl Draft {
+    /// Every slide retains its original position so links can reach it.
+    #[must_use]
+    pub const fn deck(&self) -> &Deck {
+        &self.deck
+    }
+
+    /// The zero-based positions of slides that need a page with only a marker.
+    #[must_use]
+    pub const fn excluded(&self) -> &BTreeSet<usize> {
+        &self.excluded
+    }
+}
+
+/// The reader's diagnostics and any slides available for layout.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Inspected {
+    pub draft: Option<Draft>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -99,11 +128,21 @@ fn unknown_slide_id(slide: &Slide, id: &Identifier, span: Span) -> Diagnostic {
 /// The slide model of `input`, or every diagnostic that keeps it from being one.
 #[must_use]
 pub fn parse(input: &[u8]) -> Parsed {
+    let Inspected { draft, diagnostics } = inspect(input);
+    let deck = draft
+        .filter(|_| !has_error(&diagnostics))
+        .map(|draft| draft.deck);
+    Parsed { deck, diagnostics }
+}
+
+/// Collects diagnostics while keeping the original slide numbers for layout.
+#[must_use]
+pub fn inspect(input: &[u8]) -> Inspected {
     let mut diagnostics = Vec::new();
     if input.len() > DECK_LIMIT {
         diagnostics.push(limit_exceeded("the deck", input.len(), DECK_LIMIT));
-        return Parsed {
-            deck: None,
+        return Inspected {
+            draft: None,
             diagnostics,
         };
     }
@@ -111,14 +150,18 @@ pub fn parse(input: &[u8]) -> Parsed {
         Ok(text) => text,
         Err(error) => {
             diagnostics.push(not_utf8(input, error.valid_up_to()));
-            return Parsed {
-                deck: None,
+            return Inspected {
+                draft: None,
                 diagnostics,
             };
         }
     };
-    let scan = scanner::parse(text);
-    diagnostics.extend(scan.diagnostics);
+    inspect_text(text)
+}
+
+fn inspect_text(text: &str) -> Inspected {
+    let (scan, mut excluded) = scanner::with_rejected(text);
+    let mut diagnostics = scan.diagnostics;
     let head = front_matter::read_head(&scan.head);
     diagnostics.extend(head.diagnostics);
     if scan.slides.len() > SLIDE_LIMIT {
@@ -138,8 +181,11 @@ pub fn parse(input: &[u8]) -> Parsed {
     let mut links = Vec::new();
     for (index, raw) in scan.slides.iter().enumerate() {
         let meta = front_matter::read_slide(&raw.front);
-        diagnostics.extend(meta.diagnostics);
         let converted = convert::convert(raw, index.saturating_add(1), meta.value);
+        if has_error(&meta.diagnostics) || has_error(&converted.diagnostics) {
+            excluded.insert(index);
+        }
+        diagnostics.extend(meta.diagnostics);
         let reference = slide_ref(&converted.slide);
         diagnostics.extend(
             converted
@@ -147,7 +193,10 @@ pub fn parse(input: &[u8]) -> Parsed {
                 .into_iter()
                 .map(|diagnostic| diagnostic.on_slide(reference.clone())),
         );
-        if converted.slide.blocks.is_empty() && converted.slide.notes.is_none() {
+        if !excluded.contains(&index)
+            && converted.slide.blocks.is_empty()
+            && converted.slide.notes.is_none()
+        {
             diagnostics.push(empty_slide(&converted.slide));
         }
         links.push(converted.links);
@@ -160,25 +209,26 @@ pub fn parse(input: &[u8]) -> Parsed {
                 .take(index)
                 .find(|earlier| earlier.id.as_ref() == Some(id))
         {
+            excluded.insert(index);
             diagnostics.push(duplicate_id(slide, id, first));
         }
     }
-    for (slide, slide_links) in slides.iter().zip(&links) {
+    for (index, (slide, slide_links)) in slides.iter().zip(&links).enumerate() {
         for (id, span) in slide_links {
             if !slides.iter().any(|target| target.id.as_ref() == Some(id)) {
+                excluded.insert(index);
                 diagnostics.push(unknown_slide_id(slide, id, *span));
             }
         }
     }
-    let deck = if has_error(&diagnostics) {
-        None
-    } else {
-        Some(Deck {
+    let draft = (1..=SLIDE_LIMIT).contains(&slides.len()).then_some(Draft {
+        deck: Deck {
             head: head.value,
             slides,
-        })
-    };
-    Parsed { deck, diagnostics }
+        },
+        excluded,
+    });
+    Inspected { draft, diagnostics }
 }
 
 #[cfg(test)]
@@ -190,6 +240,20 @@ mod tests {
 
     fn codes(parsed: &Parsed) -> Vec<Code> {
         parsed.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn an_invalid_block_is_not_an_empty_slide() {
+        for (source, code) in [
+            ("<aside>Heading</aside>", Code::HtmlBlock),
+            ("<!-- note -->", Code::HtmlComment),
+            ("### Deep", Code::HeadingTooDeep),
+            ("master: Invalid\n---\n", Code::InvalidValue),
+            ("master: blank\n", Code::UnclosedFrontMatter),
+        ] {
+            assert_eq!(codes(&parse(source.as_bytes())), vec![code], "{source}");
+        }
+        assert_eq!(codes(&parse(b"\n")), [Code::EmptySlide]);
     }
 
     #[test]
