@@ -1,15 +1,12 @@
 //! The faces and line boxes of the bundled fonts and of a theme's files, as the theme check and the emitter read them.
 
 use sivi_core::diagnostic::{Code, Diagnostic};
-use sivi_core::emit::LineBoxes;
 use sivi_core::length::Length;
 use sivi_core::theme::{FontStack, Mark, StyleName, TextStyle, Theme, Thousandths};
 use sivi_core::theme_rules::samples_fit;
 use sivi_theme::faces::{self, Face, FaceError};
 use sivi_typst::fonts::{BUNDLED, LoadedFonts};
 use std::collections::HashSet;
-
-const THOUSAND: i64 = 1000;
 
 /// Why a font file could not be read as a face, for a person.
 #[must_use]
@@ -34,30 +31,6 @@ pub fn bundled_faces() -> Result<Vec<Face>, String> {
                 .map_err(|error| format!("the bundled font {} is {}", font.file, face_error(error)))
         })
         .collect()
-}
-
-/// The natural line box of a face as a multiple of its size, in thousandths.
-fn line_box(face: &Face) -> Thousandths {
-    let units = i64::from(face.ascender).saturating_sub(i64::from(face.descender));
-    Thousandths(
-        units
-            .saturating_mul(THOUSAND)
-            .checked_div(i64::from(face.units_per_em))
-            .unwrap_or(THOUSAND),
-    )
-}
-
-/// The line box of each family, from the first face listed for it.
-#[must_use]
-pub fn line_boxes(faces: &[Face]) -> LineBoxes {
-    let mut boxes = Vec::new();
-    for face in faces {
-        if boxes.iter().any(|(family, _)| family == &face.family) {
-            continue;
-        }
-        boxes.push((face.family.clone(), line_box(face)));
-    }
-    LineBoxes::new(boxes)
 }
 
 type Run<'a> = (&'a FontStack, u16, bool);
@@ -100,12 +73,22 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     let mut check = |name: String, size: Length, pitch, runs: HashSet<Run<'_>>| {
         let mut samples = Vec::new();
+        let mut families = std::collections::BTreeSet::new();
         for (stack, weight, italic) in runs {
             for family in stack.families().chain(&theme.typography.fallback) {
-                samples.extend(fonts.sample(family.as_str(), (weight, italic, size)));
+                if let Some(bounds) = fonts.sample(family.as_str(), (weight, italic, size)) {
+                    families.insert(family.as_str());
+                    samples.push(bounds);
+                }
             }
         }
         if !samples_fit(pitch, &samples) {
+            let description = if families.is_empty() {
+                String::from("no family provides a sample")
+            } else {
+                let names = families.into_iter().collect::<Vec<_>>().join(", ");
+                format!("the sample uses {names}")
+            };
             errors.push(
                 Diagnostic::new(
                     Code::LineHeightBelowFace,
@@ -114,6 +97,7 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
                 .note(String::from(
                     "the pitch must fit one em and the full height of ÉÅÇgj国 across the font families",
                 ))
+                .note(description)
                 .help(String::from(if samples_fit(Thousandths::ONE, &samples) {
                     "set `line_height` to at least 1 in the theme"
                 } else {
@@ -141,8 +125,8 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bundled_faces, line_boxes};
-    use sivi_core::theme::{FamilyName, Thousandths};
+    use super::bundled_faces;
+    use sivi_core::theme::Thousandths;
 
     #[test]
     fn an_inline_face_and_a_fallback_can_raise_the_pitch_a_line_needs() {
@@ -156,6 +140,10 @@ mod tests {
         let errors = check(1250);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].message.contains("`code`"));
+        assert_eq!(
+            errors[0].notes.get(1).map(String::as_str),
+            Some("the sample uses BIZ UDPGothic, JetBrains Mono, Shippori Mincho")
+        );
         let mut plain = sivi_theme::parse(sivi_theme::PLAIN).unwrap();
         plain.text[0].1.line_height = Thousandths(1196);
         assert_eq!(super::tight_lines(&plain, &fonts).len(), 1);
@@ -179,17 +167,10 @@ mod tests {
     }
 
     #[test]
-    fn the_bundled_fonts_describe_six_families_with_line_boxes_of_at_least_one_em() {
+    fn the_bundled_fonts_describe_six_families() {
         let faces = bundled_faces().unwrap();
         assert_eq!(faces.len(), 12);
-        let boxes = line_boxes(&faces);
-        let gothic = boxes.of(&FamilyName::new("BIZ UDPGothic").unwrap());
-        let mono = boxes.of(&FamilyName::new("JetBrains Mono").unwrap());
-        assert!(gothic >= Thousandths::ONE, "{gothic:?}");
-        assert!(mono > Thousandths::ONE, "{mono:?}");
-        assert_eq!(
-            boxes.of(&FamilyName::new("Nowhere").unwrap()),
-            Thousandths::ONE
-        );
+        let families: std::collections::HashSet<_> = faces.iter().map(|f| &f.family).collect();
+        assert_eq!(families.len(), 6);
     }
 }

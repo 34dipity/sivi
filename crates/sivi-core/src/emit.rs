@@ -20,8 +20,8 @@ use crate::protocol::{
 use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
 use crate::theme::{
-    Align, Decor, FamilyName, Field, FontStack, ImageStyle, InlineStyles, Layer, Mark, Measure,
-    ScrimEdge, Slot, StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign, spacing,
+    Align, Decor, Field, FontStack, ImageStyle, InlineStyles, Layer, Mark, Measure, ScrimEdge,
+    Slot, StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign, spacing,
 };
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -42,26 +42,6 @@ impl TypstSource {
 impl fmt::Display for TypstSource {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
-    }
-}
-
-/// The natural line box of each font family as a multiple of the size, in thousandths, which the leading of a style subtracts from its pitch.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct LineBoxes(Vec<(FamilyName, Thousandths)>);
-
-impl LineBoxes {
-    #[must_use]
-    pub const fn new(boxes: Vec<(FamilyName, Thousandths)>) -> Self {
-        Self(boxes)
-    }
-
-    /// The line box of `family`, or one em for a family no font describes.
-    #[must_use]
-    pub fn of(&self, family: &FamilyName) -> Thousandths {
-        self.0
-            .iter()
-            .find(|(known, _)| known == family)
-            .map_or(Thousandths::ONE, |(_, line_box)| *line_box)
     }
 }
 

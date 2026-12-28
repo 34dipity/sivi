@@ -1,9 +1,7 @@
 //! The faces a theme needs and the faces its fonts provide, read with their metrics.
 
 use sivi_core::diagnostic::{Code, Diagnostic};
-use sivi_core::theme::{
-    FamilyName, FontStack, MAX_WEIGHT, MIN_WEIGHT, Theme, Thousandths, Weight, WeightRange,
-};
+use sivi_core::theme::{FamilyName, FontStack, MAX_WEIGHT, MIN_WEIGHT, Theme, Weight, WeightRange};
 use ttf_parser::name_id;
 
 /// The regular weight, which code and marks without a weight are set at.
@@ -17,9 +15,6 @@ pub struct Face {
     /// The weights the file provides: one for a static face, a span for a variable one.
     pub weights: WeightRange,
     pub italic: bool,
-    pub ascender: i16,
-    pub descender: i16,
-    pub units_per_em: u16,
 }
 
 /// Why a font file could not be read as a face.
@@ -133,13 +128,6 @@ pub fn face(bytes: &[u8]) -> Result<Face, FaceError> {
         family,
         weights,
         italic: parsed.is_italic(),
-        ascender: parsed
-            .typographic_ascender()
-            .unwrap_or_else(|| parsed.ascender()),
-        descender: parsed
-            .typographic_descender()
-            .unwrap_or_else(|| parsed.descender()),
-        units_per_em: parsed.units_per_em(),
     })
 }
 
@@ -151,8 +139,6 @@ pub struct Need {
     pub italic: bool,
     /// The style or mark that needs the face, for the diagnostic.
     pub by: String,
-    /// The line height the style sets, when the style sets one and the family is the primary.
-    pub line_height: Option<Thousandths>,
     /// Whether the family is a fallback of its stack, which only the glyphs of the primary lack reach.
     pub fallback: bool,
 }
@@ -164,18 +150,15 @@ struct Want<'a> {
     italic: bool,
     /// The style or mark that wants the face.
     by: &'a str,
-    /// The line height the style sets, which only the primary family is held to.
-    line_height: Option<Thousandths>,
 }
 
-/// The needs of every family of `stack` under `want`: the primary with the line height, each fallback without.
+/// The requested face of each family in the stack.
 fn stack_needs(stack: &FontStack, want: Want<'_>) -> Vec<Need> {
     let mut needs = vec![Need {
         family: stack.primary().clone(),
         weight: want.weight,
         italic: want.italic,
         by: String::from(want.by),
-        line_height: want.line_height,
         fallback: false,
     }];
     for family in stack.fallbacks() {
@@ -184,7 +167,6 @@ fn stack_needs(stack: &FontStack, want: Want<'_>) -> Vec<Need> {
             weight: want.weight,
             italic: want.italic,
             by: String::from(want.by),
-            line_height: None,
             fallback: true,
         });
     }
@@ -202,7 +184,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                 weight: style.weight,
                 italic: false,
                 by: &format!("text.{name}"),
-                line_height: Some(style.line_height),
             },
         ));
         if theme.inline.emphasis.italic {
@@ -212,7 +193,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                     weight: style.weight,
                     italic: true,
                     by: &format!("inline.emphasis in text.{name}"),
-                    line_height: None,
                 },
             ));
         }
@@ -223,7 +203,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                     weight,
                     italic: false,
                     by: &format!("inline.strong in text.{name}"),
-                    line_height: None,
                 },
             ));
         }
@@ -235,7 +214,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                 weight: regular,
                 italic: false,
                 by: "code",
-                line_height: Some(theme.code.line_height),
             },
         ));
         if let Some(font) = &theme.inline.code.font {
@@ -245,7 +223,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                     weight: regular,
                     italic: false,
                     by: "inline.code",
-                    line_height: None,
                 },
             ));
         }
@@ -382,8 +359,6 @@ mod tests {
         );
         assert!(!faces[1].italic);
         assert_eq!(faces[2].family.as_str(), "JetBrains Mono");
-        assert!(faces[2].units_per_em > 0);
-        assert!(faces[2].ascender > faces[2].descender);
         assert_eq!(face(b"not a font"), Err(FaceError::Unreadable));
         let theme = crate::parse(crate::PLAIN).unwrap();
         let wanted = needs(&theme);
@@ -447,11 +422,7 @@ mod tests {
         );
         assert_ne!(found.len(), 0);
         let wanted = needs(&theme);
-        assert!(
-            wanted
-                .iter()
-                .any(|need| need.fallback && need.line_height.is_none())
-        );
+        assert!(wanted.iter().any(|need| need.fallback));
         let nowhere = FamilyName::new("Nowhere").unwrap();
         for (_, style) in &mut theme.text {
             style.font = FontStack::new(vec![gothic.clone(), nowhere.clone()]).unwrap();
