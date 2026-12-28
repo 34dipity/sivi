@@ -148,7 +148,7 @@ pub struct LoadedTheme {
     /// The built-in name or the path of the theme file, as diagnostics name it.
     pub label: String,
     pub dir: Option<PathBuf>,
-    pub fonts: Vec<Vec<u8>>,
+    pub fonts: sivi_typst::fonts::LoadedFonts,
     pub faces: Vec<Face>,
 }
 
@@ -370,7 +370,7 @@ pub fn load(
         text,
         label,
         dir,
-        fonts: Vec::new(),
+        fonts: sivi_typst::fonts::LoadedFonts::bundled(),
         faces,
     };
     let mut diagnostics = Vec::new();

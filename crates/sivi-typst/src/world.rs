@@ -82,11 +82,24 @@ impl SiviWorld {
         assets: Vec<Asset>,
         theme_fonts: Vec<Vec<u8>>,
     ) -> Result<Self, WorldError> {
-        let mut fonts = fonts::bundled();
+        let mut loaded = fonts::LoadedFonts::bundled();
         for file in theme_fonts {
-            fonts.extend(fonts::faces(file));
+            loaded.push(file);
         }
-        let book = fonts::book(&fonts);
+        Self::with_fonts(source, assets, loaded)
+    }
+
+    /// Compile with the faces already selected for the theme check.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the compiler cannot address an asset path.
+    pub fn with_fonts(
+        source: &str,
+        assets: Vec<Asset>,
+        loaded: fonts::LoadedFonts,
+    ) -> Result<Self, WorldError> {
+        let (fonts, book) = loaded.into_parts();
         let main = Source::new(file_id(MAIN_PATH)?, source.to_owned());
         let mut files = HashMap::new();
         for asset in assets {

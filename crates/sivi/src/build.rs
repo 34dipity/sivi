@@ -226,10 +226,10 @@ impl Build<'_> {
             composed.theme.text.as_bytes(),
         ];
         parts.extend(assets.iter().map(|asset| asset.bytes.as_slice()));
-        parts.extend(composed.theme.fonts.iter().map(Vec::as_slice));
+        parts.extend(composed.theme.fonts.files());
         let ident = sha256_hex(&parts);
         let source = composed.emitted.source.as_str();
-        let world = match SiviWorld::new(source, assets, composed.theme.fonts.clone()) {
+        let world = match SiviWorld::with_fonts(source, assets, composed.theme.fonts.clone()) {
             Ok(world) => world,
             Err(error) => {
                 self.outcome.diagnostics.push(Diagnostic::new(

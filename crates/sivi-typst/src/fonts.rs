@@ -156,6 +156,10 @@ impl LoadedFonts {
         self.files.push(bytes);
     }
 
+    pub(crate) fn into_parts(self) -> (Vec<Font>, FontBook) {
+        (self.faces, self.book)
+    }
+
     pub fn files(&self) -> impl Iterator<Item = &[u8]> {
         self.files.iter().map(Bytes::as_slice)
     }
@@ -170,6 +174,34 @@ impl LoadedFonts {
 #[cfg(test)]
 mod tests {
     use super::{BUNDLED, book, bundled};
+
+    #[test]
+    fn the_world_reads_the_same_font_files_in_the_order_of_the_digest() {
+        use typst::World;
+
+        let mut fonts = super::LoadedFonts::bundled();
+        for file in BUNDLED.iter().rev().take(2) {
+            fonts.push(file.bytes.to_vec());
+        }
+        let files: Vec<_> = fonts.files().collect();
+        assert_eq!(
+            files,
+            BUNDLED
+                .iter()
+                .rev()
+                .take(2)
+                .map(|f| f.bytes)
+                .collect::<Vec<_>>()
+        );
+        let world = crate::SiviWorld::with_fonts("", Vec::new(), fonts.clone()).unwrap();
+        for (i, bytes) in files.iter().enumerate() {
+            let index = BUNDLED.len() + i;
+            let face = world.font(index).unwrap();
+            assert_eq!(world.book().info(index), Some(face.info()));
+            assert_eq!(face.data().as_slice(), *bytes);
+        }
+        assert!(world.font(BUNDLED.len() + files.len()).is_none());
+    }
 
     #[test]
     fn every_bundled_file_parses_as_one_face_with_its_declared_family() {
