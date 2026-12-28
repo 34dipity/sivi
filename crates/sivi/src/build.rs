@@ -206,13 +206,21 @@ impl Build<'_> {
     }
 
     /// Compiles the source with its assets, returning the pages and the identity of every input.
-    fn compile(&mut self, composed: &Composed<'_>) -> Option<(Compiled, String)> {
+    fn compile(&mut self, composed: &mut Composed<'_>) -> Option<(Compiled, String)> {
         let dirs = Dirs {
             deck: self.deck_dir(),
             theme: composed.theme.dir.as_deref(),
         };
         let loaded = assets::load_placed(&composed.emitted.assets, composed.bound.bindings(), dirs);
-        self.check_stage(loaded.diagnostics)?;
+        let unavailable =
+            has_error(&loaded.diagnostics).then(|| loaded.affected(composed.bound.bindings()));
+        self.outcome.diagnostics.extend(loaded.diagnostics);
+        if let Some(indices) = unavailable {
+            if !composed.bound.omit(&indices) {
+                return None;
+            }
+            composed.emitted = self.take(composed.bound.typst_source())?;
+        }
         let mut assets = loaded.assets;
         // The files the emitter writes itself, such as the theme of a code scheme, need no disk.
         assets.extend(composed.emitted.files.iter().map(|file| Asset {
@@ -366,12 +374,12 @@ impl Build<'_> {
         let (bound, errors) = bind_for_preview(deck, &theme.theme, draft.excluded());
         self.outcome.diagnostics.extend(errors);
         let emitted = self.take(bound.typst_source())?;
-        let composed = Composed {
+        let mut composed = Composed {
             theme: &theme,
             bound,
             emitted,
         };
-        let (compiled, ident) = self.compile(&composed)?;
+        let (compiled, ident) = self.compile(&mut composed)?;
         let measurement = self.verdict(&composed, &compiled)?;
         Some(Judged {
             compiled,

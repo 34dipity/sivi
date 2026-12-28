@@ -1096,6 +1096,64 @@ fn only_slides_with_a_usable_theme_and_master_reach_layout() {
     }
 }
 
+#[test]
+fn a_missing_image_keeps_other_slides_in_the_layout_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let pdf = dir.path().join("deck.pdf");
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &pdf, b"earlier PDF").unwrap();
+    let html = "master: bullets\n---\n# Sky\n\n<aside>Cloud</aside>";
+    let typo = "master: bullet\n---\n# Boats\n\n- Skiff";
+    let missing = "master: figure\n---\n# Water\n\n![Bay](bay.png)";
+    let fence = format!(
+        "master: code\n---\n# Depth\n\n~~~\n{}~~~",
+        "Wave\n".repeat(16)
+    );
+    for (parts, numbers, lines) in [
+        (
+            [html, typo, missing, fence.as_str()],
+            [1, 2, 3, 4],
+            [9, 12, 23, 30],
+        ),
+        (
+            [fence.as_str(), missing, typo, html],
+            [4, 3, 2, 1],
+            [47, 36, 33, 9],
+        ),
+    ] {
+        let source = format!(
+            "---\ntitle: Coast\nlang: en\n---\n{}\n",
+            parts.join("\n\n---\n")
+        );
+        sivi::publish::publish(&mut disk, &deck, source.as_bytes()).unwrap();
+        let request = Request {
+            deck: &deck,
+            theme: Some("plain"),
+            sink: Sink::File(pdf.clone()),
+            timestamp: None,
+            fonts_dir: None,
+        };
+        let (outcome, pages) = sivi::build::judge(&request);
+        assert_eq!(outcome.failure, None);
+        assert!(outcome.product.is_none());
+        assert!(pages.is_none());
+        assert_eq!(sivi::io::read(&pdf).unwrap(), b"earlier PDF");
+        assert_eq!(outcome.diagnostics.len(), 4);
+        let codes = [
+            Code::HtmlBlock,
+            Code::UnknownMaster,
+            Code::ImageMissing,
+            Code::VerticalOverflow,
+        ];
+        for ((code, number), line) in codes.into_iter().zip(numbers).zip(lines) {
+            let fault = outcome.diagnostics.iter().find(|d| d.code == code).unwrap();
+            assert_eq!(fault.slide.as_ref().unwrap().number, number);
+            assert_eq!(fault.primary.as_ref().unwrap().span.start.line, line);
+        }
+    }
+}
+
 /// Prints the generated Typst source and the measurement of a fixture, for a look at what the emitter wrote and the adapter read.
 #[test]
 #[ignore = "a tool for a person; run with --run-ignored only --no-capture"]

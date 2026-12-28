@@ -1,11 +1,15 @@
 //! Read the files that the deck and theme name and check each deck image against its extension.
 
 use crate::io::{self, ReadErrorKind};
+use sivi_core::bind::BoundSlide;
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
 use sivi_core::emit::{AssetOrigin, AssetUse};
 use sivi_core::ir::{AssetRef, BlockBody, Deck, Slide};
+use sivi_core::protocol::SlideIndex;
 use sivi_core::span::Span;
+use sivi_core::theme::Decor;
 use sivi_typst::Asset;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
@@ -171,19 +175,39 @@ pub fn load(uses: &[AssetUse], deck: &Deck, dirs: Dirs<'_>) -> Loaded {
 pub(crate) struct Placed {
     pub(crate) assets: Vec<Asset>,
     pub(crate) diagnostics: Vec<Diagnostic>,
-    failed: std::collections::HashSet<AssetOrigin>,
+    failed: HashSet<AssetOrigin>,
+}
+
+impl Placed {
+    pub(crate) fn affected(&self, slides: &[BoundSlide<'_, '_>]) -> BTreeSet<SlideIndex> {
+        let mut deck = HashSet::new();
+        let mut theme = HashSet::new();
+        for origin in &self.failed {
+            match origin {
+                AssetOrigin::Deck(reference) => deck.insert(reference),
+                AssetOrigin::Theme(path) => theme.insert(path),
+            };
+        }
+        slides
+            .iter()
+            .filter(|slide| {
+                slide.source().blocks.iter().any(|block| {
+                    matches!(&block.body, BlockBody::Image(image) if deck.contains(&image.path))
+                }) || slide.master().decor.iter().any(|item| {
+                    matches!(item, Decor::Image { path, .. } if theme.contains(path))
+                })
+            })
+            .map(|slide| slide.index)
+            .collect()
+    }
 }
 
 pub(crate) fn load_placed(
     uses: &[AssetUse],
-    slides: &[sivi_core::bind::BoundSlide<'_, '_>],
+    slides: &[BoundSlide<'_, '_>],
     dirs: Dirs<'_>,
 ) -> Placed {
-    load_from(
-        uses,
-        || slides.iter().map(sivi_core::bind::BoundSlide::source),
-        dirs,
-    )
+    load_from(uses, || slides.iter().map(BoundSlide::source), dirs)
 }
 
 fn load_from<'a, Slides: Iterator<Item = &'a Slide>>(
