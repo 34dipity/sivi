@@ -435,27 +435,28 @@ impl Scene<'_> {
     }
 
     fn empty(&self, index: usize, state: BindState) -> Diagnostic {
-        let Some(slot) = self.master.slots.get(index) else {
+        let Some((slot, grammar)) = self.master.slots.get(index).zip(self.slots.get(index)) else {
             return self.diagnostic(
                 Code::Internal,
                 format!("the binder named slot {index}, which the master lacks"),
             );
         };
+        let kinds = names_of_kinds(*grammar);
         let help = match slot.binds {
             Binding::Title => String::from("open the slide with a `#` heading"),
             Binding::Subtitle => String::from("write a paragraph right after the `#` heading"),
+            Binding::Section(_) | Binding::Flow if kinds.is_empty() => format!(
+                "change slot `{}` in the theme so it can hold at least one content block",
+                slot.name
+            ),
             Binding::Section(number) => {
-                let kinds = names_of_kinds(slot.accepts);
                 if matches!(state.phase, Phase::Section(open) if open >= number) {
                     format!("add a block ({kinds}) under the `##` heading for section {number}")
                 } else {
                     format!("open section {number} with `##` and add a block ({kinds})")
                 }
             }
-            Binding::Flow => format!(
-                "add a block the slot accepts: {}",
-                names_of_kinds(slot.accepts)
-            ),
+            Binding::Flow => format!("add a block the slot accepts: {kinds}"),
         };
         self.diagnostic(
             Code::RequiredSlotEmpty,
@@ -469,11 +470,11 @@ impl Scene<'_> {
     }
 }
 
-/// The kinds a set holds, by name and separated by commas.
-fn names_of_kinds(set: crate::theme::BlockKindSet) -> String {
+/// The kinds a slot can hold when a list has no nested items.
+fn names_of_kinds(slot: SlotGrammar) -> String {
     let mut listed = String::new();
     for kind in BlockKind::ALL {
-        if set.contains(kind) {
+        if kind != BlockKind::Heading && admits(slot, 0, BlockFacts::new(kind, 1)).is_ok() {
             if !listed.is_empty() {
                 listed.push_str(", ");
             }
@@ -1360,5 +1361,34 @@ mod tests {
                 "reduce the list depth to 2 or less"
             ]
         );
+    }
+
+    #[test]
+    fn only_reachable_block_kinds_can_fill_an_empty_slot() {
+        let mut theme = narrow();
+        theme.masters = vec![master("custom", &["body"])];
+        let body = &mut theme.masters[0].slots[0];
+        body.required = true;
+        body.accepts = body.accepts.with(BlockKind::List).with(BlockKind::Heading);
+        body.capacity.depth = Some(0);
+        let empty = deck(Some("custom"), Vec::new());
+        let error = |catalog: &Theme| bind(&empty, catalog).unwrap_err().remove(0);
+        assert_eq!(
+            error(&theme).helps,
+            ["add a block the slot accepts: paragraph"]
+        );
+        theme.masters[0].slots[0].capacity.blocks = Some(0);
+        assert_eq!(
+            error(&theme).helps,
+            ["change slot `body` in the theme so it can hold at least one content block"]
+        );
+        let section = &mut theme.masters[0].slots[0];
+        section.binds = Binding::Section(1);
+        section.capacity.blocks = None;
+        section.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
+        let diagnosed = error(&theme);
+        assert_eq!(diagnosed.code, Code::RequiredSlotEmpty);
+        assert!(!diagnosed.helps[0].contains("`##`"));
+        assert!(diagnosed.helps[0].contains("change slot `body`"));
     }
 }

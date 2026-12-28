@@ -856,6 +856,51 @@ fn the_pitch_diagnostic_and_its_catalog_entry_explain_the_same_limits() {
 }
 
 #[test]
+fn catalog_entries_explain_the_refusals_of_the_plain_theme() {
+    use Code::{CapacityExceeded, NoSlotForBlock, RequiredSlotEmpty, SectionCount, TitlePosition};
+    let theme = sivi_theme::parse(sivi_theme::PLAIN).unwrap();
+    let deep = "# Title\n\n## A\n\n- One\n  - Two\n    - Three";
+    let full = "# Title\n\n![A](a.png)\n\n![B](b.png)";
+    let extra = "# Title\n\n## A\n\n## B\n\n## C";
+    let cases = [
+        (
+            "comparison",
+            "# Title\n\nText",
+            NoSlotForBlock,
+            "section heading",
+        ),
+        (
+            "comparison",
+            "# Title\n\n## A\n\n> Quote",
+            NoSlotForBlock,
+            "kind",
+        ),
+        ("comparison", extra, SectionCount, "sections"),
+        ("comparison", deep, CapacityExceeded, "max_depth"),
+        ("figure", full, CapacityExceeded, "max_blocks"),
+        ("figure", "# Title", RequiredSlotEmpty, "required slot"),
+        ("blank", "# Title", TitlePosition, "title slot"),
+    ];
+    for (master, body, code, rule) in cases {
+        let source =
+            format!("---\ndefault_master: {master}\ntitle: Binding\nlang: en\n---\n{body}\n");
+        let deck = sivi_markdown::parse(source.as_bytes()).deck.unwrap();
+        let errors = sivi_core::bind::bind(&deck, &theme).unwrap_err();
+        assert_eq!(errors.len(), 1, "{master}: {body}");
+        assert_eq!(errors[0].code, code);
+        let header = format!("## {}\n", code.as_str());
+        let entry = include_str!("../../../docs/diagnostics.md")
+            .split_once(&header)
+            .unwrap()
+            .1
+            .split("\n## ")
+            .next()
+            .unwrap();
+        assert!(entry.contains(rule));
+    }
+}
+
+#[test]
 fn the_source_uses_the_same_edges_for_every_family_in_the_parsed_theme() {
     let bytes = sivi::io::read(&fixture("fail-code-width")).unwrap();
     let deck = sivi_markdown::parse(&bytes).deck.unwrap();

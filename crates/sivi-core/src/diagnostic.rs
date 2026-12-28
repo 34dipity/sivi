@@ -85,15 +85,15 @@ pub enum Code {
     MasterMissing,
     /// E0302: a master the theme does not define.
     UnknownMaster,
-    /// E0303: a block no slot of the master accepts.
+    /// E0303: a block needs a section heading or no slot at its position accepts its kind.
     NoSlotForBlock,
-    /// E0304: a required slot left empty.
+    /// E0304: a required slot lacks content, even if a heading labels its section.
     RequiredSlotEmpty,
-    /// E0305: more sections than the master holds.
+    /// E0305: the slide opens more sections than its master provides.
     SectionCount,
-    /// E0306: content beyond a slot's capacity.
+    /// E0306: the slot would exceed `max_blocks` or a list would exceed `max_depth`.
     CapacityExceeded,
-    /// E0307: a title heading away from the start of its slide.
+    /// E0307: the title follows another block or the master has no title slot.
     TitlePosition,
     /// E0308: a link to a slide id no slide carries.
     UnknownSlideId,
