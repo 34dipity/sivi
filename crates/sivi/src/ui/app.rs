@@ -159,7 +159,7 @@ fn build_in_thread(
 ) {
     std::thread::spawn(move || {
         let request = settings.request(&deck, theme.as_deref(), Sink::File(default_output(&deck)));
-        let (outcome, judged) = build::judge(&request);
+        let (outcome, judged) = build::for_preview(&request);
         let parsed = sivi_markdown::parse(outcome.deck_text.as_bytes());
         let slides = slide_rows(parsed.deck.as_ref(), &outcome.diagnostics);
         match sender.send(Signal::Done(Box::new(Done {
@@ -571,6 +571,37 @@ mod tests {
     use crate::publish::{Disk, publish};
     use std::path::PathBuf;
     use std::sync::mpsc;
+
+    #[test]
+    fn an_overflow_keeps_the_page_for_preview_and_the_last_pdf() {
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let source = include_bytes!("../../../../fixtures/decks/fail-overflow-body/deck.md");
+        publish(&mut Disk::default(), &deck, source).unwrap();
+        let output = default_output(&deck);
+        publish(&mut Disk::default(), &output, b"previous PDF").unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let settings = BuildSettings::read(&Environment::default()).unwrap();
+        build_in_thread(deck, None, settings, sender);
+        let Signal::Done(done) = receiver.recv().unwrap() else {
+            panic!("the preview needs the build result");
+        };
+        assert_eq!(done.outcome.failure, None);
+        assert!(done.outcome.product.is_none());
+        assert!(
+            done.outcome
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == sivi_core::diagnostic::Code::VerticalOverflow)
+        );
+        assert_eq!(done.slides.len(), 1);
+        assert!(done.slides[0].errors > 0);
+        assert_eq!(crate::io::read(&output).unwrap(), b"previous PDF");
+        assert!(done.judged.is_some());
+        let measurement = done.judged.unwrap().measurement;
+        assert_eq!(measurement.pages.0, 1);
+        assert_ne!(measurement.leaves.len(), 0);
+    }
 
     #[test]
     fn the_epoch_controls_the_creation_date_in_both_builds() {

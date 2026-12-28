@@ -1,4 +1,4 @@
-//! The build of one deck: parse, bind, emit, compile, measure, report, export, publish; each stage stops the build with its diagnostics.
+//! A build keeps the measured pages for preview and exports only accepted pages.
 
 use crate::assets::{self, Dirs};
 use crate::digest::sha256_hex;
@@ -277,14 +277,11 @@ impl Build<'_> {
         self.outcome
             .diagnostics
             .extend(composed.bound.diagnose(measured));
-        if has_error(&self.outcome.diagnostics) {
-            None
-        } else {
-            Some(measurement)
-        }
+        Some(measurement)
     }
 
-    fn produce(&mut self, judged: &Judged) {
+    fn produce(&mut self, accepted: accepted::AcceptedPages<'_>) {
+        let judged = accepted.into_pages();
         let pages = judged.measurement.pages.0;
         if self.request.sink == Sink::Nothing {
             self.outcome.product = Some(Product {
@@ -380,18 +377,54 @@ pub fn run(request: &Request<'_>) -> Outcome {
     judge(request).0
 }
 
-/// Lays a deck out and judges it as `run` does, and hands back the pages and their measurement beside the outcome.
-///
-/// The PDF goes where the sink says, as under `run`; the pages stay for the caller to render.
+mod accepted {
+    use super::{Judged, Outcome, has_error};
+
+    pub(super) struct AcceptedPages<'a>(&'a Judged);
+
+    pub(super) fn select<'a>(judged: &'a Judged, outcome: &Outcome) -> Option<AcceptedPages<'a>> {
+        (outcome.failure.is_none() && !has_error(&outcome.diagnostics))
+            .then_some(AcceptedPages(judged))
+    }
+
+    impl<'a> AcceptedPages<'a> {
+        pub(super) const fn into_pages(self) -> &'a Judged {
+            self.0
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Retain {
+    Accepted,
+    Measured,
+}
+
+/// Returns the measured pages even when the layout check finds errors.
+pub(crate) fn for_preview(request: &Request<'_>) -> (Outcome, Option<Judged>) {
+    finish(request, Retain::Measured)
+}
+
+/// Returns the pages only if the layout passed the checks.
+/// An error during PDF export or publication leaves the accepted pages available.
 #[must_use]
 pub fn judge(request: &Request<'_>) -> (Outcome, Option<Judged>) {
+    finish(request, Retain::Accepted)
+}
+
+fn finish(request: &Request<'_>, retain: Retain) -> (Outcome, Option<Judged>) {
     let mut build = Build {
         request,
         outcome: Outcome::default(),
     };
     let judged = build.judge();
-    if let Some(found) = &judged {
+    if let Some(found) = judged
+        .as_ref()
+        .and_then(|pages| accepted::select(pages, &build.outcome))
+    {
         build.produce(found);
+    } else if matches!(retain, Retain::Accepted) {
+        return (build.outcome, None);
     }
     (build.outcome, judged)
 }
