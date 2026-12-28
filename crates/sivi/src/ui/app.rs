@@ -318,9 +318,7 @@ impl App {
                 self.outcome = Some(done.outcome);
                 self.judged = done.judged;
                 self.pages.clear();
-                self.shown = None;
-                self.sent.clear();
-                self.kept = None;
+                self.invalidate_image();
                 self.event(Event::BuildDone(verdict));
             }
             Signal::Installed(text) => self.note(text),
@@ -386,7 +384,7 @@ impl App {
             Key::Char(_) | Key::Ctrl(_) | Key::Resize | Key::Other => None,
         };
         if key == Key::Resize {
-            self.shown = None;
+            self.invalidate_image();
         }
         if let Some(action) = action {
             self.event(Event::Key(action));
@@ -410,32 +408,52 @@ impl App {
         }
     }
 
+    fn invalidate_image(&mut self) {
+        self.sent.clear();
+        if self.protocol != Protocol::Kitty {
+            self.shown = None;
+        }
+    }
+
+    fn hide_image(
+        &mut self,
+        write: impl FnOnce(&[u8]) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        if let Some(shown) = self.shown
+            && self.protocol == Protocol::Kitty
+        {
+            write(&preview::kitty_clear(preview::kitty_image(shown.page)))?;
+        }
+        self.shown = None;
+        Ok(())
+    }
+
     /// Sends the selected page to the terminal through its image protocol, when the frame shows a preview and the page or its place changed.
     ///
     /// A kitty terminal receives each page once per build and per frame size, and then only the placement, so a page shows again at once.
-    fn place_image(&mut self, session: &mut Session) -> std::io::Result<()> {
-        let frame = session.terminal.get_frame().area();
+    fn place_image(
+        &mut self,
+        frame: ratatui::layout::Rect,
+        write: impl FnOnce(&[u8]) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
         let Some(area) = view::preview_area(self, frame) else {
-            if let Some(shown) = self.shown.take()
-                && self.protocol == Protocol::Kitty
-            {
-                session.write(&preview::kitty_clear(preview::kitty_image(shown.page)))?;
-            }
-            return Ok(());
+            return self.hide_image(write);
         };
         let page = self.machine.slide;
-        if self.shown == Some(Shown { page, frame, area }) {
+        let protocol = self.protocol;
+        let fresh = self.kept != Some(frame) || self.sent.is_empty();
+        if self.shown == Some(Shown { page, frame, area })
+            && (protocol != Protocol::Kitty || !fresh)
+        {
             return Ok(());
         }
-        let protocol = self.protocol;
         let shown = self.shown;
-        let fresh = self.kept != Some(frame);
         let sent = !fresh && self.sent.contains(&page);
         let Some(Rendered::Picture { png, width, height }) = self.page(page) else {
-            return Ok(());
+            return self.hide_image(write);
         };
         let Some((columns, rows)) = preview::fitted_cells(*width, *height, area) else {
-            return Ok(());
+            return self.hide_image(write);
         };
         let mut bytes = Vec::new();
         match protocol {
@@ -458,7 +476,7 @@ impl App {
             }
             Protocol::Mosaic => return Ok(()),
         }
-        session.write(&bytes)?;
+        write(&bytes)?;
         if protocol == Protocol::Kitty {
             if fresh {
                 self.sent.clear();
@@ -499,7 +517,8 @@ fn session_loop(app: &mut App, session: &mut Session) -> std::io::Result<()> {
     app.event(Event::Key(Action::Build));
     while app.running() {
         session.terminal.draw(|frame| view::draw(frame, app))?;
-        app.place_image(session)?;
+        let frame = session.terminal.get_frame().area();
+        app.place_image(frame, |bytes| session.write(bytes))?;
         app.drain();
         match terminal::poll_key()? {
             Some(key) => app.key(key),
@@ -683,6 +702,57 @@ mod tests {
         assert!(measured.is_none());
         assert!(invalid.product.is_none());
         assert!(super::has_error(&invalid.diagnostics));
+    }
+
+    #[test]
+    fn a_failed_rebuild_keeps_the_kitty_placement_until_the_screen_clears() {
+        use super::{App, Done, Key, Outcome, Protocol, Shown};
+        use ratatui::layout::Rect;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let env = Environment::default();
+        let settings = BuildSettings::read(&env).unwrap();
+        let mut app = App::new(deck, &env, Protocol::Kitty, settings);
+        let frame = Rect::new(0, 0, 100, 60);
+        let shown = Shown {
+            page: 2,
+            frame,
+            area: Rect::new(2, 1, 24, 8),
+        };
+        app.shown = Some(shown);
+        app.kept = Some(frame);
+        app.sent.insert(shown.page);
+        app.signal(Signal::Done(Box::new(Done {
+            outcome: Outcome {
+                failure: Some(String::from("could not read the deck")),
+                ..Outcome::default()
+            },
+            judged: None,
+            slides: Vec::new(),
+        })));
+        assert_eq!(app.shown, Some(shown));
+        assert_eq!(app.kept, Some(frame));
+        assert_eq!(app.sent.len(), 0);
+        app.key(Key::Resize);
+        assert_eq!(app.shown, Some(shown));
+        let expected = super::preview::kitty_clear(super::preview::kitty_image(shown.page));
+        let failure = app.place_image(frame, |bytes| {
+            assert_eq!(bytes, expected);
+            Err(std::io::Error::other("terminal unavailable"))
+        });
+        assert!(failure.is_err());
+        assert_eq!(app.shown, Some(shown));
+        let mut sent = Vec::new();
+        app.place_image(frame, |bytes| {
+            sent.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sent, expected);
+        assert_eq!(app.shown, None);
+        app.place_image(frame, |_| panic!("the image already disappeared"))
+            .unwrap();
     }
 
     #[test]
