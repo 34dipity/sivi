@@ -17,6 +17,14 @@ key         = 1*( %x61-7A / "_" )
 value       = 1*VCHAR *( 1*SP 1*VCHAR )
 ```
 
+`NL` stands for a [CommonMark line ending](https://spec.commonmark.org/0.31.2/#line-ending).
+sivi accepts LF, CR, and CRLF in the same deck.
+CRLF counts as one line ending.
+The last line needs no line ending.
+Line and column numbers start at one.
+JSON diagnostics count columns in bytes.
+The terminal counts characters.
+
 A line that is exactly `---` with optional trailing blanks is a fence.
 A line with up to three leading spaces and three or more backticks or tildes opens a fenced code block, and a fence inside it is content.
 A `---` that follows a text line without a blank line reports `E0204`, since CommonMark would read a heading underline.
