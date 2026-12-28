@@ -346,6 +346,7 @@ impl Scene<'_> {
                 read.block.span,
                 String::from("this block exceeds every slot that accepts it"),
             );
+        let mut correction: Option<(bool, u32)> = None;
         for (index, slot) in self.master.slots.iter().enumerate() {
             let candidate = match state.phase {
                 Phase::Section(number) => slot.binds == Binding::Section(number),
@@ -355,13 +356,32 @@ impl Scene<'_> {
                 continue;
             }
             let filled = state.filled.get(index).copied().unwrap_or(0);
+            let shortest = BlockFacts::new(facts.kind, 1);
+            if self
+                .slots
+                .get(index)
+                .is_some_and(|grammar| admits(*grammar, 0, shortest).is_ok())
+            {
+                let full = slot.capacity.blocks.is_some_and(|limit| filled >= limit);
+                let here = (full, facts.depth_excess(slot.capacity));
+                correction = Some(correction.map_or(here, |prior| prior.min(here)));
+            }
             for line in room(slot, filled, facts) {
                 diagnostic = diagnostic.note(line);
             }
         }
-        diagnostic.help(String::from(
-            "shorten the block, split the slide, or use a master with a larger slot",
-        ))
+        if let Some((full, excess)) = correction {
+            if full {
+                diagnostic = diagnostic.help(String::from("move a block to another slide"));
+            }
+            if excess > 0 {
+                let limit = facts.depth.saturating_sub(excess);
+                diagnostic = diagnostic.help(format!("reduce the list depth to {limit} or less"));
+            }
+        } else {
+            diagnostic = diagnostic.help(String::from("remove the block"));
+        }
+        diagnostic
     }
 
     fn under_heading(&self, number: u32, read: Read<'_>) -> Diagnostic {
@@ -1243,5 +1263,71 @@ mod tests {
         );
         theme.masters.retain(|m| m.name.as_str() != "flow-only");
         assert_eq!(error(&theme).helps, ["remove the block"]);
+    }
+
+    #[test]
+    fn a_full_slot_and_a_deep_list_require_different_changes() {
+        let mut theme = narrow();
+        let mut limited = master("limited", &[]);
+        let mut body = slot("body");
+        body.accepts = body.accepts.with(BlockKind::List);
+        body.capacity = Capacity {
+            blocks: Some(1),
+            depth: Some(2),
+        };
+        limited.slots.push(body);
+        theme.masters.push(limited);
+        let error = |blocks| {
+            bind(&deck(Some("limited"), blocks), &theme)
+                .unwrap_err()
+                .remove(0)
+        };
+        let move_block = "move a block to another slide";
+        let reduce = "reduce the list depth to 2 or less";
+        assert_eq!(error(vec![paragraph(1), list(3, 10)]).helps, [move_block]);
+        assert_eq!(error(vec![nested_list(1)]).helps, [reduce]);
+        assert_eq!(
+            error(vec![paragraph(1), nested_list(3)]).helps,
+            [move_block, reduce]
+        );
+        let other = Slot {
+            accepts: BlockKindSet::EMPTY.with(BlockKind::List),
+            capacity: Capacity {
+                depth: Some(1),
+                ..Capacity::default()
+            },
+            ..slot("other")
+        };
+        theme.masters.last_mut().unwrap().slots.push(other);
+        let both = deck(Some("limited"), vec![paragraph(1), nested_list(2)]);
+        assert_eq!(
+            bind(&both, &theme).unwrap_err()[0].helps,
+            ["reduce the list depth to 1 or less"]
+        );
+    }
+
+    #[test]
+    fn a_zero_block_or_list_limit_offers_no_destination() {
+        for (blocks, depth) in [(Some(0), None), (None, Some(0))] {
+            let mut theme = narrow();
+            let mut only = master("only", &[]);
+            let mut target = slot("target");
+            target.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
+            target.binds = Binding::Section(1);
+            target.capacity = Capacity { blocks, depth };
+            only.slots.push(target);
+            theme.masters = vec![only];
+            let rejected = |parts| {
+                bind(&deck(Some("only"), parts), &theme)
+                    .unwrap_err()
+                    .remove(0)
+            };
+            let first = rejected(vec![nested_list(1)]);
+            assert_eq!(first.code, Code::NoSlotForBlock);
+            assert_eq!(first.helps, ["remove the block"]);
+            let after = rejected(vec![heading(1, HeadingLevel::Section), nested_list(2)]);
+            assert_eq!(after.code, Code::CapacityExceeded);
+            assert_eq!(after.helps, ["remove the block"]);
+        }
     }
 }

@@ -150,15 +150,12 @@ fn in_section(slots: &[SlotGrammar], state: BindState, number: u32, block: Block
 fn opening_section(slots: &[SlotGrammar], block: BlockFacts) -> Option<u32> {
     slots
         .iter()
-        .filter(|slot| slot.accepts.contains(block.kind))
+        .filter(|slot| admits(**slot, 0, BlockFacts::new(block.kind, 1)).is_ok())
         .filter_map(|slot| {
             let Binding::Section(number) = slot.binds else {
                 return None;
             };
-            let excess = match (block.kind, slot.capacity.depth) {
-                (BlockKind::List, Some(limit)) => block.depth.saturating_sub(limit),
-                _ => 0,
-            };
+            let excess = block.depth_excess(slot.capacity);
             Some((excess, number))
         })
         .min()

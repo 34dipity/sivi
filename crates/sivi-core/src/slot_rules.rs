@@ -33,6 +33,14 @@ impl BlockFacts {
     pub const fn new(kind: BlockKind, depth: u32) -> Self {
         Self { kind, depth }
     }
+
+    /// How many nesting levels a list needs to lose to fit this slot.
+    pub(crate) const fn depth_excess(self, capacity: Capacity) -> u32 {
+        match (self.kind, capacity.depth) {
+            (BlockKind::List, Some(limit)) => self.depth.saturating_sub(limit),
+            _ => 0,
+        }
+    }
 }
 
 /// Why a slot does not take a block.
