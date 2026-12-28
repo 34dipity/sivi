@@ -1540,10 +1540,7 @@ mod tests {
                 accepts: BlockKindSet::EMPTY.with(crate::ir::BlockKind::Image),
                 region: region(0),
                 layer: Layer::Back,
-                capacity: crate::theme::Capacity {
-                    blocks: Some(1),
-                    ..crate::theme::Capacity::default()
-                },
+                capacity: crate::theme::Capacity::default().with_max_blocks(Some(1)),
                 image: ImageStyle {
                     fit: Fit::Cover,
                     radius: Length::from_millipoints(12_000),

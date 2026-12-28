@@ -232,10 +232,7 @@ mod tests {
             accepts,
             required,
             follows,
-            capacity: Capacity {
-                blocks,
-                ..Capacity::default()
-            },
+            capacity: Capacity::default().with_max_blocks(blocks),
         }
     }
 
@@ -402,5 +399,34 @@ mod tests {
         assert_eq!(rejected.refusal_code(), Some(Code::NoSlotForBlock));
         let opened = step(&slots, start, Input::Heading(HeadingLevel::Section));
         assert_eq!(opened.refusal_code(), None);
+    }
+
+    #[test]
+    fn a_section_labels_its_slot_but_only_content_counts_against_the_limit() {
+        let kinds = BlockKindSet::EMPTY
+            .with(BlockKind::Paragraph)
+            .with(BlockKind::List)
+            .with(BlockKind::Table);
+        let slots = [slot(Binding::Section(1), kinds, true, None, Some(3))];
+        let heading = Input::Heading(HeadingLevel::Section);
+        let paragraph = block(BlockKind::Paragraph);
+        let table = block(BlockKind::Table);
+        let list = Input::Block(BlockFacts::new(BlockKind::List, 3));
+        let (labelled, _) = run(&slots, &[heading]);
+        assert_eq!(unfilled(&slots, labelled), Some(0));
+        for blocks in [
+            [list, paragraph, table],
+            [paragraph, table, list],
+            [table, list, paragraph],
+        ] {
+            let [a, b, c] = blocks;
+            let (state, outcomes) = run(&slots, &[heading, a, b, c, a]);
+            assert_eq!(state.filled[0], 3);
+            assert_eq!(unfilled(&slots, state), None);
+            assert_eq!(
+                outcomes,
+                [Ok(0), Ok(0), Ok(0), Ok(0), Err(Code::CapacityExceeded)]
+            );
+        }
     }
 }

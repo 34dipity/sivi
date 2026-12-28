@@ -571,6 +571,21 @@ pub struct Capacity {
     pub depth: Option<u32>,
 }
 
+impl Capacity {
+    /// Limit the total number of blocks of all kinds in one slot.
+    #[must_use]
+    pub const fn with_max_blocks(mut self, limit: Option<u32>) -> Self {
+        self.blocks = limit;
+        self
+    }
+
+    /// The slot's block limit, if the master defines one.
+    #[must_use]
+    pub const fn max_blocks(self) -> Option<u32> {
+        self.blocks
+    }
+}
+
 /// Where a slot lies: in front with the content, or behind it as a backdrop other slots may cover.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub enum Layer {
@@ -1123,5 +1138,18 @@ mod tests {
         assert_eq!(theme.families(), vec![&gothic]);
         theme.typography.fallback = vec![mincho.clone(), gothic.clone()];
         assert_eq!(theme.families(), vec![&gothic, &mincho]);
+    }
+
+    #[test]
+    fn the_slot_block_limit_does_not_change_a_list_depth_limit() {
+        let mut capacity = super::Capacity {
+            depth: Some(2),
+            ..super::Capacity::default()
+        };
+        for limit in [Some(1), Some(u32::MAX), None] {
+            capacity = capacity.with_max_blocks(limit);
+            assert_eq!(capacity.max_blocks(), limit);
+            assert_eq!(capacity.depth, Some(2));
+        }
     }
 }
