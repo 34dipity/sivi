@@ -113,7 +113,7 @@ const CLEAR: Thousandths = Thousandths(0);
 #[derive(Clone, Copy)]
 struct Placement<'a> {
     slide: &'a Slide,
-    region: &'a BoundRegion<'a>,
+    region: &'a BoundRegion<'a, 'a>,
     at: (SlideIndex, RegionIndex),
 }
 
@@ -497,21 +497,7 @@ impl Emitter<'_> {
             at: (slide_index, region_index),
         } = placement;
         let slot = region.slot();
-        let image = region.blocks.first().and_then(|position| {
-            slide
-                .blocks
-                .get(*position)
-                .and_then(|block| match &block.body {
-                    BlockBody::Image(image) => Some(image),
-                    BlockBody::Heading(_)
-                    | BlockBody::Paragraph(_)
-                    | BlockBody::List(_)
-                    | BlockBody::Code(_)
-                    | BlockBody::Quote(_)
-                    | BlockBody::Table(_) => None,
-                })
-        });
-        let Some(image) = image else {
+        let Some(BlockBody::Image(image)) = region.blocks().first().map(|block| &block.body) else {
             self.internal(format!(
                 "slide {} binds the backdrop `{}` to something other than one image",
                 slide.number, slot.name
@@ -534,22 +520,15 @@ impl Emitter<'_> {
             return;
         }
         let Placement {
-            slide,
             region,
             at: (slide_index, region_index),
+            ..
         } = placement;
         let slot = region.slot();
-        let sole = region.blocks.len() == 1;
+        let sole = region.blocks().len() == 1;
         let mut parts = Vec::new();
         let mut pictures = 0_usize;
-        for position in &region.blocks {
-            let Some(block) = slide.blocks.get(*position) else {
-                self.internal(format!(
-                    "slide {} binds block {position}, which it lacks",
-                    slide.number
-                ));
-                continue;
-            };
+        for &block in region.blocks() {
             let placed = ExpectedBox {
                 slide: slide_index,
                 holds: Held::Block(region_index, parts.len()),

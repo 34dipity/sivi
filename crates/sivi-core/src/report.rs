@@ -66,7 +66,7 @@ struct Site<'a> {
     slide: &'a Slide,
     master: &'a Master,
     slot: &'a Slot,
-    region: &'a BoundRegion<'a>,
+    region: &'a BoundRegion<'a, 'a>,
     bounds: Rect,
     measure: &'a RegionMeasure,
     /// The frame that the content got on the page.
@@ -178,7 +178,7 @@ impl Site<'_> {
 
     /// A placement includes the gaps above each block and the shift of the whole stack.
     fn block_bottoms(&self) -> Option<Prefixes> {
-        let mut edges = Vec::with_capacity(self.region.blocks.len());
+        let mut edges = Vec::with_capacity(self.region.blocks().len());
         for item in &self.boxes {
             if !matches!(item.content, BlockContent::Whole) {
                 continue;
@@ -188,7 +188,7 @@ impl Site<'_> {
             }
             edges.push(item.frame.bottom()?.checked_sub(self.frame.origin.y)?);
         }
-        if edges.len() != self.region.blocks.len() {
+        if edges.len() != self.region.blocks().len() {
             return None;
         }
         Prefixes::new(edges).ok()
@@ -313,10 +313,7 @@ impl Site<'_> {
     }
 
     fn block(&self, part: usize) -> Option<&Block> {
-        self.region
-            .blocks
-            .get(part)
-            .and_then(|position| self.slide.blocks.get(*position))
+        self.region.blocks().get(part).copied()
     }
 
     fn first_span(&self) -> Span {
@@ -324,8 +321,8 @@ impl Site<'_> {
     }
 
     fn last_span(&self) -> Option<Span> {
-        (self.region.blocks.len() > 1)
-            .then(|| self.block(self.region.blocks.len().saturating_sub(1)))
+        (self.region.blocks().len() > 1)
+            .then(|| self.block(self.region.blocks().len().saturating_sub(1)))
             .flatten()
             .map(|block| block.span)
     }
@@ -334,8 +331,7 @@ impl Site<'_> {
     fn alternative<'a>(&self, master: &'a Master) -> Option<&'a Slot> {
         let slots = bind::grammar(master);
         let mut state = BindState::default();
-        for &index in &self.region.blocks {
-            let block = self.slide.blocks.get(index)?;
+        for &block in self.region.blocks() {
             if matches!(block.body, BlockBody::Image(_)) {
                 return None;
             }
@@ -395,7 +391,7 @@ impl<'a> Reporter<'a> {
         &self,
         slide: SlideIndex,
         region: RegionIndex,
-    ) -> Option<(&'a Master, &'a BoundRegion<'a>)> {
+    ) -> Option<(&'a Master, &'a BoundRegion<'a, 'a>)> {
         let bound = self
             .bound
             .slides()
@@ -505,7 +501,7 @@ impl<'a> Reporter<'a> {
 
     /// Suggest a master for the blocks in the measured slot.
     fn roomier(&self, site: &Site<'_>, required: Length) -> Vec<String> {
-        let destination = if site.region.blocks.len() == site.slide.blocks.len() {
+        let destination = if site.region.blocks().len() == site.slide.blocks.len() {
             String::new()
         } else {
             format!(
@@ -555,7 +551,7 @@ impl<'a> Reporter<'a> {
             "region {} × {} at ({}, {}); content needs {required}",
             bounds.size.width, bounds.size.height, bounds.origin.x, bounds.origin.y
         ));
-        let blocks = site.region.blocks.len();
+        let blocks = site.region.blocks().len();
         let split = split_point(bottoms.bottoms(), bounds.size.height, EPSILON);
         let part = match split {
             SplitVerdict::AllFit => None,
@@ -811,8 +807,7 @@ impl<'a> Reporter<'a> {
         let held = self.measured.expected.boxes.get(leaf.owner?.0)?;
         let source = |region, part: usize| {
             let (_, bound) = self.binding(held.slide, region)?;
-            let position = *bound.blocks.get(part)?;
-            let block = self.slide_of(held.slide)?.blocks.get(position)?;
+            let block = bound.blocks().get(part)?;
             let BlockBody::Image(image) = &block.body else {
                 return None;
             };

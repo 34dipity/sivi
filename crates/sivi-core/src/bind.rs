@@ -73,7 +73,7 @@ pub struct BoundSlide<'deck, 'theme> {
     source: &'deck Slide,
     master: &'theme Master,
     /// The regions in the order their first block appears.
-    pub regions: Vec<BoundRegion<'theme>>,
+    pub regions: Vec<BoundRegion<'deck, 'theme>>,
 }
 
 impl<'deck, 'theme> BoundSlide<'deck, 'theme> {
@@ -90,18 +90,24 @@ impl<'deck, 'theme> BoundSlide<'deck, 'theme> {
     }
 }
 
-/// The blocks one slot holds, as indices into the slide's blocks in order.
+/// The blocks a slot holds, in reading order.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BoundRegion<'theme> {
+pub struct BoundRegion<'deck, 'theme> {
     slot: &'theme Slot,
-    pub blocks: Vec<usize>,
+    blocks: Vec<&'deck Block>,
 }
 
-impl<'theme> BoundRegion<'theme> {
+impl<'deck, 'theme> BoundRegion<'deck, 'theme> {
     /// The slot that holds the blocks.
     #[must_use]
     pub const fn slot(&self) -> &'theme Slot {
         self.slot
+    }
+
+    /// The blocks from the slide in the order they fill the slot.
+    #[must_use]
+    pub const fn blocks(&self) -> &[&'deck Block] {
+        self.blocks.as_slice()
     }
 }
 
@@ -632,15 +638,19 @@ fn master_of<'a>(
 }
 
 /// Group blocks by the slot that took them, even when two slots have equal values.
-fn hold<'theme>(regions: &mut Vec<BoundRegion<'theme>>, slot: &'theme Slot, position: usize) {
+fn hold<'deck, 'theme>(
+    regions: &mut Vec<BoundRegion<'deck, 'theme>>,
+    slot: &'theme Slot,
+    block: &'deck Block,
+) {
     match regions
         .iter_mut()
         .find(|region| core::ptr::eq(region.slot, slot))
     {
-        Some(region) => region.blocks.push(position),
+        Some(region) => region.blocks.push(block),
         None => regions.push(BoundRegion {
             slot,
-            blocks: alloc::vec![position],
+            blocks: alloc::vec![block],
         }),
     }
 }
@@ -652,7 +662,7 @@ fn bind_slide<'deck, 'theme>(
 ) -> BoundSlide<'deck, 'theme> {
     let mut state = BindState::default();
     let mut regions = Vec::new();
-    for (position, block) in scene.slide.blocks.iter().enumerate() {
+    for block in &scene.slide.blocks {
         let Ok(input) = input(block) else {
             diagnostics.push(scene.too_large(block));
             continue;
@@ -662,7 +672,7 @@ fn bind_slide<'deck, 'theme>(
             Step::Bound { slot, state: next } => {
                 state = next;
                 if let Some(selected) = scene.master.slots.get(slot) {
-                    hold(&mut regions, selected, position);
+                    hold(&mut regions, selected, block);
                 } else {
                     diagnostics.push(scene.empty(slot, state));
                 }
@@ -889,7 +899,13 @@ mod tests {
                 region.slot(),
                 &raw const slide.master().slots[index]
             ));
-            assert_eq!(region.blocks, blocks);
+            assert_eq!(region.blocks().len(), blocks.len());
+            for (&block, position) in region.blocks().iter().zip(blocks) {
+                assert!(core::ptr::eq(
+                    block,
+                    &raw const deck.slides[0].blocks[position]
+                ));
+            }
         }
     }
 
