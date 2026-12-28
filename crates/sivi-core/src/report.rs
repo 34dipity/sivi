@@ -1507,6 +1507,82 @@ mod tests {
     }
 
     #[test]
+    fn a_block_names_the_first_largest_crossing_of_a_line() {
+        let theme = theme();
+        let deck = deck(vec![code(2, "upper\nlower")]);
+        let initial = measurement(vec![region(REGION_HEIGHT)], Vec::new());
+        let (_, labels, mut measured) = layout(&theme, &deck, &initial);
+        let run = |line, y, height| {
+            let label = Held::CodeLine(RegionIndex(0), 0, line);
+            let (owner, _) = labels.find(SlideIndex(0), label).unwrap();
+            Leaf {
+                owner: Some(owner),
+                bounds: leaf((0, y), (1, height)).bounds,
+                sample: Some(leaf((0, 0), (1, REGION_HEIGHT)).bounds),
+                ..leaf((0, 1), (1, 0))
+            }
+        };
+        measured.leaves = vec![run(0, -10, 20), run(1, 99_990, 20)];
+        assert_eq!(report_on(&theme, &deck, &measured), Vec::new());
+        for (height, edge, by) in [
+            (21, "top", "0.012pt"),
+            (22, "top", "0.012pt"),
+            (23, "bottom", "0.013pt"),
+        ] {
+            measured.leaves = vec![run(0, -12, 20), run(1, 99_990, height)];
+            let found = report_on(&theme, &deck, &measured);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::VerticalOverflow);
+            assert_eq!(found[0].primary.as_ref().unwrap().span.start.line, 2);
+            assert_eq!(
+                found[0].message,
+                format!("a letter extends {by} past the {edge} of slot `body`")
+            );
+        }
+    }
+
+    #[test]
+    fn an_accent_on_a_field_needs_room_and_only_excess_width_calls_for_shorter_text() {
+        let region = leaf((0, 0), (100_000, 20_000)).bounds;
+        let decor = Decor::Field {
+            region,
+            text: StyleName::new("body").unwrap(),
+            align: Align::Center,
+            field: Field::Title,
+        };
+        let report = |width, excess: i64| {
+            let run = Leaf {
+                bounds: leaf((0, -excess), (1, 1000)).bounds,
+                sample: Some(region),
+                ..leaf((0, 500), (width, 0))
+            };
+            report_on_decor(&decor, [20_000; 3], vec![run])
+        };
+        assert_eq!(report(100_010, 10), Vec::new());
+        assert_eq!(
+            report(100_011, 10)[0].message,
+            "the title in the decor is 0.011pt wider than its box"
+        );
+        for (width, suffix, count) in [
+            (100_010, "", 1),
+            (100_011, " and exceeds its width by 0.011pt", 2),
+        ] {
+            let found = report(width, 12);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::DecorOverflow);
+            assert_eq!(
+                found[0].message,
+                format!("the title in the decor extends 0.012pt past the top of its box{suffix}")
+            );
+            assert_eq!(found[0].helps.len(), count);
+            assert_eq!(
+                found[0].helps.last().unwrap(),
+                "use a theme with more room for it"
+            );
+        }
+    }
+
+    #[test]
     fn a_region_can_fill_its_slot_without_warning() {
         let deck = deck(vec![paragraph(1, "a"), paragraph(3, "b")]);
         for height in [95_000, 96_000, 100_000] {
