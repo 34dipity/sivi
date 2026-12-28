@@ -447,6 +447,29 @@ impl<'a> Reporter<'a> {
         })
     }
 
+    fn page_spills(&self) -> Option<Vec<(Span, SlideRef, u32)>> {
+        let slides = self.measured.expected.slides;
+        let measured = self.measured.measurement;
+        let markers: BTreeMap<_, _> = measured.slide_pages.iter().copied().collect();
+        if markers.len() != measured.slide_pages.len() || u32::try_from(markers.len()) != Ok(slides)
+        {
+            return None;
+        }
+        let mut last = measured.pages.0;
+        let mut spills = Vec::new();
+        for number in (0..slides).rev() {
+            let index = SlideIndex(number);
+            let first = markers.get(&index)?.0;
+            let extra = last.checked_sub(first)?;
+            if extra > 0 {
+                spills.push((self.slide_of(index)?.span, self.reference(index)?, extra));
+            }
+            last = first.checked_sub(1)?;
+        }
+        spills.reverse();
+        (last == 0).then_some(spills)
+    }
+
     fn page_count(&mut self) {
         let expected = self.measured.expected;
         let measurement = self.measured.measurement;
@@ -467,32 +490,34 @@ impl<'a> Reporter<'a> {
                     }
                 }
             }
-            PageVerdict::Extra(extra) => {
-                let spilled = measurement
-                    .slide_pages
-                    .iter()
-                    .find(|(slide, page)| page.0 != slide.0.saturating_add(1))
-                    .map_or(SlideIndex(0), |(slide, _)| *slide);
-                let (span, reference) = self
-                    .slide_of(spilled)
-                    .map_or((Span::line(1, 1), None), |slide| {
-                        (slide.span, self.reference(spilled))
-                    });
-                let mut diagnostic = Diagnostic::new(
-                    Code::MultiplePages,
-                    format!(
-                        "the deck has {} slides but the document has {} pages",
-                        expected.slides, measurement.pages.0
-                    ),
-                )
-                .at(span, format!("this slide spilled onto {extra} more pages"))
-                .help(String::from(
-                    "shorten the slide; a slide never continues on a second page",
-                ));
-                if let Some(reference) = reference {
-                    diagnostic = diagnostic.on_slide(reference);
+            PageVerdict::Extra(_) => {
+                let Some(spills) = self.page_spills() else {
+                    let found = Diagnostic::new(
+                        Code::MarkerMissing,
+                        String::from("the slide markers do not account for every page"),
+                    );
+                    self.diagnostics.push(found.help(String::from(DEFECT)));
+                    return;
+                };
+                for (span, slide, extra) in spills {
+                    let unit = if extra == 1 { "page" } else { "pages" };
+                    let deck_unit = if expected.slides == 1 {
+                        "slide"
+                    } else {
+                        "slides"
+                    };
+                    let diagnostic = Diagnostic::new(
+                        Code::MultiplePages,
+                        format!(
+                            "the document has {} pages for {} {deck_unit}",
+                            measurement.pages.0, expected.slides
+                        ),
+                    )
+                    .at(span, format!("this slide spilled onto {extra} more {unit}"))
+                    .on_slide(slide)
+                    .help(String::from("shorten the slide to fit on one page"));
+                    self.diagnostics.push(diagnostic);
                 }
-                self.diagnostics.push(diagnostic);
             }
             PageVerdict::Missing(missing) => self.diagnostics.push(Diagnostic::new(
                 Code::Internal,
@@ -2387,6 +2412,10 @@ mod tests {
         let spilled_found = report(&deck, &spilled);
         assert_eq!(spilled_found[0].code, Code::MultiplePages);
         assert_eq!(
+            spilled_found[0].message,
+            "the document has 2 pages for 1 slide"
+        );
+        assert_eq!(
             spilled_found[0]
                 .slide
                 .as_ref()
@@ -2825,10 +2854,11 @@ mod tests {
 
     #[test]
     fn regions_and_pages_are_matched_slide_by_slide() {
-        let deck = deck_of(vec![
+        let mut deck = deck_of(vec![
             slide_of(1, "page", vec![paragraph(1, "a")]),
             slide_of(2, "wide", vec![paragraph(1, "b")]),
         ]);
+        deck.slides[1].span = Span::line(7, 6);
         let mut second = region(400_000);
         second.slide = SlideIndex(1);
         let mut fits = measurement(vec![region(50_000), second], Vec::new());
@@ -2839,14 +2869,82 @@ mod tests {
         ];
         assert_eq!(report(&deck, &fits), Vec::new());
         let mut spilled = fits;
-        spilled.pages = PageCount(3);
-        spilled.slide_pages = vec![
-            (SlideIndex(0), PageNumber(1)),
-            (SlideIndex(1), PageNumber(3)),
-        ];
-        let found = report(&deck, &spilled);
+        let first = &deck.slides[0];
+        let following = &deck.slides[1];
+        let one = "this slide spilled onto 1 more page";
+        let two = "this slide spilled onto 2 more pages";
+        for (next, last, spills) in [
+            (3, 3, vec![(first, one)]),
+            (2, 4, vec![(following, two)]),
+            (4, 5, vec![(first, two), (following, one)]),
+        ] {
+            spilled.pages = PageCount(last);
+            spilled.slide_pages = vec![
+                (SlideIndex(1), PageNumber(next)),
+                (SlideIndex(0), PageNumber(1)),
+            ];
+            let found = report(&deck, &spilled);
+            assert_eq!(found.len(), spills.len());
+            for (diagnostic, (slide, text)) in found.iter().zip(spills) {
+                assert_eq!(diagnostic.code, Code::MultiplePages);
+                assert_eq!(diagnostic.slide.as_ref().unwrap().number, slide.number);
+                let label = diagnostic.primary.as_ref().unwrap();
+                assert_eq!(label.span, slide.span);
+                assert_eq!(label.text, text);
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_slide_marker_cannot_identify_a_spill() {
+        let deck = deck(vec![paragraph(1, "a")]);
+        let mut measured = measurement(vec![region(50_000)], Vec::new());
+        measured.pages = PageCount(2);
+        measured.slide_pages.clear();
+        assert_eq!(report(&deck, &measured)[0].code, Code::MarkerMissing);
+    }
+
+    #[test]
+    fn conflicting_markers_do_not_assign_extra_pages_to_a_slide() {
+        let deck = deck_of(vec![
+            slide_of(1, "page", vec![paragraph(1, "a")]),
+            slide_of(2, "wide", vec![paragraph(1, "b")]),
+        ]);
+        let mut second = region(50_000);
+        second.slide = SlideIndex(1);
+        let mut measured = measurement(vec![region(50_000), second], Vec::new());
+        measured.pages = PageCount(3);
+        let marker = |index, page| (SlideIndex(index), PageNumber(page));
+        let first = marker(0, 1);
+        let last = marker(1, 3);
+        for markers in [
+            vec![first],
+            vec![first, first, last],
+            vec![first, marker(2, 3)],
+            vec![marker(0, 0), last],
+            vec![marker(0, 2), last],
+            vec![marker(0, 2), marker(1, 1)],
+            vec![first, marker(1, 1)],
+            vec![first, marker(1, 4)],
+        ] {
+            measured.slide_pages = markers;
+            let found = report(&deck, &measured);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::MarkerMissing);
+            assert!(found[0].slide.is_none());
+            assert!(found[0].primary.is_none());
+            assert_eq!(found[0].helps, [super::DEFECT]);
+        }
+        measured.pages = PageCount(u32::MAX);
+        measured.slide_pages = vec![first, marker(1, u32::MAX)];
+        let found = report(&deck, &measured);
+        assert_eq!(found.len(), 1);
         assert_eq!(found[0].code, Code::MultiplePages);
-        assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
+        assert_eq!(found[0].slide.as_ref().unwrap().number, 1);
+        assert_eq!(
+            found[0].primary.as_ref().unwrap().text,
+            "this slide spilled onto 4294967293 more pages"
+        );
     }
 
     #[test]
