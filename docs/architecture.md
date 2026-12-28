@@ -30,6 +30,9 @@ Each [layout](../crates/sivi-core/src/bind.rs) borrows its content and master fr
 If a slide fails to parse or bind, the [emitter](../crates/sivi-core/src/emit.rs) writes only its page marker.
 A link can still reach that page.
 If the [image loader](../crates/sivi/src/assets.rs) can't read a deck image, the diagnostic points to the first bound slide that needs it.
+The build drops every binding that needs the failed image and emits only a page marker for each affected slide.
+A deck image and a theme decoration can share a relative path without sharing a file.
+The compiler keeps the files that opened because an SVG on another slide can still refer to them.
 The [layout report](../crates/sivi-core/src/report.rs) looks up each binding by its original position.
 Only a deck with every slide bound can produce a `BoundDeck`.
 
