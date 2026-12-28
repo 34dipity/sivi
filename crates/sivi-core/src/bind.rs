@@ -7,7 +7,7 @@ use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::ir::{Block, BlockBody, BlockKind, Deck, Slide};
 use crate::master_rules::{self, Resolution};
 use crate::protocol::SlideIndex;
-use crate::slot_rules::{BlockFacts, SlotGrammar};
+use crate::slot_rules::{BlockFacts, SlotGrammar, admits};
 use crate::span::Span;
 use crate::text::Identifier;
 use crate::theme::{Binding, Capacity, Master, Slot, Theme};
@@ -257,24 +257,64 @@ impl Scene<'_> {
         }))
     }
 
-    fn no_slot(&self, kind: BlockKind, span: Span) -> Diagnostic {
+    fn move_within_slide(&self, state: BindState, facts: BlockFacts) -> Option<String> {
+        self.slots
+            .iter()
+            .zip(state.filled)
+            .find_map(|(slot, filled)| {
+                admits(*slot, filled, facts).ok()?;
+                match slot.binds {
+                    Binding::Flow => {
+                        Some(String::from("move the block before the first `##` heading"))
+                    }
+                    Binding::Section(number) => Some(format!(
+                        "move the block below the `##` heading for section {number}"
+                    )),
+                    Binding::Title | Binding::Subtitle => None,
+                }
+            })
+    }
+
+    fn no_slot(&self, state: BindState, read: Read<'_>) -> Diagnostic {
+        let kind = read.kind();
+        let span = read.block.span;
+        let diagnostic =
+            if let (Phase::Section(number), Input::Block(facts)) = (state.phase, read.input) {
+                let rejected = self
+                    .diagnostic(
+                        Code::NoSlotForBlock,
+                        format!(
+                            "section {number} of master `{}` does not accept {} blocks",
+                            self.master.name,
+                            kind.name()
+                        ),
+                    )
+                    .at(
+                        span,
+                        format!("this {} block cannot go in section {number}", kind.name()),
+                    );
+                if let Some(help) = self.move_within_slide(state, facts) {
+                    return rejected.help(help);
+                }
+                rejected
+            } else {
+                self.diagnostic(
+                    Code::NoSlotForBlock,
+                    format!(
+                        "no slot of master `{}` accepts {} blocks",
+                        self.master.name,
+                        kind.name()
+                    ),
+                )
+                .at(span, format!("this {} block has no slot", kind.name()))
+            };
         let accepting: Vec<&Identifier> = self
             .theme
             .masters
             .iter()
-            .filter(|master| accepts(master, kind))
+            .filter(|master| master.name != self.master.name && accepts(master, kind))
             .map(|master| &master.name)
             .collect();
-        let diagnostic = self
-            .diagnostic(
-                Code::NoSlotForBlock,
-                format!(
-                    "no slot of master `{}` accepts {} blocks",
-                    self.master.name,
-                    kind.name()
-                ),
-            )
-            .at(span, format!("this {} block has no slot", kind.name()));
         if accepting.is_empty() {
             diagnostic.help(format!(
                 "no master of theme `{}` accepts {} blocks; remove the block",
@@ -292,7 +332,7 @@ impl Scene<'_> {
 
     fn capacity(&self, state: BindState, read: Read<'_>) -> Diagnostic {
         let Input::Block(facts) = read.input else {
-            return self.no_slot(read.kind(), read.block.span);
+            return self.no_slot(state, read);
         };
         let mut diagnostic = self
             .diagnostic(
@@ -362,7 +402,7 @@ impl Scene<'_> {
             Refusal::LateTitle => self.late_title(state, span),
             Refusal::SectionCount => self.section_count(state, span),
             Refusal::SectionRequired(number) => self.under_heading(number, read),
-            Refusal::SectionKind | Refusal::FlowKind => self.no_slot(read.kind(), span),
+            Refusal::SectionKind | Refusal::FlowKind => self.no_slot(state, read),
             Refusal::Capacity => self.capacity(state, read),
         }
     }
@@ -1141,6 +1181,42 @@ mod tests {
                 "move the block below the `##` heading for section 2",
                 "reduce the list depth to 2 or less"
             ]
+        );
+    }
+
+    #[test]
+    fn the_open_section_can_refuse_a_block_that_fits_elsewhere() {
+        let mut theme = narrow();
+        let mut split = master("split", &[]);
+        let mut left = slot("left");
+        left.binds = Binding::Section(1);
+        left.accepts = BlockKindSet::EMPTY.with(BlockKind::Paragraph);
+        let mut right = slot("right");
+        right.binds = Binding::Section(2);
+        right.accepts = BlockKindSet::EMPTY.with(BlockKind::List);
+        let mut flow = right.clone();
+        flow.binds = Binding::Flow;
+        flow.name = id("flow");
+        flow.capacity.blocks = Some(1);
+        split.slots = vec![flow, left, right];
+        theme.masters.push(split);
+        let section = heading(2, HeadingLevel::Section);
+        let error = |blocks| {
+            bind(&deck(Some("split"), blocks), &theme)
+                .unwrap_err()
+                .remove(0)
+        };
+        let moved = error(vec![section.clone(), nested_list(3)]);
+        assert_eq!(moved.code, Code::NoSlotForBlock);
+        assert!(moved.message.contains("section 1"));
+        assert_eq!(
+            moved.helps,
+            ["move the block before the first `##` heading"]
+        );
+        let full = error(vec![list(1, 2), section, nested_list(3)]);
+        assert_eq!(
+            full.helps,
+            ["move the block below the `##` heading for section 2"]
         );
     }
 }
