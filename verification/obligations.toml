@@ -55,7 +55,7 @@ verifier = "kani"
 source = "crates/sivi-core/src/front_matter_rules.rs"
 harnesses = [
   { name = "proofs::an_identifier_is_a_lowercase_letter_then_lowercase_letters_digits_or_dashes", covers = 2, contract = "is_identifier accepts exactly a lowercase letter followed by lowercase letters, digits, or dashes", input_domain = "every byte string of up to seven bytes", bound = "seven bytes; the length limit of thirty-two is covered by the tests" },
-  { name = "proofs::a_date_is_four_two_and_two_digits_with_a_month_and_a_day_in_range", covers = 2, contract = "is_date accepts exactly `YYYY-MM-DD` with a month of one to twelve and a day of one to thirty-one", input_domain = "every byte string of ten bytes", bound = "complete; any other length is refused by construction" },
+  { name = "proofs::a_date_is_four_two_and_two_digits_with_a_month_and_a_day_in_range", covers = 2, contract = "is_date accepts exactly Gregorian dates written `YYYY-MM-DD` in years `0000` through `9999`", input_domain = "every byte string of ten bytes", bound = "complete; any other length is refused by construction" },
   { name = "proofs::a_language_tag_is_two_or_three_letters_with_an_optional_region", covers = 3, contract = "is_lang accepts exactly two or three lowercase letters, then an optional dash and two uppercase letters", input_domain = "every byte string of up to seven bytes", bound = "complete; a longer string is refused by construction" },
   { name = "proofs::every_key_is_allowed_exactly_where_it_belongs", covers = 3, contract = "placement allows a key exactly at its position and names the other position otherwise, and every key reads back from its name", input_domain = "every key and position", bound = "complete" },
 ]

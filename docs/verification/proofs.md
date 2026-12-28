@@ -123,7 +123,9 @@ Two front regions must never overlap.
 `softbreak_rules` removes a soft break exactly between two East Asian characters.
 `deck_rules` classifies separators, code fences, key-value pairs, blanks and content on lines of up to six bytes.
 It checks matching fence closures and cell counts under GitHub Flavored Markdown.
-`front_matter_rules` checks dates, language tags, identifiers through seven bytes, and the permitted context for each key.
+`front_matter_rules` checks language tags, identifiers through seven bytes, and the permitted context for each key.
+For every ten-byte input, Kani compares the date parser with a separate check of the digits, separators, and last day of each month.
+The check for February 29 uses the last two digits of the year, or the first two in a century year.
 `subset_rules` checks membership in the Markdown subset for every node kind and rejects raw markup.
 
 ### Themes
