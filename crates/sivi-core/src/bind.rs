@@ -868,6 +868,9 @@ mod tests {
         let list = BlockFacts::new(BlockKind::List, 2);
         assert_eq!(room(&body, 1, list), [full, deep]);
         assert_eq!(room(&body, 0, list), [deep]);
+        let at_limit = BlockFacts::new(BlockKind::List, 1);
+        assert_eq!(room(&body, 1, at_limit), [full]);
+        assert_eq!(room(&body, 0, at_limit), Vec::<String>::new());
         let text = BlockFacts::new(BlockKind::Paragraph, u32::MAX);
         assert_eq!(room(&body, 1, text), [full]);
         assert_eq!(room(&body, 0, text), Vec::<String>::new());

@@ -1530,6 +1530,23 @@ mod tests {
     }
 
     #[test]
+    fn a_nested_item_counts_with_its_parent_but_reports_its_own_width() {
+        for (edge, count) in [
+            (100_010, "1 of 2 list items fits"),
+            (100_011, "0 of 2 list items fit"),
+        ] {
+            let [_, list] = table_and_nested_list();
+            let found = measured_items(list, &[60_000, edge, 160_000], &[100, 300, 300]);
+            assert_eq!(found.len(), 2);
+            assert_eq!(found[0].code, Code::VerticalOverflow);
+            assert_eq!(found[0].notes[1], count);
+            assert_eq!(found[1].code, Code::HorizontalOverflow);
+            assert!(found[1].message.ends_with("0.300pt"));
+            assert_eq!(found[1].primary.as_ref().unwrap().span, Span::line(2, 6));
+        }
+    }
+
+    #[test]
     fn an_accent_on_a_field_needs_room_and_only_excess_width_calls_for_shorter_text() {
         let region = leaf((0, 0), (100_000, 20_000)).bounds;
         let decor = Decor::Field {
@@ -1689,6 +1706,92 @@ mod tests {
             }
         }
         measured
+    }
+
+    fn table_and_nested_list() -> [BlockBody; 2] {
+        use crate::ir::{Alignment, List, ListItem, ListKind, Table, TableRow};
+        let words = || vec![Inline::Text(String::from("text"))];
+        let row = |line| TableRow {
+            span: Span::line(line, 8),
+            cells: vec![words(), words()],
+        };
+        let item = |line, nested| ListItem {
+            span: Span::line(line, 6),
+            inlines: words(),
+            nested,
+        };
+        let list = |items| List {
+            kind: ListKind::Bullet,
+            items,
+        };
+        let child = list(vec![item(2, None)]);
+        [
+            BlockBody::Table(Table {
+                alignments: vec![Alignment::Left, Alignment::Right],
+                header: row(1),
+                rows: vec![row(3), row(4)],
+            }),
+            BlockBody::List(list(vec![item(1, Some(child)), item(3, None)])),
+        ]
+    }
+
+    fn measured_items(body: BlockBody, bottoms: &[i64], excess: &[i64]) -> Vec<Diagnostic> {
+        let mut theme = theme();
+        theme.tables.padding = mp(4_000);
+        for slot in theme.masters.iter_mut().flat_map(|page| &mut page.slots) {
+            slot.accepts = slot.accepts.with(body.kind());
+        }
+        let block = Block {
+            span: Span::new(Span::line(1, 1).start, Span::line(4, 8).end),
+            body,
+        };
+        let deck = deck(vec![block]);
+        let initial = measurement(vec![region(160_000)], Vec::new());
+        let (_, labels, mut measured) = layout(&theme, &deck, &initial);
+        assert_eq!(bottoms.len(), excess.len());
+        let mut frames = bottoms.iter().zip(excess);
+        for (index, item) in labels.boxes.iter().enumerate() {
+            let frame = &mut measured.boxes[index].frame;
+            match item.holds {
+                Held::Block(..) => frame.size.height = mp(160_000),
+                Held::ListItem(..) | Held::Cell(..) => {
+                    let (&bottom, &by) = frames.next().unwrap();
+                    frame.size.height = mp(bottom);
+                    measured.leaves.push(Leaf {
+                        owner: Some(BoxIndex(index)),
+                        ..leaf((0, 0), (REGION_WIDTH.checked_add(by).unwrap(), 0))
+                    });
+                }
+                Held::Region(_)
+                | Held::Quote(..)
+                | Held::CodeLine(..)
+                | Held::Backdrop(_)
+                | Held::Decor(_) => {}
+            }
+        }
+        assert_eq!(frames.next(), None);
+        report_on(&theme, &deck, &measured)
+    }
+
+    #[test]
+    fn each_table_row_includes_its_deepest_cell_and_padding() {
+        for (edge, count) in [
+            (96_010, "1 of 2 table rows fits"),
+            (96_011, "0 of 2 table rows fit"),
+        ] {
+            let [table, _] = table_and_nested_list();
+            let found = measured_items(
+                table,
+                &[20_000, 20_000, 70_000, edge, 150_000, 156_000],
+                &[100, 100, 200, 300, 300, 100],
+            );
+            assert_eq!(found.len(), 2);
+            assert_eq!(found[0].code, Code::VerticalOverflow);
+            assert_eq!(found[0].notes[1], format!("{count} below the header"));
+            assert_eq!(found[1].code, Code::HorizontalOverflow);
+            assert!(found[1].message.ends_with("0.300pt"));
+            assert_eq!(found[1].primary.as_ref().unwrap().span, Span::line(3, 8));
+        }
     }
 
     #[test]

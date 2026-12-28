@@ -247,6 +247,10 @@ fn empty_block(what: &str, span: Span, help: &str) -> Diagnostic {
         .help(String::from(help))
 }
 
+fn item_span(item: Span, paragraph: Option<Span>, inlines: &[Inline]) -> Option<Span> {
+    (!inlines.is_empty()).then_some(Span::new(item.start, paragraph?.end))
+}
+
 struct Converter<'a> {
     raw: &'a RawSlide,
     blocks: Vec<Block>,
@@ -476,18 +480,19 @@ impl<'a> Converter<'a> {
                 return None;
             }
         };
-        if inlines.is_empty() {
+        let paragraph = children
+            .first()
+            .map(|node| self.span(node.data.borrow().sourcepos));
+        let Some(text_span) = item_span(span, paragraph, &inlines) else {
             self.diagnostics.push(empty_block(
                 "a list item",
                 span,
                 "write the item's text after its marker",
             ));
             return None;
-        }
-        let paragraph = children.first()?;
-        let end = self.span(paragraph.data.borrow().sourcepos).end;
+        };
         Some(ListItem {
-            span: Span::new(span.start, end),
+            span: text_span,
             inlines,
             nested,
         })
@@ -858,6 +863,25 @@ mod tests {
     }
 
     #[test]
+    fn only_an_item_with_text_spans_its_marker_and_first_paragraph() {
+        let start = LineColumn::new(9, 3);
+        let end = LineColumn::new(10, 14);
+        let whole = Span::new(start, LineColumn::new(13, 8));
+        let paragraph = Span::new(LineColumn::new(9, 7), end);
+        let words = [
+            Inline::Text(String::from("First line")),
+            Inline::SoftBreak,
+            Inline::Text(String::from("Second line")),
+        ];
+        assert_eq!(
+            super::item_span(whole, Some(paragraph), &words),
+            Some(Span::new(start, end))
+        );
+        assert_eq!(super::item_span(whole, Some(paragraph), &[]), None);
+        assert_eq!(super::item_span(whole, None, &[]), None);
+    }
+
+    #[test]
     fn a_mark_wraps_the_inlines_it_holds() {
         let converted = slide("# T ==marked *deep*==\n");
         assert_eq!(codes(&converted), Vec::<Code>::new());
@@ -997,6 +1021,23 @@ mod tests {
             Span::new(LineColumn::new(12, 5), LineColumn::new(12, 12))
         );
         assert_eq!(list.items[1].span, Span::line(13, 6));
+    }
+
+    #[test]
+    fn a_two_digit_marker_and_a_nested_bullet_span_their_text_in_bytes() {
+        let converted = slide("12. 親項目\n    - 子項目\n13. 次\n");
+        assert_eq!(codes(&converted), Vec::<Code>::new());
+        let BlockBody::List(list) = &converted.slide.blocks[0].body else {
+            panic!("expected a list");
+        };
+        let parent = &list.items[0];
+        let child = &parent.nested.as_ref().unwrap().items[0];
+        assert_eq!(parent.span, Span::line(10, 13));
+        assert_eq!(
+            child.span,
+            Span::new(LineColumn::new(11, 5), LineColumn::new(11, 15))
+        );
+        assert_eq!(list.items[1].span, Span::line(12, 7));
     }
 
     #[test]

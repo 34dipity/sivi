@@ -1400,6 +1400,41 @@ mod tests {
     }
 
     #[test]
+    fn only_images_in_a_stack_share_the_remaining_height() {
+        let image = block(BlockBody::Image(Image {
+            path: AssetRef::new("pics/a.svg").unwrap(),
+            alt: PlainText::default(),
+        }));
+        let text = block(BlockBody::Paragraph(Paragraph {
+            inlines: vec![Inline::Text(String::from("Caption"))],
+        }));
+        let theme = theme();
+        for (blocks, divisor) in [
+            (vec![image.clone()], None),
+            (vec![text.clone(), text.clone()], None),
+            (vec![image.clone(), text.clone()], Some("1")),
+            (vec![image.clone(), text, image], Some("2")),
+        ] {
+            let deck = Deck {
+                head: Head::default(),
+                slides: vec![slide(1, None, blocks)],
+            };
+            let bound = bind(&deck, &theme).unwrap();
+            let emitted = typst_source(&theme, &deck, &bound).unwrap();
+            let source = emitted.source.as_str();
+            assert_eq!(
+                source.contains("let parts(picture-height)"),
+                divisor.is_some()
+            );
+            let share = source
+                .split_once("(required - base) / ")
+                .and_then(|(_, rest)| rest.split_once(')'))
+                .map(|(count, _)| count);
+            assert_eq!(share, divisor);
+        }
+    }
+
+    #[test]
     fn the_source_sets_the_language_the_fonts_the_markers_and_the_page_breaks() {
         let theme = theme();
         let deck = sample();
