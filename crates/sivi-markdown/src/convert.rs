@@ -247,6 +247,10 @@ fn empty_block(what: &str, span: Span, help: &str) -> Diagnostic {
         .help(String::from(help))
 }
 
+fn item_span(item: Span, paragraph: Option<Span>, inlines: &[Inline]) -> Option<Span> {
+    (!inlines.is_empty()).then_some(Span::new(item.start, paragraph?.end))
+}
+
 struct Converter<'a> {
     raw: &'a RawSlide,
     blocks: Vec<Block>,
@@ -476,18 +480,19 @@ impl<'a> Converter<'a> {
                 return None;
             }
         };
-        if inlines.is_empty() {
+        let paragraph = children
+            .first()
+            .map(|node| self.span(node.data.borrow().sourcepos));
+        let Some(text_span) = item_span(span, paragraph, &inlines) else {
             self.diagnostics.push(empty_block(
                 "a list item",
                 span,
                 "write the item's text after its marker",
             ));
             return None;
-        }
-        let paragraph = children.first()?;
-        let end = self.span(paragraph.data.borrow().sourcepos).end;
+        };
         Some(ListItem {
-            span: Span::new(span.start, end),
+            span: text_span,
             inlines,
             nested,
         })
@@ -855,6 +860,25 @@ mod tests {
                 .map(|notes| notes.text.as_str()),
             Some("Speak.")
         );
+    }
+
+    #[test]
+    fn only_an_item_with_text_spans_its_marker_and_first_paragraph() {
+        let start = LineColumn::new(9, 3);
+        let end = LineColumn::new(10, 14);
+        let whole = Span::new(start, LineColumn::new(13, 8));
+        let paragraph = Span::new(LineColumn::new(9, 7), end);
+        let words = [
+            Inline::Text(String::from("First line")),
+            Inline::SoftBreak,
+            Inline::Text(String::from("Second line")),
+        ];
+        assert_eq!(
+            super::item_span(whole, Some(paragraph), &words),
+            Some(Span::new(start, end))
+        );
+        assert_eq!(super::item_span(whole, Some(paragraph), &[]), None);
+        assert_eq!(super::item_span(whole, None, &[]), None);
     }
 
     #[test]
