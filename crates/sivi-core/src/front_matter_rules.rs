@@ -100,12 +100,14 @@ pub const MAX_IDENTIFIER: usize = 32;
 pub const MAX_SHORT_TEXT: usize = 200;
 
 const DATE_LENGTH: usize = 10;
+const CENTURY_END: usize = 2;
+const YEARS_PER_CENTURY: u16 = 100;
 const YEAR_END: usize = 4;
 const MONTH_START: usize = 5;
 const MONTH_END: usize = 7;
 const DAY_START: usize = 8;
-const MAX_MONTH: u8 = 12;
-const MAX_DAY: u8 = 31;
+const LEAP_INTERVAL: u16 = 4;
+const GREGORIAN_CYCLE: u16 = 400;
 const DASH: u8 = b'-';
 const DECIMAL: u8 = 10;
 const MIN_LANGUAGE: usize = 2;
@@ -140,22 +142,44 @@ fn two_digits(bytes: Option<&[u8]>) -> Option<u8> {
         .checked_add(ones.checked_sub(b'0')?)
 }
 
-/// Whether `bytes` is a date written `YYYY-MM-DD` with a month of one to twelve and a day of one to thirty-one.
+const fn days_in_month(year: u16, month: u8) -> u8 {
+    match month {
+        2 if year.is_multiple_of(LEAP_INTERVAL)
+            && (!year.is_multiple_of(YEARS_PER_CENTURY)
+                || year.is_multiple_of(GREGORIAN_CYCLE)) =>
+        {
+            29
+        }
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => 0,
+    }
+}
+
+pub(crate) fn date_fields(bytes: &[u8]) -> Option<(u16, u8, u8)> {
+    if bytes.len() != DATE_LENGTH
+        || bytes.get(YEAR_END) != Some(&DASH)
+        || bytes.get(MONTH_END) != Some(&DASH)
+    {
+        return None;
+    }
+    let century = two_digits(bytes.get(..CENTURY_END))?;
+    let suffix = two_digits(bytes.get(CENTURY_END..YEAR_END))?;
+    let year = u16::from(century)
+        .checked_mul(YEARS_PER_CENTURY)?
+        .checked_add(u16::from(suffix))?;
+    let month = two_digits(bytes.get(MONTH_START..MONTH_END))?;
+    let day = two_digits(bytes.get(DAY_START..))?;
+    (1..=days_in_month(year, month))
+        .contains(&day)
+        .then_some((year, month, day))
+}
+
+/// Whether `bytes` spells a Gregorian date as `YYYY-MM-DD`.
 #[must_use]
 pub fn is_date(bytes: &[u8]) -> bool {
-    if bytes.len() != DATE_LENGTH {
-        return false;
-    }
-    let year_digits = bytes
-        .get(..YEAR_END)
-        .is_some_and(|year| year.iter().all(u8::is_ascii_digit));
-    let dashes = bytes.get(YEAR_END) == Some(&DASH) && bytes.get(MONTH_END) == Some(&DASH);
-    let month = two_digits(bytes.get(MONTH_START..MONTH_END));
-    let day = two_digits(bytes.get(DAY_START..DATE_LENGTH));
-    year_digits
-        && dashes
-        && month.is_some_and(|month| (1..=MAX_MONTH).contains(&month))
-        && day.is_some_and(|day| (1..=MAX_DAY).contains(&day))
+    date_fields(bytes).is_some()
 }
 
 /// Whether `bytes` is a language tag: two or three lowercase letters, then an optional dash and two uppercase letters.
@@ -224,8 +248,8 @@ pub const fn short_text_fits(chars: usize) -> bool {
 #[cfg(any(test, kani))]
 mod proofs {
     use super::{
-        DASH, Key, MAX_DAY, MAX_IDENTIFIER, MAX_LANGUAGE, MAX_MONTH, MIN_LANGUAGE, Placement,
-        Position, REGION_LENGTH, placement,
+        DASH, Key, MAX_IDENTIFIER, MAX_LANGUAGE, MIN_LANGUAGE, Placement, Position, REGION_LENGTH,
+        placement,
     };
     #[cfg(kani)]
     use super::{DATE_LENGTH, is_date, is_identifier, is_lang};
@@ -254,19 +278,29 @@ mod proofs {
         let digits = [y1, y2, y3, y4, m1, m2, a1, a2]
             .iter()
             .all(|byte| byte.is_ascii_digit());
-        let month = u16::from(m1.wrapping_sub(b'0'))
-            .wrapping_mul(DECIMAL)
-            .wrapping_add(u16::from(m2.wrapping_sub(b'0')));
-        let day = u16::from(a1.wrapping_sub(b'0'))
-            .wrapping_mul(DECIMAL)
-            .wrapping_add(u16::from(a2.wrapping_sub(b'0')));
-        digits
-            && *d1 == DASH
-            && *d2 == DASH
-            && month >= 1
-            && month <= u16::from(MAX_MONTH)
-            && day >= 1
-            && day <= u16::from(MAX_DAY)
+        if !digits || *d1 != DASH || *d2 != DASH {
+            return false;
+        }
+        let pair = |tens: u8, ones: u8| {
+            u16::from(tens.wrapping_sub(b'0'))
+                .wrapping_mul(DECIMAL)
+                .wrapping_add(u16::from(ones.wrapping_sub(b'0')))
+        };
+        let month = pair(*m1, *m2);
+        if !(1..=12).contains(&month) {
+            return false;
+        }
+        match pair(*a1, *a2) {
+            1..=28 => true,
+            29 if month == 2 => {
+                let suffix = pair(*y3, *y4);
+                let years = if suffix == 0 { pair(*y1, *y2) } else { suffix };
+                years.is_multiple_of(4)
+            }
+            29 | 30 => month != 2,
+            31 => matches!(month, 1 | 3 | 5 | 7 | 8 | 10 | 12),
+            _ => false,
+        }
     }
 
     /// A language tag, stated as its two parts.
@@ -471,5 +505,47 @@ mod tests {
     #[test]
     fn rejects_a_capitalized_name_as_an_identifier() {
         assert!(!is_identifier(b"Main"));
+    }
+
+    #[test]
+    fn date_fields_read_the_entire_value_as_ascii_digits_and_dashes() {
+        use super::date_fields;
+
+        assert_eq!(date_fields(b"0000-01-01"), Some((0, 1, 1)));
+        assert_eq!(date_fields(b"0061-09-08"), Some((61, 9, 8)));
+        assert_eq!(date_fields(b"2024-02-29"), Some((2024, 2, 29)));
+        assert_eq!(date_fields(b"9999-12-31"), Some((9999, 12, 31)));
+        assert_eq!(date_fields(b"\xff999-12-31"), None);
+        assert_eq!(date_fields(b"9999-1\xff-31"), None);
+        assert_eq!(date_fields(b"9999-12-3\xff"), None);
+        assert_eq!(date_fields(b"9999-12-310"), None);
+        assert_eq!(date_fields(b"9999/12/31"), None);
+    }
+
+    #[test]
+    fn the_last_day_depends_on_the_month_and_leap_year() {
+        use crate::text::Date;
+        use alloc::format;
+
+        let check = |date: &str, valid: bool| {
+            assert_eq!(is_date(date.as_bytes()), valid, "{date}");
+            assert_eq!(proofs::spec_date(date.as_bytes()), valid, "{date}");
+            assert_eq!(Date::new(date).is_ok(), valid, "{date}");
+        };
+        let ends = [31_u8, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+        for (month, last) in (1..=12).zip(ends) {
+            check(&format!("2025-{month:02}-{last}"), true);
+            check(
+                &format!("2025-{month:02}-{}", last.saturating_add(1)),
+                false,
+            );
+        }
+        for year in [0, 4, 400, 1600, 2000, 2024, 2400, 9996] {
+            check(&format!("{year:04}-02-29"), true);
+            check(&format!("{year:04}-02-30"), false);
+        }
+        for year in [1, 100, 1900, 2025, 2100, 9999] {
+            check(&format!("{year:04}-02-29"), false);
+        }
     }
 }

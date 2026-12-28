@@ -402,6 +402,41 @@ fn the_first_title_keeps_its_byline_after_the_subtitle() {
 }
 
 #[test]
+fn an_impossible_date_reports_its_value_once_and_preserves_the_pdf() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let output = dir.path().join("deck.pdf");
+    let source = b"---\nlang: en\ntitle: Calendar\ntheme: plain\ndefault_master: blank\ndate: 2025-02-29\n---\nid: first\n---\nOne.\n\n---\nid: last\n---\nTwo.\n";
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &deck, source).unwrap();
+    sivi::publish::publish(&mut disk, &output, b"%PDF-earlier").unwrap();
+    let outcome = run(&Request {
+        deck: &deck,
+        theme: None,
+        sink: Sink::File(output.clone()),
+        timestamp: None,
+        fonts_dir: None,
+    });
+    assert_eq!(outcome.failure, None);
+    assert!(outcome.product.is_none());
+    assert_eq!(sivi::io::read(&output).unwrap(), b"%PDF-earlier");
+    let [error] = outcome.diagnostics.as_slice() else {
+        panic!("expected a single date error");
+    };
+    assert_eq!(error.code, Code::InvalidValue);
+    assert!(error.slide.is_none());
+    let span = error.primary.as_ref().unwrap().span;
+    assert_eq!((span.start.line, span.start.column), (6, 7));
+    assert_eq!((span.end.line, span.end.column), (6, 16));
+    assert!(
+        error
+            .helps
+            .iter()
+            .any(|help| help.contains("month") && help.contains("leap year"))
+    );
+}
+
+#[test]
 fn every_master_builds_once_each_to_the_same_bytes_twice() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("deck.pdf");

@@ -38,6 +38,15 @@ Front matter lines are replaced by spaces of the same width before the slide is 
 
 An unknown key or a key in the wrong place reports `E0104`, a value outside its grammar `E0105`, a repeated key `E0106`, and a repeated slide id `E0107`.
 
+Write the year with four digits, from `0000` through `9999`.
+The day must exist in the [Gregorian calendar](https://www.rfc-editor.org/rfc/rfc3339.html#section-5.7).
+Use February 29 only in a [leap year](https://www.rfc-editor.org/rfc/rfc3339.html#appendix-C).
+A year ending in `00` qualifies if 400 divides it.
+For all other years, four must divide the year.
+For example, `2000-02-29` is valid, but `1900-02-29` reports `E0105`.
+A theme can display the deck date on a slide.
+[`SOURCE_DATE_EPOCH`](cli.md#environment) controls the PDF creation date.
+
 ## Content
 
 | Markdown | Reading | Refusal |

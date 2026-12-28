@@ -101,7 +101,7 @@ const fn grammar(key: Key) -> &'static str {
             "a lowercase letter, then up to thirty-one lowercase letters, digits, or dashes"
         }
         Key::Title | Key::Author => "one to two hundred characters on one line",
-        Key::Date => "a date written `YYYY-MM-DD`",
+        Key::Date => "a calendar date written `YYYY-MM-DD`",
         Key::Lang => "a language tag such as `ja`, `en`, or `en-US`",
     }
 }
@@ -116,9 +116,11 @@ fn invalid_value(entry: &Entry, key: Key, invalid: InvalidText) -> Diagnostic {
         InvalidText::AbsoluteTheme => diagnostic.note(String::from(
             "an absolute path would tie the deck to one machine; name the theme directory relative to the deck",
         )),
+        InvalidText::Date => diagnostic.help(String::from(
+            "check the length of the month and use February 29 only in a leap year",
+        )),
         InvalidText::Identifier
         | InvalidText::ShortText
-        | InvalidText::Date
         | InvalidText::Lang
         | InvalidText::Theme => diagnostic,
     }
