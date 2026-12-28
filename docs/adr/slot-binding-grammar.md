@@ -11,30 +11,30 @@ Authors need predictable assignments before [layout measures each block](fit-rea
 
 ## Decision
 
-A leading `#` binds the title slot.
-A paragraph immediately after it binds the subtitle slot if present.
-Each `##` opens the next numbered section without filling its slot.
+A leading `#` takes the title slot.
+A paragraph immediately after it takes the subtitle slot if present.
+Each `##` labels the next section without filling it.
 Blocks stay there until another heading.
 
-In flow, prefer the slot that follows the previous slot if it admits the block.
-Otherwise use the first eligible flow slot in order.
-Check kind, `max_blocks` for block count, and `max_depth` for list nesting.
-Refusals preserve state.
-Check required slots at the end.
+In flow, prefer an eligible follower of the last slot, then the first eligible slot.
+Check kind, `max_blocks` per slot and `max_depth` per list.
+Refusals name the rule and preserve state.
+Check required slots last.
 
 ## Alternatives
 
-Item, row, column, and line limits miss wrapping and reject content that fits.
-Binding by measured size would let later blocks move earlier ones.
+Row and item counts miss wrapping.
+Binding by measured size could displace earlier blocks.
+A code alone loses the reason.
 
 ## Consequences
 
-Themes must drop those limits.
+A missing heading and a misplaced block can both earn `E0303` but need different advice.
 Keep `E0306` for structural limits.
 [Retire `E0405` and `W0102`](stable-diagnostic-codes-and-json-format.md).
 
 ## Confirmation
 
 Kani checks slot choice and admission.
-Replay Quint traces for three masters through `binder::step`.
-Reconsider if a master needs a structural limit on individual items.
+Replay Quint traces for three masters through `binder::step` and compare refusal reasons.
+Reconsider if individual items need structural limits.
