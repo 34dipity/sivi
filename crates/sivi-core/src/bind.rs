@@ -184,23 +184,26 @@ impl Scene<'_> {
         .help(String::from("split the block"))
     }
 
-    fn title_position(&self, span: Span) -> Diagnostic {
-        if self
-            .master
+    fn late_title(&self, state: BindState, span: Span) -> Diagnostic {
+        let titled = self
             .slots
             .iter()
-            .any(|slot| slot.binds == Binding::Title)
-        {
-            return self
-                .diagnostic(
-                    Code::TitlePosition,
-                    String::from("a `#` heading may only open the slide"),
-                )
-                .at(span, String::from("this heading comes after other content"))
-                .help(String::from(
-                    "move the heading to the top of the slide, or make it a `##` section heading",
-                ));
-        }
+            .zip(state.filled)
+            .any(|(slot, filled)| slot.binds == Binding::Title && filled > 0);
+        let help = if titled {
+            "merge the two titles into one heading"
+        } else {
+            "move the heading to the top of the slide"
+        };
+        self.diagnostic(
+            Code::TitlePosition,
+            String::from("a `#` heading may only open the slide"),
+        )
+        .at(span, String::from("this heading comes after other content"))
+        .help(String::from(help))
+    }
+
+    fn missing_title(&self, span: Span) -> Diagnostic {
         let mut titled = self
             .theme
             .masters
@@ -247,9 +250,11 @@ impl Scene<'_> {
             span,
             String::from("this heading opens one section too many"),
         )
-        .help(format!(
-            "use a master with {opened} section slots, or merge this section into the one before"
-        ))
+        .help(String::from(if available == 0 {
+            "remove the `##` heading"
+        } else {
+            "remove the extra `##` heading or move the section to another slide"
+        }))
     }
 
     fn no_slot(&self, kind: BlockKind, span: Span) -> Diagnostic {
@@ -323,7 +328,8 @@ impl Scene<'_> {
     fn refusal(&self, state: BindState, read: Read<'_>, reason: Refusal) -> Diagnostic {
         let span = read.block.span;
         match reason {
-            Refusal::MissingTitle | Refusal::LateTitle => self.title_position(span),
+            Refusal::MissingTitle => self.missing_title(span),
+            Refusal::LateTitle => self.late_title(state, span),
             Refusal::SectionCount => self.section_count(state, span),
             Refusal::SectionRequired(number) => {
                 let kind = read.kind().name();
@@ -341,7 +347,7 @@ impl Scene<'_> {
         }
     }
 
-    fn empty(&self, index: usize) -> Diagnostic {
+    fn empty(&self, index: usize, state: BindState) -> Diagnostic {
         let Some(slot) = self.master.slots.get(index) else {
             return self.diagnostic(
                 Code::Internal,
@@ -351,7 +357,14 @@ impl Scene<'_> {
         let help = match slot.binds {
             Binding::Title => String::from("open the slide with a `#` heading"),
             Binding::Subtitle => String::from("write a paragraph right after the `#` heading"),
-            Binding::Section(number) => format!("add a `##` heading that opens section {number}"),
+            Binding::Section(number) => {
+                let kinds = names_of_kinds(slot.accepts);
+                if matches!(state.phase, Phase::Section(open) if open >= number) {
+                    format!("add a block ({kinds}) under the `##` heading for section {number}")
+                } else {
+                    format!("open section {number} with `##` and add a block ({kinds})")
+                }
+            }
             Binding::Flow => format!(
                 "add a block the slot accepts: {}",
                 names_of_kinds(slot.accepts)
@@ -507,7 +520,7 @@ fn bind_slide(
         }
     }
     if let Some(slot) = binder::unfilled(&scene.slots, state) {
-        diagnostics.push(scene.empty(slot));
+        diagnostics.push(scene.empty(slot, state));
     }
     BoundSlide {
         index,
@@ -798,7 +811,7 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(sections[0].code, Code::SectionCount);
-        assert!(sections[0].message.contains("1 section slot"));
+        assert!(sections[0].message.ends_with("1 section slot"));
         let late = bind(
             &deck(Some("page"), vec![title, heading(3, HeadingLevel::Title)]),
             &theme,
@@ -1024,5 +1037,59 @@ mod tests {
         assert_eq!(errors[0].code, Code::TitlePosition);
         assert!(errors[0].message.contains("no title slot"));
         assert_eq!(errors[0].helps, ["remove the `#` heading"]);
+    }
+
+    #[test]
+    fn a_heading_fix_never_needs_a_missing_slot_or_a_second_title() {
+        let theme = page();
+        let title = |line| heading(line, HeadingLevel::Title);
+        let late = bind(&deck(Some("page"), vec![paragraph(1), title(3)]), &theme).unwrap_err();
+        assert_eq!(late[0].helps, ["move the heading to the top of the slide"]);
+        let duplicate = bind(&deck(Some("page"), vec![title(1), title(3)]), &theme).unwrap_err();
+        assert_eq!(
+            duplicate[0].helps,
+            ["merge the two titles into one heading"]
+        );
+        let section = heading(1, HeadingLevel::Section);
+        let missing = bind(
+            &deck(Some("flow-only"), vec![section, paragraph(2)]),
+            &narrow(),
+        )
+        .unwrap_err();
+        assert!(missing[0].message.ends_with("has no section slots"));
+        assert_eq!(missing[0].helps, ["remove the `##` heading"]);
+    }
+
+    #[test]
+    fn an_open_required_section_needs_a_body() {
+        let mut theme = narrow();
+        let mut pair = master("pair", &[]);
+        pair.slots = vec![
+            Slot {
+                binds: Binding::Section(1),
+                required: true,
+                accepts: BlockKindSet::EMPTY.with(BlockKind::Paragraph),
+                ..slot("left")
+            },
+            Slot {
+                binds: Binding::Section(2),
+                required: true,
+                accepts: BlockKindSet::EMPTY.with(BlockKind::List),
+                ..slot("right")
+            },
+        ];
+        theme.masters.push(pair);
+        let section = |line| heading(line, HeadingLevel::Section);
+        let missing =
+            bind(&deck(Some("pair"), vec![section(1), paragraph(3)]), &theme).unwrap_err();
+        let empty = bind(
+            &deck(Some("pair"), vec![section(1), section(3), list(5, 2)]),
+            &theme,
+        )
+        .unwrap_err();
+        assert!(missing[0].helps[0].contains("section 2"));
+        assert!(missing[0].helps[0].contains("list"));
+        assert!(empty[0].helps[0].contains("paragraph"));
+        assert!(!empty[0].helps[0].contains("add a `##` heading"));
     }
 }
