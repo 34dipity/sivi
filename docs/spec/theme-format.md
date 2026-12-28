@@ -142,14 +142,20 @@ A slug the binary lacks reports `E0512` with the nearest slug.
 Set `binds` to `title`, `subtitle`, `section`, or `flow`.
 Only `binds = "section"` takes a `section` number, counting `##` headings from one.
 For flow and section slots, `accepts` lists kinds from `paragraph`, `list`, `code`, `quote`, `image`, `table`, and `heading`.
+The theme loader accepts `heading` in the list, but headings follow their own rules.
+A `#` needs a title slot.
+Each `##` labels the next section and leaves its block count at zero.
 Set `required` to `true` for a slot that needs content.
+A required section needs a block after its heading.
 Set `x`, `y`, `width`, and `height` in `region` and a style name in `text`.
 Choose `top`, `middle`, or `bottom` for `valign` and `left`, `center`, or `right` for `align`.
 Set `max_blocks` to limit the total number of blocks in the slot.
-A list or table counts as one block.
-Set `max_depth` to limit list nesting.
+A paragraph, a list of any length, and a table of any height together count as three blocks.
+Set `max_depth` to limit the depth of each list.
 A list without children has depth one.
 Use an integer from 0 through 4294967295 for either limit.
+A flow or section slot with `max_blocks = 0` takes no blocks.
+A slot with `max_depth = 0` takes no lists.
 Omit a limit to leave it unbounded.
 
 Remove `max_items`, `max_rows`, `max_columns`, and `max_lines` from existing themes.

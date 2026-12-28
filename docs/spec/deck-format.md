@@ -42,8 +42,8 @@ An unknown key or a key in the wrong place reports `E0104`, a value outside its 
 
 | Markdown | Reading | Refusal |
 | --- | --- | --- |
-| `#` | the slide's title, as the first block only | `E0307` when elsewhere |
-| `##` | opens a section | `E0305` when the master holds fewer |
+| `#` | the slide's title, as the first block only | `E0307` for a misplaced title or a missing title slot |
+| `##` | labels the next section | `E0305` when the master has no more sections |
 | `###` and deeper, `===` or `---` underlines, empty headings or items | refused | `E0205`, `E0204`, `E0220` |
 | paragraph | inlines; a soft break is a space, or nothing between East Asian characters | |
 | `*em*` `**strong**` `` `code` `` `~~gone~~` `==mark==` | inline marks the theme styles; `==mark==` takes the theme's `mark` | |
@@ -60,3 +60,11 @@ An unknown key or a key in the wrong place reports `E0104`, a value outside its 
 | footnotes, math | refused | `E0206`, `E0208` |
 | raw HTML, inline HTML, comments | refused | `E0201`, `E0202`, `E0203` |
 | `***`, `___`, `- - -` | refused: not a separator | `E0216` |
+
+## Placing content in sections
+
+The [master](theme-format.md#slots) sets the order and kinds of content a slide can hold.
+In the plain theme, `comparison` has two sections.
+Put the text of each column after its own `##` heading.
+A paragraph before the first `##` heading earns [E0303](../diagnostics.md#e0303).
+If the master requires a section, a heading alone still leaves it empty and earns [E0304](../diagnostics.md#e0304).
