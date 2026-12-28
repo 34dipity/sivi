@@ -20,7 +20,7 @@ highlight = "#f2c14e"
 
 [typography]
 min_size = "18pt"
-paragraph_gap = "0.7em"
+paragraph_gap = "0.15em"
 fallback = ["Shippori Mincho", "BIZ UDPGothic"]
 
 [text.display]
@@ -130,7 +130,7 @@ mark = { marker = { color = "highlight", opacity = 0.55, top = "ascender", botto
 bullets = ["•", "–", "·"]
 ordered = "1."
 indent = "1.25em"
-gap = "0.4em"
+gap = "0.025em"
 
 [code]
 font = "JetBrains Mono"
