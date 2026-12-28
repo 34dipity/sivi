@@ -6,8 +6,8 @@ use super::terminal::{self, Key, Session};
 use super::view;
 use super::{opener, watch};
 use crate::args::{Environment, FontsCommand, Rendering};
-use crate::build::{self, Judged, Outcome, Request, Sink};
-use crate::cli::{Run, SUCCESS_EXIT_CODE, USAGE_EXIT_CODE, default_output};
+use crate::build::{self, Judged, Outcome, Sink};
+use crate::cli::{BuildSettings, Run, SUCCESS_EXIT_CODE, USAGE_EXIT_CODE, default_output};
 use crate::library;
 use sivi_core::diagnostic::{Diagnostic, Severity, has_error};
 use sivi_core::ir::{BlockBody, Deck, plain_text};
@@ -83,6 +83,7 @@ pub(super) struct App {
     pub pickers: Pickers,
     pub theme_names: Vec<&'static str>,
     environment: Environment,
+    settings: BuildSettings,
     sender: Sender<Signal>,
     receiver: Receiver<Signal>,
     /// The watcher, kept so it runs as long as the shell does.
@@ -153,17 +154,11 @@ fn slide_rows(deck: Option<&Deck>, diagnostics: &[Diagnostic]) -> Vec<SlideRow> 
 fn build_in_thread(
     deck: PathBuf,
     theme: Option<String>,
-    fonts_dir: Option<PathBuf>,
+    settings: BuildSettings,
     sender: Sender<Signal>,
 ) {
     std::thread::spawn(move || {
-        let request = Request {
-            deck: &deck,
-            theme: theme.as_deref(),
-            sink: Sink::File(default_output(&deck)),
-            timestamp: None,
-            fonts_dir,
-        };
+        let request = settings.request(&deck, theme.as_deref(), Sink::File(default_output(&deck)));
         let (outcome, judged) = build::judge(&request);
         let parsed = sivi_markdown::parse(outcome.deck_text.as_bytes());
         let slides = slide_rows(parsed.deck.as_ref(), &outcome.diagnostics);
@@ -217,7 +212,12 @@ fn only_deck(dir: &Path) -> Option<PathBuf> {
 }
 
 impl App {
-    fn new(deck: PathBuf, environment: &Environment, protocol: Protocol) -> Self {
+    fn new(
+        deck: PathBuf,
+        environment: &Environment,
+        protocol: Protocol,
+        settings: BuildSettings,
+    ) -> Self {
         let (sender, receiver) = mpsc::channel();
         let dir = deck.parent().unwrap_or_else(|| Path::new("."));
         let notifier = sender.clone();
@@ -245,6 +245,7 @@ impl App {
                 .map(|theme| theme.name)
                 .collect(),
             environment: environment.clone(),
+            settings,
             sender,
             receiver,
             _watcher: watcher,
@@ -277,7 +278,7 @@ impl App {
                 build_in_thread(
                     self.deck.clone(),
                     name,
-                    library::fonts_dir(&self.environment),
+                    self.settings.clone(),
                     self.sender.clone(),
                 );
             }
@@ -518,6 +519,10 @@ pub fn run(deck: Option<&Path>, environment: &Environment) -> Run {
             }
         },
     };
+    let settings = match BuildSettings::read(environment) {
+        Ok(settings) => settings,
+        Err(run) => return run,
+    };
     if !sivi_core::ui_rules::terminal_available(
         environment.terminals.input,
         environment.terminals.output,
@@ -541,7 +546,7 @@ pub fn run(deck: Option<&Path>, environment: &Environment) -> Run {
         }
     };
     let protocol = preview::protocol(environment, session.answer.as_deref());
-    let mut app = App::new(deck, environment, protocol);
+    let mut app = App::new(deck, environment, protocol, settings);
     let ended = session_loop(&mut app, &mut session);
     drop(session);
     match ended {
