@@ -431,6 +431,20 @@ mod tests {
     }
 
     #[test]
+    fn equal_extremes_keep_the_scale_of_the_first_face() {
+        let first = super::Edge::ZERO.farther(901, 1000);
+        let near = first.farther(1801, 2000);
+        let tied = first.farther(1802, 2000);
+        let far = first.farther(1803, 2000);
+        assert_eq!((near.units, near.em), (901, 1000));
+        assert_eq!((tied.units, tied.em), (901, 1000));
+        assert_eq!((far.units, far.em), (1803, 2000));
+        let half = super::Edge::ZERO.farther(32_768, u16::MAX);
+        let larger = half.farther(32_767, u16::MAX - 2);
+        assert_eq!((larger.units, larger.em), (32_767, u16::MAX - 2));
+    }
+
+    #[test]
     fn a_line_covers_the_highest_and_lowest_sample_across_families() {
         let mono = (-203, 994, 1000);
         let mincho = (-257, 981, 1000);

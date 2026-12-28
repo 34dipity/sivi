@@ -969,6 +969,7 @@ mod tests {
         assert_eq!(gap(i64::MAX, 1001, em(0)), 9_223_372_036_854_776);
         assert_eq!(gap(i64::MAX, i64::MAX, em(i64::MAX)), i64::MAX);
         assert_eq!(gap(0, 1500, points(120)), 120);
+        assert_eq!(gap(24_000, 500, points(5_999)), 0);
     }
 
     const KINDS: [BlockKind; 7] = [
