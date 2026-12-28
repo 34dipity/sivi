@@ -976,6 +976,88 @@ fn the_source_uses_the_same_edges_for_every_family_in_the_parsed_theme() {
     }
 }
 
+fn linked_slides(failures: &[usize]) -> String {
+    let slides: Vec<_> = [1, 2, 3, 0]
+        .into_iter()
+        .enumerate()
+        .map(|(index, target)| {
+            let master = if failures.contains(&index) {
+                "missing"
+            } else {
+                "blank"
+            };
+            format!("id: p{index}\nmaster: {master}\n---\nSee [go](#p{target}).\n")
+        })
+        .collect();
+    format!(
+        "---\nlang: en\ntitle: Pages\n---\n{}",
+        slides.join("\n---\n")
+    )
+}
+
+#[test]
+fn labels_keep_their_page_numbers_across_rejected_slides() {
+    use sivi_core::bind::bind_for_preview;
+    use sivi_core::measure::PageNumber;
+    use sivi_core::protocol::SlideIndex;
+    use sivi_core::report::Measured;
+    use std::collections::BTreeSet;
+
+    let theme = sivi_theme::parse(sivi_theme::PLAIN).unwrap();
+    for failures in [&[][..], &[0], &[1, 2], &[3], &[0, 1, 2, 3]] {
+        let text = linked_slides(failures);
+        let deck = sivi_markdown::parse(text.as_bytes()).deck.unwrap();
+        let (layouts, errors) = bind_for_preview(&deck, &theme, &BTreeSet::new());
+        let numbers: Vec<_> = errors
+            .iter()
+            .map(|d| d.slide.as_ref().unwrap().number)
+            .collect();
+        let expected: Vec<_> = failures.iter().map(|i| i.strict_add(1)).collect();
+        assert_eq!(numbers, expected);
+        assert!(errors.iter().all(|d| d.code == Code::UnknownMaster));
+
+        let emitted = layouts.typst_source().unwrap();
+        let strict = sivi_core::emit::compose(&deck, &theme);
+        let source = emitted.source.as_str();
+        for (index, target) in [1, 2, 3, 0].into_iter().enumerate() {
+            let link = format!("link(label(\"sivi-slide-{target}\"),");
+            assert_eq!(source.contains(&link), !failures.contains(&index));
+        }
+        let world = sivi_typst::SiviWorld::new(source, Vec::new(), Vec::new()).unwrap();
+        let compiled = sivi_typst::compile(&world).unwrap();
+        let actual = sivi_typst::measure(&compiled.document, &emitted.expected).unwrap();
+        assert_eq!(actual.pages.0, 4);
+        assert_eq!(actual.slide_pages.len(), 4);
+        for number in 0..4_u32 {
+            assert!(
+                actual
+                    .slide_pages
+                    .contains(&(SlideIndex(number), PageNumber(number.strict_add(1))))
+            );
+        }
+        let diagnostics = layouts.diagnose(Measured {
+            expected: &emitted.expected,
+            measurement: &actual,
+        });
+        assert_eq!(diagnostics, []);
+        if failures.is_empty() {
+            let (bound, complete) = strict.unwrap();
+            assert_eq!(complete, emitted);
+            let measured = sivi_typst::measure(&compiled.document, &complete.expected).unwrap();
+            assert_eq!(measured, actual);
+            assert_eq!(
+                bound.diagnose(Measured {
+                    expected: &complete.expected,
+                    measurement: &measured
+                }),
+                diagnostics
+            );
+        } else {
+            assert_eq!(strict.unwrap_err(), errors);
+        }
+    }
+}
+
 /// Prints the generated Typst source and the measurement of a fixture, for a look at what the emitter wrote and the adapter read.
 #[test]
 #[ignore = "a tool for a person; run with --run-ignored only --no-capture"]

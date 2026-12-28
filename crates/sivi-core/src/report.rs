@@ -358,7 +358,7 @@ impl Site<'_> {
 
 struct Reporter<'a> {
     theme: &'a Theme,
-    bound: &'a BoundDeck<'a, 'a>,
+    bound: &'a bind::SlideLayouts<'a, 'a>,
     measured: Measured<'a>,
     items: BTreeMap<Option<BoxIndex>, Vec<&'a Leaf>>,
     diagnostics: Vec<Diagnostic>,
@@ -366,6 +366,10 @@ struct Reporter<'a> {
 
 impl<'a> Reporter<'a> {
     fn new(bound: &'a BoundDeck<'a, 'a>, measured: Measured<'a>) -> Self {
+        Self::from_layouts(bound.layouts(), measured)
+    }
+
+    fn from_layouts(bound: &'a bind::SlideLayouts<'a, 'a>, measured: Measured<'a>) -> Self {
         Self {
             theme: bound.theme(),
             bound,
@@ -376,7 +380,7 @@ impl<'a> Reporter<'a> {
     }
 
     fn selected(&self, index: SlideIndex) -> Option<&'a BoundSlide<'a, 'a>> {
-        self.bound.slides().get(usize::try_from(index.0).ok()?)
+        self.bound.selected(index)
     }
 
     fn slide_of(&self, index: SlideIndex) -> Option<&'a Slide> {
@@ -1126,19 +1130,32 @@ impl BoundDeck<'_, '_> {
     /// Check the measured pages against the bound slides and their slots.
     #[must_use]
     pub fn diagnose(&self, measured: Measured<'_>) -> Vec<Diagnostic> {
-        let mut reporter = Reporter::new(self, measured);
-        reporter.page_count();
-        reporter.regions();
-        reporter.unmeasured();
-        reporter.unowned();
-        reporter.baselines();
-        for image in &measured.measurement.leaves {
-            if let Some(warning) = reporter.image_warning(image) {
-                reporter.diagnostics.push(warning);
+        Reporter::new(self, measured).diagnose()
+    }
+}
+
+impl bind::SlideLayouts<'_, '_> {
+    /// Check measurements at their original positions, including any gaps in the bindings.
+    #[must_use]
+    pub fn diagnose(&self, measured: Measured<'_>) -> Vec<Diagnostic> {
+        Reporter::from_layouts(self, measured).diagnose()
+    }
+}
+
+impl Reporter<'_> {
+    fn diagnose(mut self) -> Vec<Diagnostic> {
+        self.page_count();
+        self.regions();
+        self.unmeasured();
+        self.unowned();
+        self.baselines();
+        for image in &self.measured.measurement.leaves {
+            if let Some(warning) = self.image_warning(image) {
+                self.diagnostics.push(warning);
             }
         }
-        reporter.missing_glyphs();
-        reporter.diagnostics
+        self.missing_glyphs();
+        self.diagnostics
     }
 }
 
@@ -2850,6 +2867,46 @@ mod tests {
 
         input.regions.push(unknown);
         assert_eq!(report_on(&theme, &deck, &input), unexpected);
+    }
+
+    #[test]
+    fn a_spill_after_two_rejected_slides_names_the_original_slide() {
+        let theme = theme();
+        let mut deck = deck_of(
+            (1..=3)
+                .map(|n| slide_of(n, "page", vec![paragraph(n, "word")]))
+                .collect(),
+        );
+        deck.slides[2].span = Span::line(19, 4);
+        let (layouts, errors) = crate::bind::bind_for_preview(&deck, &theme, &[0, 1].into());
+        assert_eq!(errors, []);
+        let expected = layouts.typst_source().unwrap().expected;
+        let mut placed = repeated(3, Vec::new());
+        placed.regions = vec![RegionMeasure {
+            slide: SlideIndex(2),
+            ..region(REGION_HEIGHT)
+        }];
+        placed.boxes = expected
+            .boxes
+            .iter()
+            .map(|b| PlacedBox {
+                page: PageNumber(3),
+                frame: b.bounds,
+            })
+            .collect();
+        let judge = |actual: &Measurement| {
+            layouts.diagnose(Measured {
+                expected: &expected,
+                measurement: actual,
+            })
+        };
+        assert_eq!(judge(&placed), []);
+        placed.pages = PageCount(4);
+        let found = judge(&placed);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, Code::MultiplePages);
+        assert_eq!(found[0].primary.as_ref().unwrap().span, deck.slides[2].span);
+        assert_eq!(found[0].slide.as_ref().unwrap().number, 3);
     }
 
     #[test]

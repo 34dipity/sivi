@@ -24,6 +24,13 @@ An invalid default master affects only slides that inherit it.
 If the deck specifies a theme without a valid value, layout needs an explicit theme.
 The strict `parse` entry point withholds the deck on any error.
 
+For preview, `bind_for_preview` takes the draft's deck and the positions that the reader excluded.
+Each [layout](../crates/sivi-core/src/bind.rs) borrows its content and master from the same deck and theme as a complete binding.
+If a slide fails to parse or bind, the [emitter](../crates/sivi-core/src/emit.rs) writes only its page marker.
+A link can still reach that page.
+The [layout report](../crates/sivi-core/src/report.rs) looks up each binding by its original position.
+Only a deck with every slide bound can produce a `BoundDeck`.
+
 The [binding](adr/bindings-borrow-the-deck-and-theme.md) borrows the deck and theme for one build.
 Each slide keeps its master, and each region keeps its slot and the blocks it holds in reading order.
 Rust callers can emit the same source again with `bound.typst_source()`.
