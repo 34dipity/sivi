@@ -11,6 +11,7 @@ use crate::slot_rules::{BlockFacts, SlotGrammar, admits};
 use crate::span::Span;
 use crate::text::Identifier;
 use crate::theme::{Binding, Master, Slot, Theme};
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -18,22 +19,48 @@ use alloc::vec::Vec;
 /// A deck whose every slide is bound to a master of the theme.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundDeck<'deck, 'theme> {
+    slides: SlideLayouts<'deck, 'theme>,
+}
+
+/// The slides that can enter layout, at their original positions.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SlideLayouts<'deck, 'theme> {
     deck: &'deck Deck,
     theme: &'theme Theme,
     slides: Vec<BoundSlide<'deck, 'theme>>,
+}
+
+impl<'deck, 'theme> SlideLayouts<'deck, 'theme> {
+    /// The original deck, including slides without a layout.
+    #[must_use]
+    pub const fn deck(&self) -> &'deck Deck {
+        self.deck
+    }
+
+    /// The source of the selected masters.
+    #[must_use]
+    pub const fn theme(&self) -> &'theme Theme {
+        self.theme
+    }
+
+    /// The successful bindings in deck order.
+    #[must_use]
+    pub const fn bindings(&self) -> &[BoundSlide<'deck, 'theme>] {
+        self.slides.as_slice()
+    }
 }
 
 impl<'deck, 'theme> BoundDeck<'deck, 'theme> {
     /// The deck whose blocks the binder placed.
     #[must_use]
     pub const fn deck(&self) -> &'deck Deck {
-        self.deck
+        self.slides.deck()
     }
 
     /// The theme that supplies the masters and slots.
     #[must_use]
     pub const fn theme(&self) -> &'theme Theme {
-        self.theme
+        self.slides.theme()
     }
 
     /// The slides in the order the deck gives them.
@@ -62,7 +89,7 @@ impl<'deck, 'theme> BoundDeck<'deck, 'theme> {
     /// ```
     #[must_use]
     pub const fn slides(&self) -> &[BoundSlide<'deck, 'theme>] {
-        self.slides.as_slice()
+        self.slides.bindings()
     }
 }
 
@@ -704,11 +731,43 @@ pub fn bind<'deck, 'theme>(
     deck: &'deck Deck,
     theme: &'theme Theme,
 ) -> Result<BoundDeck<'deck, 'theme>, Vec<Diagnostic>> {
+    let (slides, diagnostics) = bind_for_preview(deck, theme, &BTreeSet::new());
+    if diagnostics.is_empty() {
+        Ok(BoundDeck { slides })
+    } else {
+        Err(diagnostics)
+    }
+}
+
+/// Bind each slide except the zero-based positions that failed before binding.
+/// A failed slide keeps its place in the deck and contributes no regions.
+#[must_use]
+pub fn bind_for_preview<'deck, 'theme>(
+    deck: &'deck Deck,
+    theme: &'theme Theme,
+    excluded: &BTreeSet<usize>,
+) -> (SlideLayouts<'deck, 'theme>, Vec<Diagnostic>) {
+    let (slides, diagnostics) = select(deck, theme, excluded);
+    let layouts = SlideLayouts {
+        deck,
+        theme,
+        slides,
+    };
+    (layouts, diagnostics)
+}
+
+fn select<'deck, 'theme>(
+    deck: &'deck Deck,
+    theme: &'theme Theme,
+    excluded: &BTreeSet<usize>,
+) -> (Vec<BoundSlide<'deck, 'theme>>, Vec<Diagnostic>) {
+    let positions = deck.slides.iter().enumerate();
+    let active = positions.filter(|(i, _)| !excluded.contains(i));
     let mut diagnostics = Vec::new();
     let mut slides = Vec::new();
     let default = deck.head.default_master.as_ref();
     let inherited = default.and_then(|name| {
-        let first = deck.slides.iter().find(|slide| slide.master.is_none())?;
+        let (_, first) = active.clone().find(|(_, slide)| slide.master.is_none())?;
         let span = deck
             .head
             .default_master_span
@@ -716,7 +775,7 @@ pub fn bind<'deck, 'theme>(
             .unwrap_or(&first.span);
         find_master(theme, name, MasterSource::Default(span), &mut diagnostics)
     });
-    for (position, slide) in deck.slides.iter().enumerate() {
+    for (position, slide) in active {
         let master = match master_rules::resolve(slide.master.as_ref(), default) {
             Resolution::Named(name) => {
                 find_master(theme, name, MasterSource::Slide(slide), &mut diagnostics)
@@ -749,17 +808,13 @@ pub fn bind<'deck, 'theme>(
             slots: grammar(master),
             slide,
         };
-        slides.push(bind_slide(&scene, SlideIndex(index), &mut diagnostics));
+        let before = diagnostics.len();
+        let bound = bind_slide(&scene, SlideIndex(index), &mut diagnostics);
+        if diagnostics.len() == before {
+            slides.push(bound);
+        }
     }
-    if diagnostics.is_empty() {
-        Ok(BoundDeck {
-            deck,
-            theme,
-            slides,
-        })
-    } else {
-        Err(diagnostics)
-    }
+    (slides, diagnostics)
 }
 
 #[cfg(test)]
@@ -883,6 +938,41 @@ mod tests {
             Ok(_) => Vec::new(),
             Err(diagnostics) => diagnostics.iter().map(|d| d.code).collect(),
         }
+    }
+
+    #[test]
+    fn selection_preserves_indices_and_skips_unusable_slides() {
+        let theme = page();
+        let mut input = deck(Some("a"), vec![paragraph(1)]);
+        input.head.default_master = Some(id("absent"));
+        for (number, name) in [
+            (2, None),
+            (3, Some("missing")),
+            (4, Some("page")),
+            (5, Some("b")),
+        ] {
+            input.slides.push(Slide {
+                number,
+                master: name.map(id),
+                ..input.slides[0].clone()
+            });
+        }
+        let (kept, errors) = super::select(&input, &theme, &[1].into());
+        let sites: Vec<_> = errors
+            .iter()
+            .map(|d| (d.code, d.slide.as_ref().unwrap().number))
+            .collect();
+        assert_eq!(
+            sites,
+            [(Code::UnknownMaster, 3), (Code::RequiredSlotEmpty, 4)]
+        );
+        let indices: Vec<_> = kept.iter().map(|b| b.index.0).collect();
+        assert_eq!(indices, [0, 4]);
+        assert!(core::ptr::eq(
+            kept[1].source(),
+            input.slides.last().unwrap()
+        ));
+        assert_eq!(bind(&input, &theme).unwrap_err().len(), 3);
     }
 
     #[test]
