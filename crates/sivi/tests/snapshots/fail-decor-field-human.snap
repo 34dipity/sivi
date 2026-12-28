@@ -2,7 +2,7 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0404]: the author in the decor is 21.194pt taller than its box
+error[E0404]: the author in the decor is 15.200pt taller than its box
  --> ../../fixtures/decks/fail-decor-field/deck.md:9:1
   |
 9 | # Names that need a second line
