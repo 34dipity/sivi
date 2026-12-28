@@ -148,7 +148,7 @@ pub struct LoadedTheme {
     /// The built-in name or the path of the theme file, as diagnostics name it.
     pub label: String,
     pub dir: Option<PathBuf>,
-    pub fonts: Vec<Vec<u8>>,
+    pub fonts: sivi_typst::fonts::LoadedFonts,
     pub faces: Vec<Face>,
 }
 
@@ -370,7 +370,7 @@ pub fn load(
         text,
         label,
         dir,
-        fonts: Vec::new(),
+        fonts: sivi_typst::fonts::LoadedFonts::bundled(),
         faces,
     };
     let mut diagnostics = Vec::new();
@@ -392,11 +392,12 @@ pub fn load(
     }
     let from_catalog = catalog_fonts(&mut loaded, fonts_dir);
     diagnostics.extend(from_catalog.diagnostics);
-    diagnostics.extend(faces::check_except(
+    diagnostics.extend(faces::check_availability_except(
         &loaded.theme,
         &loaded.faces,
         &from_catalog.absent,
     ));
+    diagnostics.extend(fonts::tight_lines(&loaded.theme, &loaded.fonts));
     diagnostics.extend(sivi_theme::design::lints(&loaded.theme));
     if has_error(&diagnostics) {
         Err(diagnostics)
@@ -474,6 +475,30 @@ mod tests {
         assert_eq!(refused[0].code, Code::ThemeToml);
         let unreadable = load(&Choice::Dir(PathBuf::from("/nonexistent/sivi")), None).unwrap_err();
         assert_eq!(unreadable[0].code, Code::ThemeToml);
+    }
+
+    #[test]
+    fn the_code_pitch_can_be_smaller_than_the_fonts_ascent_plus_descent() {
+        let dir = tempfile::tempdir().unwrap();
+        let load_code = |height: &str| {
+            let (head, code) = sivi_theme::PLAIN.split_once("[code]").unwrap();
+            let code = code.replacen("line_height = 1.35", height, 1);
+            let text = format!("{head}[code]{code}");
+            crate::publish::publish(
+                &mut crate::publish::Disk::default(),
+                &dir.path().join(super::THEME_FILE),
+                text.as_bytes(),
+            )
+            .unwrap();
+            load(&Choice::Dir(dir.path().to_path_buf()), None)
+        };
+        assert_eq!(
+            load_code("line_height = 1.197").map(|(_, warnings)| warnings),
+            Ok(Vec::new())
+        );
+        let errors = load_code("line_height = 1.196").unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, Code::LineHeightBelowFace);
     }
 
     /// A copy of the plain theme whose styles are set in `family`, written under a fresh directory.

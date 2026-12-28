@@ -1,10 +1,7 @@
-//! The faces a theme needs and the faces its fonts provide, read with their metrics.
+//! The faces that theme styles need and the faces that font files provide.
 
 use sivi_core::diagnostic::{Code, Diagnostic};
-use sivi_core::theme::{
-    FamilyName, FontStack, MAX_WEIGHT, MIN_WEIGHT, Theme, Thousandths, Weight, WeightRange,
-};
-use sivi_core::theme_rules;
+use sivi_core::theme::{FamilyName, FontStack, MAX_WEIGHT, MIN_WEIGHT, Theme, Weight, WeightRange};
 use ttf_parser::name_id;
 
 /// The regular weight, which code and marks without a weight are set at.
@@ -18,9 +15,6 @@ pub struct Face {
     /// The weights the file provides: one for a static face, a span for a variable one.
     pub weights: WeightRange,
     pub italic: bool,
-    pub ascender: i16,
-    pub descender: i16,
-    pub units_per_em: u16,
 }
 
 /// Why a font file could not be read as a face.
@@ -120,7 +114,7 @@ fn weights(parsed: &ttf_parser::Face<'_>) -> Option<WeightRange> {
     }
 }
 
-/// The face `bytes` holds, with the metrics the line box rule reads.
+/// The family, weights, and style of the face in `bytes`.
 ///
 /// # Errors
 ///
@@ -134,13 +128,6 @@ pub fn face(bytes: &[u8]) -> Result<Face, FaceError> {
         family,
         weights,
         italic: parsed.is_italic(),
-        ascender: parsed
-            .typographic_ascender()
-            .unwrap_or_else(|| parsed.ascender()),
-        descender: parsed
-            .typographic_descender()
-            .unwrap_or_else(|| parsed.descender()),
-        units_per_em: parsed.units_per_em(),
     })
 }
 
@@ -152,8 +139,6 @@ pub struct Need {
     pub italic: bool,
     /// The style or mark that needs the face, for the diagnostic.
     pub by: String,
-    /// The line height the style sets, when the style sets one and the family is the primary.
-    pub line_height: Option<Thousandths>,
     /// Whether the family is a fallback of its stack, which only the glyphs of the primary lack reach.
     pub fallback: bool,
 }
@@ -165,18 +150,15 @@ struct Want<'a> {
     italic: bool,
     /// The style or mark that wants the face.
     by: &'a str,
-    /// The line height the style sets, which only the primary family is held to.
-    line_height: Option<Thousandths>,
 }
 
-/// The needs of every family of `stack` under `want`: the primary with the line height, each fallback without.
+/// The requested face of each family in the stack.
 fn stack_needs(stack: &FontStack, want: Want<'_>) -> Vec<Need> {
     let mut needs = vec![Need {
         family: stack.primary().clone(),
         weight: want.weight,
         italic: want.italic,
         by: String::from(want.by),
-        line_height: want.line_height,
         fallback: false,
     }];
     for family in stack.fallbacks() {
@@ -185,7 +167,6 @@ fn stack_needs(stack: &FontStack, want: Want<'_>) -> Vec<Need> {
             weight: want.weight,
             italic: want.italic,
             by: String::from(want.by),
-            line_height: None,
             fallback: true,
         });
     }
@@ -203,7 +184,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                 weight: style.weight,
                 italic: false,
                 by: &format!("text.{name}"),
-                line_height: Some(style.line_height),
             },
         ));
         if theme.inline.emphasis.italic {
@@ -213,7 +193,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                     weight: style.weight,
                     italic: true,
                     by: &format!("inline.emphasis in text.{name}"),
-                    line_height: None,
                 },
             ));
         }
@@ -224,7 +203,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                     weight,
                     italic: false,
                     by: &format!("inline.strong in text.{name}"),
-                    line_height: None,
                 },
             ));
         }
@@ -236,7 +214,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                 weight: regular,
                 italic: false,
                 by: "code",
-                line_height: Some(theme.code.line_height),
             },
         ));
         if let Some(font) = &theme.inline.code.font {
@@ -246,7 +223,6 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
                     weight: regular,
                     italic: false,
                     by: "inline.code",
-                    line_height: None,
                 },
             ));
         }
@@ -290,53 +266,32 @@ fn unmet(need: &Need, provided: &[Face]) -> Option<Diagnostic> {
     })
 }
 
-/// Every face the theme needs that `provided` lacks, and every line height below its face's line box.
+/// Reports missing faces and fallback weights.
+/// Check the pitch separately with `sivi::fonts::tight_lines` and the fonts used to render the deck.
 #[must_use]
-pub fn check(theme: &Theme, provided: &[Face]) -> Vec<Diagnostic> {
-    check_except(theme, provided, &[])
+pub fn check_availability(theme: &Theme, provided: &[Face]) -> Vec<Diagnostic> {
+    check_availability_except(theme, provided, &[])
 }
 
-/// As `check`, leaving out the families of `absent`, which an earlier diagnostic already named as a whole.
+/// Runs [`check_availability`] without repeating the missing families that an earlier diagnostic named.
 #[must_use]
-pub fn check_except(theme: &Theme, provided: &[Face], absent: &[FamilyName]) -> Vec<Diagnostic> {
+pub fn check_availability_except(
+    theme: &Theme,
+    provided: &[Face],
+    absent: &[FamilyName],
+) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for need in needs(theme) {
         if absent.contains(&need.family) {
             continue;
         }
-        let found = provided.iter().find(|face| {
+        let found = provided.iter().any(|face| {
             face.family == need.family
                 && face.weights.contains(need.weight)
                 && face.italic == need.italic
         });
-        let Some(face) = found else {
+        if !found {
             diagnostics.extend(unmet(&need, provided));
-            continue;
-        };
-        if let Some(line_height) = need.line_height
-            && !theme_rules::line_box_fits(
-                line_height,
-                face.ascender,
-                face.descender,
-                face.units_per_em,
-            )
-        {
-            diagnostics.push(
-                Diagnostic::new(
-                    Code::LineHeightBelowFace,
-                    format!(
-                        "the line height of `{}` is below the natural line box of `{}`",
-                        need.by, need.family
-                    ),
-                )
-                .note(format!(
-                    "the face spans {} to {} of {} units per em",
-                    face.ascender, face.descender, face.units_per_em
-                ))
-                .help(String::from(
-                    "raise `line_height` until the lines no longer touch",
-                )),
-            );
         }
     }
     diagnostics
@@ -344,9 +299,12 @@ pub fn check_except(theme: &Theme, provided: &[Face], absent: &[FamilyName]) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{Face, FaceError, check, check_except, face, needs, typographic_family};
+    use super::{
+        Face, FaceError, check_availability, check_availability_except, face, needs,
+        typographic_family,
+    };
     use sivi_core::diagnostic::Code;
-    use sivi_core::theme::{FamilyName, FontStack, Thousandths, Weight, WeightRange};
+    use sivi_core::theme::{FamilyName, FontStack, Weight, WeightRange};
 
     const REGULAR: &[u8] = include_bytes!("../../../fonts/BIZUDPGothic-Regular.ttf");
     const BOLD: &[u8] = include_bytes!("../../../fonts/BIZUDPGothic-Bold.ttf");
@@ -409,8 +367,6 @@ mod tests {
         );
         assert!(!faces[1].italic);
         assert_eq!(faces[2].family.as_str(), "JetBrains Mono");
-        assert!(faces[2].units_per_em > 0);
-        assert!(faces[2].ascender > faces[2].descender);
         assert_eq!(face(b"not a font"), Err(FaceError::Unreadable));
         let theme = crate::parse(crate::PLAIN).unwrap();
         let wanted = needs(&theme);
@@ -420,7 +376,7 @@ mod tests {
                 .any(|need| need.family.as_str() == "JetBrains Mono")
         );
         assert!(wanted.iter().all(|need| !need.italic));
-        assert_eq!(check(&theme, &faces), Vec::new());
+        assert_eq!(check_availability(&theme, &faces), Vec::new());
     }
 
     #[test]
@@ -428,10 +384,10 @@ mod tests {
         miri,
         ignore = "the bundled fonts and the plain theme take minutes under Miri"
     )]
-    fn a_missing_face_and_a_tight_line_height_are_named() {
+    fn missing_families_and_weights_are_named() {
         let theme = crate::parse(crate::PLAIN).unwrap();
         let only_regular = vec![face(REGULAR).unwrap()];
-        let found = check(&theme, &only_regular);
+        let found = check_availability(&theme, &only_regular);
         assert!(
             found
                 .iter()
@@ -442,28 +398,6 @@ mod tests {
                 .iter()
                 .any(|d| d.code == Code::MissingFace && d.message.contains("JetBrains Mono"))
         );
-        let mut squashed = bundled();
-        for face in &mut squashed {
-            face.ascender = i16::MAX;
-            face.descender = i16::MIN;
-        }
-        let tight = check(&theme, &squashed);
-        assert!(tight.iter().all(|d| d.code == Code::LineHeightBelowFace));
-        assert_ne!(tight.len(), 0);
-        let fake = Face {
-            family: FamilyName::new("Other").unwrap(),
-            weights: WeightRange::single(Weight::new(400).unwrap()),
-            italic: false,
-            ascender: 800,
-            descender: -200,
-            units_per_em: 1000,
-        };
-        assert!(sivi_core::theme_rules::line_box_fits(
-            Thousandths(1000),
-            fake.ascender,
-            fake.descender,
-            fake.units_per_em
-        ));
     }
 
     #[test]
@@ -474,20 +408,20 @@ mod tests {
     fn an_absent_family_is_left_out_of_the_face_check_and_a_fallback_weight_is_a_warning() {
         let mut theme = crate::parse(crate::PLAIN).unwrap();
         let gothic = FamilyName::new("BIZ UDPGothic").unwrap();
-        let without = check_except(
+        let without = check_availability_except(
             &theme,
             &[face(MONO).unwrap()],
             std::slice::from_ref(&gothic),
         );
         assert_eq!(without, Vec::new());
-        let with = check_except(&theme, &[face(MONO).unwrap()], &[]);
+        let with = check_availability_except(&theme, &[face(MONO).unwrap()], &[]);
         assert!(with.iter().all(|d| d.code == Code::MissingFace));
         assert_ne!(with.len(), 0);
         let mono = FamilyName::new("JetBrains Mono").unwrap();
         for (_, style) in &mut theme.text {
             style.font = FontStack::new(vec![gothic.clone(), mono.clone()]).unwrap();
         }
-        let found = check(&theme, &bundled());
+        let found = check_availability(&theme, &bundled());
         assert!(
             found
                 .iter()
@@ -496,16 +430,12 @@ mod tests {
         );
         assert_ne!(found.len(), 0);
         let wanted = needs(&theme);
-        assert!(
-            wanted
-                .iter()
-                .any(|need| need.fallback && need.line_height.is_none())
-        );
+        assert!(wanted.iter().any(|need| need.fallback));
         let nowhere = FamilyName::new("Nowhere").unwrap();
         for (_, style) in &mut theme.text {
             style.font = FontStack::new(vec![gothic.clone(), nowhere.clone()]).unwrap();
         }
         // A fallback no font provides at any weight is the catalog check's finding, not a face warning.
-        assert_eq!(check(&theme, &bundled()), Vec::new());
+        assert_eq!(check_availability(&theme, &bundled()), Vec::new());
     }
 }

@@ -200,15 +200,20 @@ struct Scan {
 #[derive(Default)]
 struct Samples(HashMap<FontInstance, (i16, i16)>);
 
+pub(crate) fn sample_bounds(font: &FontInstance) -> (i16, i16) {
+    let face = font.ttf();
+    LINE_SAMPLE
+        .into_iter()
+        .filter_map(|c| face.glyph_bounding_box(face.glyph_index(c)?))
+        .fold((0, 0), |(lo, hi), r| (lo.min(r.y_min), hi.max(r.y_max)))
+}
+
 impl Samples {
     fn bounds(&mut self, text: &TextItem) -> TypstRect {
-        let (low, high) = *self.0.entry(text.font.clone()).or_insert_with(|| {
-            let face = text.font.ttf();
-            LINE_SAMPLE
-                .into_iter()
-                .filter_map(|c| face.glyph_bounding_box(face.glyph_index(c)?))
-                .fold((0, 0), |(lo, hi), r| (lo.min(r.y_min), hi.max(r.y_max)))
-        });
+        let (low, high) = *self
+            .0
+            .entry(text.font.clone())
+            .or_insert_with(|| sample_bounds(&text.font));
         let y = |h| TypstPoint::with_y(text.font.to_em(i32::from(h).wrapping_neg()).at(text.size));
         TypstRect::new(y(high), y(low))
     }

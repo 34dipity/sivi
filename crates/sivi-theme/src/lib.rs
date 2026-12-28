@@ -1,6 +1,6 @@
 //! The theme loader of sivi.
 //!
-//! It reads a theme file into the core's theme model, refuses every value outside the format, and reads font faces for the checks that need their metrics.
+//! It validates theme files and reads each font family, weight range, and style.
 
 pub mod catalog;
 pub mod design;
@@ -168,7 +168,7 @@ mod tests {
     const PAGE_WIDTH_MILLIPOINTS: i64 = 960_000;
     const BODY_TOP_MILLIPOINTS: i64 = 156_000;
     const BODY_LINE_HEIGHT: Thousandths = Thousandths(1450);
-    const PARAGRAPH_GAP: Thousandths = Thousandths(600);
+    const PARAGRAPH_GAP: Thousandths = Thousandths(150);
     const BULLET_DEPTH: u32 = 2;
     const STRONG_WEIGHT: u16 = 700;
 
@@ -314,14 +314,14 @@ mod tests {
     /// Each case replaces a fragment of the plain theme and names the code and the path the loader reports.
     const FAULTS: [(&str, &str, Code, &str); 15] = [
         (
-            "opacity = 0.5, top = \"ascender\"",
-            "opacity = 1.5, top = \"ascender\"",
+            "opacity = 0.5, top = \"bounds\"",
+            "opacity = 1.5, top = \"bounds\"",
             Code::ThemeValue,
             "inline.mark.marker.opacity",
         ),
         (
-            "top = \"ascender\", bottom = \"descender\"",
-            "top = \"roof\", bottom = \"descender\"",
+            "top = \"bounds\", bottom = \"bounds\"",
+            "top = \"roof\", bottom = \"bounds\"",
             Code::ThemeValue,
             "inline.mark.marker.top",
         ),

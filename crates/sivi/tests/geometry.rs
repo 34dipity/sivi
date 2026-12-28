@@ -105,6 +105,55 @@ fn assert_geometry(name: &str, measurement: &Measurement) {
 }
 
 #[test]
+fn title_backgrounds_leave_the_previous_line_and_the_rule_visible() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("deck.md");
+    let input = "---\ntitle: Marks\ndefault_master: title\nlang: en\n---\n# `ÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇ` `ABCDEFGHIJKLMNOP`\n\n`code`\n\n---\n# ==`ÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇ`== ==`ABCDEFGHIJKLMNOP`==\n\n==`code`==\n";
+    sivi::publish::publish(&mut sivi::publish::Disk::default(), &path, input.as_bytes()).unwrap();
+    for (theme, top, last, size, subtitle) in [
+        ("plain", 184_400, 242_000, 48_000, 306_000),
+        ("blank", 184_400, 242_000, 48_000, 306_000),
+        ("studio", 174_000, 244_000, 56_000, 320_000),
+        ("editorial", 168_400, 244_000, 56_000, 320_000),
+    ] {
+        let (_, judged) = judge(&Request {
+            deck: &path,
+            theme: Some(theme),
+            sink: Sink::Nothing,
+            timestamp: None,
+            fonts_dir: None,
+        });
+        let pages = judged.unwrap().measurement;
+        let rectangles = |number| {
+            let mut rects: Vec<_> = pages
+                .leaves
+                .iter()
+                .filter(|leaf| leaf.page.0 == number && leaf.kind == ItemKind::Shape)
+                .map(|leaf| (leaf.bounds.origin.y.0, leaf.bounds.size.height.0))
+                .filter(|&(y, _)| y > 130_000)
+                .collect();
+            rects.sort_unstable();
+            rects
+        };
+        let mut wrapped = vec![(top, size), (last, size), (subtitle, 24_000)];
+        let marked = rectangles(2);
+        let end = |(y, height): (i64, i64)| y.saturating_add(height);
+        let rule = theme == "editorial";
+        if rule {
+            wrapped.insert(2, (312_000, 1_000));
+        }
+        assert_eq!(rectangles(1), wrapped, "{theme}");
+        assert_eq!(marked.len(), 6 + usize::from(rule), "{theme}");
+        assert!(end(marked[0]).max(end(marked[1])) < marked[2].0, "{theme}");
+        assert!(end(marked[2]).max(end(marked[3])) < marked[4].0, "{theme}");
+        if rule {
+            assert_eq!(marked[4], (312_000, 1_000));
+            assert!(end(marked[4]) < marked[5].0);
+        }
+    }
+}
+
+#[test]
 fn the_geometry_of_every_passing_fixture_is_the_snapshot() {
     for name in passing().unwrap() {
         if name != SHARED {

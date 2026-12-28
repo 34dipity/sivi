@@ -21,7 +21,7 @@ highlight = "#ffd166"
 
 [typography]
 min_size = "18pt"
-paragraph_gap = "0.6em"
+paragraph_gap = "0.15em"
 fallback = ["Zen Kaku Gothic New", "BIZ UDPGothic"]
 
 [text.display]
@@ -125,13 +125,13 @@ emphasis = { style = "color", color = "accent" }
 strong = { weight = 700 }
 code = { font = "JetBrains Mono", background = "code_bg" }
 link = { color = "accent", underline = true }
-mark = { marker = { color = "highlight", opacity = 0.45, top = "ascender", bottom = "descender" } }
+mark = { marker = { color = "highlight", opacity = 0.45, top = "bounds", bottom = "bounds" } }
 
 [lists]
 bullets = ["•", "–", "·"]
 ordered = "1."
 indent = "1.25em"
-gap = "0.35em"
+gap = "0.05em"
 
 [code]
 font = "JetBrains Mono"
@@ -163,7 +163,7 @@ valign = "bottom"
 
 [masters.title.slots.subtitle]
 binds = "subtitle"
-region = { x = "60pt", y = "312pt", width = "840pt", height = "64pt" }
+region = { x = "60pt", y = "320pt", width = "840pt", height = "64pt" }
 text = "subtitle"
 valign = "top"
 

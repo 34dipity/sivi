@@ -63,9 +63,28 @@ fn a_trailing_blank_code_line_takes_the_same_space_as_a_printed_line() {
             assert_eq!(error.is_some(), count == 12, "{count} before {last:?}");
             assert_eq!(outcome.product.is_some(), count == 11);
             if let Some(diagnostic) = error {
-                assert!(diagnostic.message.contains("15.360pt"), "{diagnostic:?}");
+                assert!(diagnostic.message.contains("9.600pt"), "{diagnostic:?}");
             }
         }
+    }
+}
+
+#[test]
+fn inline_code_keeps_the_block_gap_and_the_list_gap() {
+    for (body, by) in [
+        ("`mono`\n\n".repeat(12), "6.400pt"),
+        ("Text `mono` and 国\n\n".repeat(12), "6.400pt"),
+        ("- `mono`\n".repeat(13), "16.000pt"),
+        ("- Text `mono` and 国\n".repeat(13), "16.000pt"),
+    ] {
+        let result = check_flow("blank", &body).unwrap();
+        let message = format!("content bound to slot `body` is {by} taller than its region");
+        let error = result
+            .diagnostics
+            .iter()
+            .find(|d| d.code == Code::VerticalOverflow);
+        assert_eq!(error.map(|d| &d.message), Some(&message));
+        assert_eq!(result.product, None);
     }
 }
 
@@ -131,8 +150,8 @@ fn a_letter_must_cross_the_sample_and_the_slot_on_the_same_side() {
     let source = "---\ndefault_master: title\ntitle: Ink\nlang: ja\n---\n# ḑ\n\n---\n# Ç\n\n---\n# Ǻ\n\n---\n# Å\n\n---\n# ÉÅÇgj国\n";
     for (align, expected) in [
         ("middle", None),
-        ("bottom", Some((1, "bottom", "1.064pt"))),
-        ("top", Some((3, "top", "6.944pt"))),
+        ("bottom", Some((1, "bottom", "8.400pt"))),
+        ("top", Some((3, "top", "11.872pt"))),
     ] {
         let theme =
             sivi_theme::STUDIO.replacen("valign = \"bottom\"", &format!("valign = \"{align}\""), 1);
@@ -163,9 +182,9 @@ fn the_author_accent_can_cross_the_decor_box_on_two_slides() {
         "---\ndefault_master: title\ntitle: Ink\nauthor: Ǻ\nlang: en\n---\n# Ç\n\n---\n# Ç\n";
     for (height, excess) in [
         ("28pt", None),
-        ("23.722pt", None),
-        ("23.72pt", Some("0.011pt")),
-        ("22pt", Some("0.871pt")),
+        ("22.948pt", None),
+        ("22.946pt", Some("0.011pt")),
+        ("22pt", Some("0.484pt")),
     ] {
         let theme = sivi_theme::STUDIO.replacen(
             "width = \"600pt\", height = \"28pt\"",
@@ -194,7 +213,7 @@ fn the_author_accent_can_cross_the_decor_box_on_two_slides() {
 
 #[test]
 fn layout_counts_the_items_and_code_lines_that_fit() {
-    for count in [9, 10] {
+    for count in [8, 9] {
         let outcome = check_flow("bullets", &"- Item\n".repeat(count)).unwrap();
         assert!(outcome.diagnostics.is_empty(), "{outcome:?}");
         assert!(outcome.product.is_some());
@@ -202,7 +221,8 @@ fn layout_counts_the_items_and_code_lines_that_fit() {
 
     let code = format!("~~~rust\n{}~~~\n", "let x = 1;\n".repeat(15));
     for (master, body, note) in [
-        ("bullets", "- Item\n".repeat(11), "10 of 11 list items fit"),
+        ("bullets", "- Item\n".repeat(10), "9 of 10 list items fit"),
+        ("bullets", "- Item\n".repeat(11), "9 of 11 list items fit"),
         ("code", code, "12 of 15 code lines fit"),
     ] {
         let outcome = check_flow(master, &body).unwrap();
@@ -811,6 +831,44 @@ fn the_earlier_fixtures_still_pass_or_fail_as_their_names_say() {
     }
 }
 
+#[test]
+fn the_pitch_diagnostic_and_its_catalog_entry_explain_the_same_limits() {
+    let mut theme = sivi_theme::parse(sivi_theme::EDITORIAL).unwrap();
+    let fonts = sivi_typst::fonts::LoadedFonts::bundled();
+    assert_eq!(theme.code.font.primary().as_str(), "JetBrains Mono");
+    theme.code.line_height = sivi_core::theme::Thousandths(1250);
+    let diagnostics = sivi::fonts::tight_lines(&theme, &fonts);
+    assert_eq!(diagnostics.len(), 1);
+    let error = &diagnostics[0];
+    assert_eq!(error.code, Code::LineHeightBelowFace);
+    let heading = format!("## {}\n", error.code.as_str());
+    let entry = include_str!("../../../docs/diagnostics.md")
+        .split_once(&heading)
+        .unwrap()
+        .1
+        .split("\n## ")
+        .next()
+        .unwrap();
+    for limit in ["one em", "sample"] {
+        assert!(error.notes[0].contains(limit));
+        assert!(entry.contains(limit));
+    }
+}
+
+#[test]
+fn the_source_uses_the_same_edges_for_every_family_in_the_parsed_theme() {
+    let bytes = sivi::io::read(&fixture("fail-code-width")).unwrap();
+    let deck = sivi_markdown::parse(&bytes).deck.unwrap();
+    for text in [sivi_theme::PLAIN, sivi_theme::STUDIO, sivi_theme::EDITORIAL] {
+        let theme = sivi_theme::parse(text).unwrap();
+        let (bound, emitted) = sivi_core::emit::compose(&deck, &theme).unwrap();
+        assert_eq!(bound.slides.len(), deck.slides.len());
+        let source = emitted.source.as_str();
+        assert!(source.contains("top-edge: 0.88em, bottom-edge: -0.12em"));
+        assert!(!source.contains("top-edge: \"ascender\""));
+    }
+}
+
 /// Prints the generated Typst source and the measurement of a fixture, for a look at what the emitter wrote and the adapter read.
 #[test]
 #[ignore = "a tool for a person; run with --run-ignored only --no-capture"]
@@ -819,9 +877,7 @@ fn dump_the_source_and_the_measurement_of_a_fixture() {
     let deck = sivi_markdown::parse(&bytes).deck.unwrap();
     let (theme, _) =
         sivi::themes::load(&sivi::themes::Choice::Builtin(String::from("plain")), None).unwrap();
-    let bound = sivi_core::bind::bind(&deck, &theme.theme).unwrap();
-    let boxes = sivi::fonts::line_boxes(&theme.faces);
-    let emitted = sivi_core::emit::typst_source(&theme.theme, &deck, &bound, &boxes).unwrap();
+    let (_, emitted) = sivi_core::emit::compose(&deck, &theme.theme).unwrap();
     eprintln!("{}", emitted.source);
     let world =
         sivi_typst::SiviWorld::new(emitted.source.as_str(), Vec::new(), Vec::new()).unwrap();

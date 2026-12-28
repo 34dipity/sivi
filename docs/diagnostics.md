@@ -61,7 +61,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0508](#e0508) | error | `BindingConflict` | slot bindings that contradict each other |
 | [E0509](#e0509) | error | `NoMasterOrSlot` | a theme without a master or a master without a slot |
 | [E0510](#e0510) | error | `MissingFace` | a font face the theme needs but no font provides |
-| [E0511](#e0511) | error | `LineHeightBelowFace` | a line height below the face's natural line box |
+| [E0511](#e0511) | error | `LineHeightBelowFace` | a line pitch shorter than one em or the sample height |
 | [E0512](#e0512) | error | `CodeThemeUnknown` | a code theme the carried schemes lack |
 | [E0513](#e0513) | error | `LowContrast` | a text color that reads below four and a half to one on the paper |
 | [E0601](#e0601) | error | `FontMissing` | a font file the theme names is missing |
@@ -355,7 +355,7 @@ A font face the theme needs but no font provides.
 ## E0511
 
 `LineHeightBelowFace`, an error.
-A line height below the face's natural line box.
+A line pitch shorter than one em or the sample height.
 
 ## E0512
 

@@ -20,8 +20,8 @@ use crate::protocol::{
 use crate::softbreak_rules::{Joiner, joiner};
 use crate::syntax_theme::Scheme;
 use crate::theme::{
-    Align, Decor, FamilyName, Field, FontStack, ImageStyle, InlineStyles, Layer, Mark, Measure,
-    ScrimEdge, Slot, StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign,
+    Align, Decor, Field, FontStack, ImageStyle, InlineStyles, Layer, Mark, Measure, ScrimEdge,
+    Slot, StyleName, TextStyle, Theme, Thousandths, Underline, VerticalAlign, spacing,
 };
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -42,26 +42,6 @@ impl TypstSource {
 impl fmt::Display for TypstSource {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
-    }
-}
-
-/// The natural line box of each font family as a multiple of the size, in thousandths, which the leading of a style subtracts from its pitch.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct LineBoxes(Vec<(FamilyName, Thousandths)>);
-
-impl LineBoxes {
-    #[must_use]
-    pub const fn new(boxes: Vec<(FamilyName, Thousandths)>) -> Self {
-        Self(boxes)
-    }
-
-    /// The line box of `family`, or one em for a family no font describes.
-    #[must_use]
-    pub fn of(&self, family: &FamilyName) -> Thousandths {
-        self.0
-            .iter()
-            .find(|(known, _)| known == family)
-            .map_or(Thousandths::ONE, |(_, line_box)| *line_box)
     }
 }
 
@@ -103,6 +83,8 @@ pub const DECK_ASSET_PREFIX: &str = "deck/";
 pub const THEME_ASSET_PREFIX: &str = "theme/";
 /// The pattern in a page number format that the number replaces.
 const PAGE_NUMBER_PATTERN: &str = "{n}";
+/// Ordinary inline backgrounds share the line edges so a wrapped span leaves the preceding line clear.
+const LINE_EDGES: &str = "top-edge: 0.88em, bottom-edge: -0.12em";
 /// The stroke under every table cell.
 const TABLE_RULE: Length = Length::from_millipoints(500);
 /// The factor of the free height a region's content shifts by, per vertical alignment.
@@ -233,7 +215,6 @@ fn is_field_below_foreground(decor: &Decor, slots: &[Slot]) -> bool {
 struct Emitter<'a> {
     theme: &'a Theme,
     deck: &'a Deck,
-    boxes: &'a LineBoxes,
     source: String,
     expected: Expected,
     shown_fields: Vec<Field>,
@@ -295,20 +276,9 @@ impl Emitter<'_> {
         format!("({},)", listed.join(", "))
     }
 
-    /// The leading that gives `family` at `size` a line pitch of `line_height` times the size.
-    fn leading(&self, family: &FamilyName, size: Length, line_height: Thousandths) -> Length {
-        let extra = line_height.0.saturating_sub(self.boxes.of(family).0);
-        let millipoints = size
-            .0
-            .saturating_mul(extra)
-            .checked_div(THOUSAND)
-            .unwrap_or(0);
-        Length::from_millipoints(millipoints.max(0))
-    }
-
     /// The set rules that put a block in `style`, aligned by `align` when it overrides the style.
     fn settings(&mut self, style: &TextStyle, align: Option<Align>) -> String {
-        let leading = self.leading(style.font.primary(), style.size, style.line_height);
+        let leading = spacing(style.size, style.line_height, Measure::Points(Length::ZERO));
         let fill = self.rgb(&style.color);
         format!(
             "set text(font: {}, size: {}, weight: {}, fill: {}); set par(leading: {leading}, justify: false); set align({});",
@@ -349,7 +319,7 @@ impl Emitter<'_> {
         });
         if let Some(stack) = first {
             self.push(&format!(
-                "#set text(font: {}, fallback: false, overhang: false, top-edge: \"ascender\", bottom-edge: \"descender\"{lang})\n",
+                "#set text(font: {}, fallback: false, overhang: false, {LINE_EDGES}{lang})\n",
                 self.families(&stack)
             ));
         }
@@ -538,19 +508,6 @@ impl Emitter<'_> {
         self.place(placed, &drawn, artifact);
     }
 
-    /// The gap between the blocks of a region, resolved against the slot's text size.
-    fn gap(&self, size: Length) -> Length {
-        match self.theme.typography.paragraph_gap {
-            Measure::Points(length) => length,
-            Measure::Em(value) => Length::from_millipoints(
-                size.0
-                    .saturating_mul(value.0)
-                    .checked_div(THOUSAND)
-                    .unwrap_or(0),
-            ),
-        }
-    }
-
     /// A backdrop: the slot's one image, placed behind the content.
     fn backdrop(&mut self, placement: Placement<'_>) {
         let Placement {
@@ -629,11 +586,19 @@ impl Emitter<'_> {
         }
         let bounds: Rect = slot.region;
         let (width, height) = (bounds.size.width, bounds.size.height);
-        let size = self
-            .theme
-            .text_style(&slot.text)
-            .map_or(Length::ZERO, |style| style.size);
-        let gap = self.gap(size);
+        let (size, gap) =
+            self.theme
+                .text_style(&slot.text)
+                .map_or((Length::ZERO, Length::ZERO), |style| {
+                    (
+                        style.size,
+                        spacing(
+                            style.size,
+                            style.line_height,
+                            self.theme.typography.paragraph_gap,
+                        ),
+                    )
+                });
         let (parameter, layout) = if pictures == 0 {
             (
                 "",
@@ -690,7 +655,8 @@ impl Emitter<'_> {
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::List(list) => {
-                let inner = self.list(outer, list);
+                let gap = spacing(style.size, style.line_height, theme.lists.gap);
+                let inner = self.list(outer, list, gap);
                 self.styled(style, slot.align, &inner)
             }
             BlockBody::Code(code) => self.code(outer, style, code),
@@ -726,7 +692,7 @@ impl Emitter<'_> {
         };
         let inner = self.inlines(&heading.inlines);
         let fill = self.rgb(&style.color);
-        let leading = self.leading(style.font.primary(), style.size, style.line_height);
+        let leading = spacing(style.size, style.line_height, Measure::Points(Length::ZERO));
         let rules = format!(
             "show heading: set text(font: {}, size: {}, weight: {}, fill: {fill}); show heading: set block(above: 0pt, below: 0pt); show heading: set par(leading: {leading}, justify: false);",
             self.families(&style.font),
@@ -795,11 +761,8 @@ impl Emitter<'_> {
 
     fn code(&mut self, outer: ExpectedBox, style: &TextStyle, code: &CodeBlock) -> String {
         let theme = self.theme;
-        let leading = self.leading(
-            theme.code.font.primary(),
-            theme.code.size,
-            theme.code.line_height,
-        );
+        let layout = theme.code.spacing();
+        let leading = layout.leading;
         // A scheme brings its own background and foreground, and the theme file the highlighter reads.
         let (fill, background, scheme_rule) = match &theme.code.theme {
             Some(scheme) => {
@@ -839,7 +802,7 @@ impl Emitter<'_> {
         let raw = format!("raw(block: true{lang}, {})", lit(&text));
         format!(
             "{{ {rules} block(width: 100%, fill: {background}, inset: {}, block(width: {UNCUT}, {raw})) }}",
-            theme.code.padding
+            layout.inset
         )
     }
 
@@ -923,7 +886,7 @@ impl Emitter<'_> {
         )
     }
 
-    fn list(&mut self, outer: ExpectedBox, list: &List) -> String {
+    fn list(&mut self, outer: ExpectedBox, list: &List, gap: Length) -> String {
         let Held::Block(region, part) = outer.holds else {
             self.internal(String::from("a list has no enclosing block"));
             return String::new();
@@ -938,7 +901,7 @@ impl Emitter<'_> {
             let text = self.inlines(&item.inlines);
             let body = if let Some(nested) = &item.nested {
                 let label = self.promise(placed);
-                let child = self.list(outer, nested);
+                let child = self.list(outer, nested, gap);
                 format!("[#box(width: {FULL}, {text}) <{label}>] + {child}")
             } else {
                 self.held(placed, &text)
@@ -946,9 +909,8 @@ impl Emitter<'_> {
             items.push(body);
         }
         let spacing = format!(
-            "indent: 0pt, body-indent: {}, spacing: {}, tight: true",
-            measure(theme.lists.indent),
-            measure(theme.lists.gap)
+            "indent: 0pt, body-indent: {}, spacing: {gap}, tight: true",
+            measure(theme.lists.indent)
         );
         match list.kind {
             ListKind::Bullet => {
@@ -1050,7 +1012,10 @@ impl Emitter<'_> {
             format!("text({}, {inner})", arguments.join(", "))
         };
         if let Some(background) = &mark.background {
-            content = format!("highlight(fill: {}, {content})", self.rgb(background));
+            content = format!(
+                "highlight(fill: {}, {LINE_EDGES}, {content})",
+                self.rgb(background)
+            );
         }
         if let Some(marker) = &mark.marker {
             content = format!(
@@ -1229,6 +1194,17 @@ impl Emitter<'_> {
     }
 }
 
+/// Bind a deck and emit the corresponding source from the parsed theme alone.
+///
+/// # Errors
+///
+/// Returns the diagnostics of the first stage that fails.
+pub fn compose(deck: &Deck, theme: &Theme) -> Result<(BoundDeck, Emitted), Vec<Diagnostic>> {
+    let bound = crate::bind::bind(deck, theme)?;
+    let emitted = typst_source(theme, deck, &bound)?;
+    Ok((bound, emitted))
+}
+
 /// The Typst source of `bound`, what the adapter must read back, and the files the source names.
 ///
 /// # Errors
@@ -1238,12 +1214,10 @@ pub fn typst_source(
     theme: &Theme,
     deck: &Deck,
     bound: &BoundDeck,
-    boxes: &LineBoxes,
 ) -> Result<Emitted, Vec<Diagnostic>> {
     let mut emitter = Emitter {
         theme,
         deck,
-        boxes,
         source: String::new(),
         expected: Expected::default(),
         shown_fields: Vec::new(),
@@ -1278,7 +1252,7 @@ pub fn typst_source(
 
 #[cfg(test)]
 mod tests {
-    use super::{AssetOrigin, DECK_ASSET_PREFIX, LineBoxes, bleed, typst_source};
+    use super::{AssetOrigin, DECK_ASSET_PREFIX, bleed, typst_source};
     use crate::bind::bind;
     use crate::diagnostic::Diagnostic;
     use crate::ir::{
@@ -1430,7 +1404,7 @@ mod tests {
         let theme = theme();
         let deck = sample();
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("lang: \"ja\""), "{source}");
         assert!(source.contains("<sivi-slide-0>"), "{source}");
@@ -1478,9 +1452,7 @@ mod tests {
         let deck = sample();
         let files = |theme: &Theme| {
             let bound = bind(&deck, theme).unwrap();
-            typst_source(theme, &deck, &bound, &LineBoxes::default())
-                .unwrap()
-                .assets
+            typst_source(theme, &deck, &bound).unwrap().assets
         };
         let mut page = theme();
         let expected = files(&page);
@@ -1554,7 +1526,7 @@ mod tests {
             first.master = Some(crate::theme::fixture::id("hero"));
         }
         let bound = bind(&hero_deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &hero_deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &hero_deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let backdrop = source.find("fit: \"cover\"").unwrap();
         let rect = source
@@ -1586,7 +1558,7 @@ mod tests {
         let theme = theme();
         let deck = sample();
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"say \\\"hi\\\" #no\")"), "{source}");
         assert!(!source.contains("\n#no"), "{source}");
@@ -1614,7 +1586,7 @@ mod tests {
     fn the_content_of_each_region_goes_down_under_a_label_where_no_height_cuts_it() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let uncut = "block(width: 400.000pt, height: 1000000000.000pt, {\n  let parts";
         assert_eq!(source.matches(uncut).count(), 3, "{source}");
@@ -1626,7 +1598,7 @@ mod tests {
     fn the_blocks_and_the_list_item_take_the_width_of_their_container() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let blocks = source.matches("[#block(width: 100%, ").count();
         assert_eq!(blocks, 6, "{source}");
@@ -1647,7 +1619,7 @@ mod tests {
     fn a_decor_goes_down_under_a_label_over_the_middle_of_its_box() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let uncut =
             "block(width: 400.000pt, height: 1000000000.000pt, {\n  let drawn = { set text(";
@@ -1677,7 +1649,7 @@ mod tests {
             });
         }
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let (first, second) = emitted.source.as_str().split_once("#pagebreak()").unwrap();
         for (source, repeats) in [(first, 0), (second, 2)] {
             assert_eq!(source.matches("par(text(\"Local sample\"))").count(), 2);
@@ -1739,7 +1711,7 @@ mod tests {
                 ..slot("backdrop")
             });
             let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+            let emitted = typst_source(&theme, &deck, &bound).unwrap();
             let label = |held| emitted.expected.find(SlideIndex(0), held).unwrap().0;
             assert_eq!(label(first), BoxIndex(0));
             let positions = order.into_iter().map(|held| {
@@ -1759,7 +1731,7 @@ mod tests {
     fn a_page_number_takes_the_alignment_of_its_decor_and_not_of_its_text_style() {
         let (theme, deck) = (theme(), sample());
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         let held = ["1", "2"].map(|number| {
             let line = alloc::format!("set align(right); par(text(\"p. {number}\"))");
@@ -1811,7 +1783,7 @@ mod tests {
             )],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(
             source.contains(
@@ -1848,7 +1820,7 @@ mod tests {
             slides: vec![slide(1, None, vec![body])],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"one two\")"));
         assert!(!source.contains("show raw.line:"));
@@ -1873,7 +1845,7 @@ mod tests {
             slides: vec![slide(1, None, vec![first, second])],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"first \")"));
         assert!(source.contains("text(\"middle \")"));
@@ -1901,7 +1873,7 @@ mod tests {
                 slides: vec![slide(1, None, vec![code])],
             };
             let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+            let emitted = typst_source(&theme, &deck, &bound).unwrap();
             let declared = emitted
                 .expected
                 .boxes
@@ -1938,7 +1910,7 @@ mod tests {
             slides: vec![slide(1, None, vec![body])],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let content = super::lit("  a b\n\n\tc\u{a0}\n");
         assert!(emitted.source.as_str().contains(&content));
     }
@@ -1979,7 +1951,7 @@ mod tests {
             slides: vec![slide(1, None, vec![code(), code()])],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let source = emitted.source.as_str();
         assert!(
             source.contains("fill: rgb(\"#f8f8f2\")); set par(leading: "),
@@ -2013,7 +1985,7 @@ mod tests {
             slides: vec![slide(1, None, vec![block(body)])],
         };
         let bound = bind(&deck, &theme)?;
-        typst_source(&theme, &deck, &bound, &LineBoxes::default())
+        typst_source(&theme, &deck, &bound)
     }
 
     fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
@@ -2131,7 +2103,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sole_image_fills_its_region_and_line_boxes_answer_by_family() {
+    fn a_sole_image_fills_its_region() {
         let theme = theme();
         let deck = Deck {
             head: Head::default(),
@@ -2145,7 +2117,7 @@ mod tests {
             )],
         };
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         assert!(
             emitted
                 .source
@@ -2153,17 +2125,6 @@ mod tests {
                 .contains("block(width: 400.000pt, height: 100.000pt, clip: true, radius: 0.000pt, { image(\"deck/pics/a.svg\", alt: \"\", width: 100%, height: 100%, fit: \"contain\") })"),
             "{}",
             emitted.source
-        );
-        let mono = crate::theme::FamilyName::new("JetBrains Mono").unwrap();
-        let boxes = LineBoxes::new(vec![
-            (family(), Thousandths(1200)),
-            (mono.clone(), Thousandths(1500)),
-        ]);
-        assert_eq!(boxes.of(&family()), Thousandths(1200));
-        assert_eq!(boxes.of(&mono), Thousandths(1500));
-        assert_eq!(
-            boxes.of(&crate::theme::FamilyName::new("Nowhere").unwrap()),
-            Thousandths::ONE
         );
     }
 
@@ -2182,7 +2143,7 @@ mod tests {
         };
         let mut bound = bind(&deck, &theme).unwrap();
         bound.slides[0].master = 9;
-        let errors = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap_err();
+        let errors = typst_source(&theme, &deck, &bound).unwrap_err();
         assert_eq!(errors[0].code, crate::diagnostic::Code::Internal);
     }
 }

@@ -125,7 +125,7 @@ pub enum Code {
     NoMasterOrSlot,
     /// E0510: a font face the theme needs but no font provides.
     MissingFace,
-    /// E0511: a line height below the face's natural line box.
+    /// E0511: a line pitch shorter than one em or the sample height.
     LineHeightBelowFace,
     /// E0512: a code theme the carried schemes lack.
     CodeThemeUnknown,

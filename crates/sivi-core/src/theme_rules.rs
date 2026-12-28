@@ -1,4 +1,4 @@
-//! The structural decisions over a theme's masters: section numbering, follows chains, backdrops, and line boxes.
+//! Section numbering, master chains, backdrops, and line spacing.
 
 use crate::ir::BlockKind;
 use crate::theme::{Binding, BlockKindSet, Thousandths};
@@ -95,24 +95,53 @@ pub fn follows_fault(follows: &[Option<usize>]) -> Option<FollowsFault> {
 /// The thousandths in one whole unit, as an integer wide enough for the face arithmetic.
 const THOUSAND: i64 = 1000;
 
-/// Whether a line pitch of `line_height` times the size covers the face's natural line box.
-///
-/// The box is `ascender - descender` font units of `units_per_em`, so the size cancels out.
-#[must_use]
-pub fn line_box_fits(
-    line_height: Thousandths,
-    ascender: i16,
-    descender: i16,
-    units_per_em: u16,
-) -> bool {
-    let pitch = line_height.0.checked_mul(i64::from(units_per_em));
-    let face = i64::from(ascender)
-        .checked_sub(i64::from(descender))
-        .and_then(|box_units| box_units.checked_mul(THOUSAND));
-    match (pitch, face) {
-        (Some(pitch), Some(face)) => pitch >= face,
-        (None, _) | (_, None) => false,
+/// A distance from the baseline, in the units of one face.
+#[derive(Clone, Copy)]
+struct Edge {
+    units: u16,
+    em: u16,
+}
+
+impl Edge {
+    const ZERO: Self = Self { units: 0, em: 1 };
+
+    fn farther(self, units: u16, em: u16) -> Self {
+        if u32::from(units).wrapping_mul(u32::from(self.em))
+            > u32::from(self.units).wrapping_mul(u32::from(em))
+        {
+            Self { units, em }
+        } else {
+            self
+        }
     }
+}
+
+/// Both denominators fit in sixteen bits, leaving room for every signed pitch.
+fn covers(height: Thousandths, top: Edge, bottom: Edge) -> bool {
+    let em = i128::from(top.em).wrapping_mul(i128::from(bottom.em));
+    let rise = i128::from(top.units).wrapping_mul(i128::from(bottom.em));
+    let fall = i128::from(bottom.units).wrapping_mul(i128::from(top.em));
+    let span = rise.wrapping_add(fall).wrapping_mul(i128::from(THOUSAND));
+    i128::from(height.0).wrapping_mul(em) >= span
+}
+
+/// Each face supplies the lowest and highest sample coordinates and its units per em.
+/// The pitch must cover a one-em box and the span across all the faces.
+#[must_use]
+pub fn samples_fit(height: Thousandths, faces: &[(i16, i16, u16)]) -> bool {
+    if height < Thousandths::ONE {
+        return false;
+    }
+    let mut top = Edge::ZERO;
+    let mut bottom = Edge::ZERO;
+    for &(low, high, em) in faces {
+        if em == 0 {
+            return false;
+        }
+        top = top.farther(high.max(0).unsigned_abs(), em);
+        bottom = bottom.farther(low.min(0).unsigned_abs(), em);
+    }
+    covers(height, top, bottom)
 }
 
 /// The properties Kani proves for every short master and the tests check over the masters they list.
@@ -120,9 +149,7 @@ pub fn line_box_fits(
 mod proofs {
     use super::{BACKDROP_BLOCKS, Thousandths};
     #[cfg(kani)]
-    use super::{
-        BackdropFault, FollowsFault, backdrop_fault, follows_fault, line_box_fits, missing_section,
-    };
+    use super::{BackdropFault, FollowsFault, backdrop_fault, follows_fault, missing_section};
     use crate::ir::BlockKind;
     use crate::theme::{Binding, BlockKindSet};
 
@@ -186,18 +213,13 @@ mod proofs {
         in_range && ends
     }
 
-    /// The line box inequality, over integers wide enough never to overflow.
-    pub(super) fn spec_line_box(
-        line_height: Thousandths,
-        ascender: i16,
-        descender: i16,
-        units_per_em: u16,
-    ) -> bool {
-        let pitch = i128::from(line_height.0).wrapping_mul(i128::from(units_per_em));
-        let face = i128::from(ascender)
-            .wrapping_sub(i128::from(descender))
-            .wrapping_mul(i128::from(super::THOUSAND));
-        pitch >= face
+    pub(super) fn spec_covers(height: Thousandths, top: super::Edge, bottom: super::Edge) -> bool {
+        let scale = |x: u16, y: u16| u64::from(x).wrapping_mul(u64::from(y));
+        let up = scale(top.units, bottom.em);
+        let down = scale(bottom.units, top.em);
+        let need = up.wrapping_add(down).wrapping_mul(1000);
+        let pitch = i128::from(height.0).wrapping_mul(i128::from(scale(top.em, bottom.em)));
+        pitch >= i128::from(need)
     }
 
     #[cfg(kani)]
@@ -236,28 +258,18 @@ mod proofs {
 
     #[cfg(kani)]
     #[kani::proof]
-    fn a_line_box_fits_exactly_when_the_pitch_covers_the_face() {
-        let line_height = Thousandths(kani::any());
-        let ascender: i16 = kani::any();
-        let descender: i16 = kani::any();
-        let units_per_em: u16 = kani::any();
-        kani::assume(line_height.0 >= 0 && line_height.0 <= 10 * super::THOUSAND);
-        assert_eq!(
-            line_box_fits(line_height, ascender, descender, units_per_em),
-            spec_line_box(line_height, ascender, descender, units_per_em)
-        );
-        kani::cover!(line_box_fits(
-            line_height,
-            ascender,
-            descender,
-            units_per_em
-        ));
-        kani::cover!(!line_box_fits(
-            line_height,
-            ascender,
-            descender,
-            units_per_em
-        ));
+    fn the_pitch_covers_both_edges_at_their_own_scales() {
+        let height = Thousandths(kani::any());
+        let edge = || super::Edge {
+            units: kani::any(),
+            em: kani::any(),
+        };
+        let (top, bottom) = (edge(), edge());
+        kani::assume(top.em != 0 && bottom.em != 0);
+        let fits = super::covers(height, top, bottom);
+        assert_eq!(fits, spec_covers(height, top, bottom));
+        kani::cover!(fits);
+        kani::cover!(!fits);
     }
 
     #[cfg(kani)]
@@ -303,8 +315,8 @@ mod proofs {
 #[cfg(test)]
 mod tests {
     use super::{
-        BackdropFault, FollowsFault, Thousandths, backdrop_fault, follows_fault, line_box_fits,
-        missing_section, proofs,
+        BackdropFault, FollowsFault, Thousandths, backdrop_fault, follows_fault, missing_section,
+        proofs,
     };
     use crate::ir::BlockKind;
     use crate::theme::{Binding, BlockKindSet};
@@ -419,28 +431,60 @@ mod tests {
     }
 
     #[test]
-    fn a_line_box_fits_when_the_pitch_reaches_the_face() {
-        let cases = [
-            (Thousandths(1450), 880_i16, -120_i16, 1000_u16, true),
-            (Thousandths(1000), 880, -120, 1000, true),
-            (Thousandths(999), 880, -120, 1000, false),
-            (Thousandths(1200), 1800, -400, 2048, true),
-            (Thousandths(1000), 1800, -400, 2048, false),
-            (Thousandths(0), 0, 0, 1000, true),
-            (Thousandths(i64::MAX), 1, -1, 2, false),
-        ];
-        for (line_height, ascender, descender, units_per_em, expected) in cases {
-            assert_eq!(
-                line_box_fits(line_height, ascender, descender, units_per_em),
-                expected,
-                "{line_height:?} {ascender} {descender} {units_per_em}"
-            );
-            if line_height.0 < 100_000 {
-                assert_eq!(
-                    line_box_fits(line_height, ascender, descender, units_per_em),
-                    proofs::spec_line_box(line_height, ascender, descender, units_per_em)
-                );
-            }
+    fn equal_extremes_keep_the_scale_of_the_first_face() {
+        let first = super::Edge::ZERO.farther(901, 1000);
+        let near = first.farther(1801, 2000);
+        let tied = first.farther(1802, 2000);
+        let far = first.farther(1803, 2000);
+        assert_eq!((near.units, near.em), (901, 1000));
+        assert_eq!((tied.units, tied.em), (901, 1000));
+        assert_eq!((far.units, far.em), (1803, 2000));
+        let half = super::Edge::ZERO.farther(32_768, u16::MAX);
+        let larger = half.farther(32_767, u16::MAX - 2);
+        assert_eq!((larger.units, larger.em), (32_767, u16::MAX - 2));
+    }
+
+    #[test]
+    fn a_line_covers_the_highest_and_lowest_sample_across_families() {
+        let mono = (-203, 994, 1000);
+        let mincho = (-257, 981, 1000);
+        let fits = |pitch, faces: &[(i16, i16, u16)]| super::samples_fit(Thousandths(pitch), faces);
+        assert!(fits(1240, &[mono]));
+        assert!(fits(1240, &[mincho]));
+        for faces in [[mono, mincho], [mincho, mono]] {
+            assert!(!fits(1250, &faces));
+            assert!(fits(1251, &faces));
+            assert!(fits(1252, &faces));
+        }
+        let pair = [(-1, 1821, 2048), (-221, 1, 1000)];
+        assert!(!fits(1110, &pair));
+        assert!(fits(1111, &pair));
+        let fractional = [(-1, 1819, 2048), (-293, 1, 2048)];
+        assert!(!fits(1031, &fractional));
+        assert!(fits(1032, &fractional));
+        for faces in [&[][..], &[(-244, 1800, 2048)], &[(0, 0, 500)]] {
+            assert!(!fits(999, faces));
+            assert!(fits(1000, faces));
+        }
+        assert!(!fits(1000, &[(0, 0, 0)]));
+        assert!(fits(i64::MAX, &[(i16::MIN, i16::MAX, u16::MAX)]));
+    }
+
+    #[test]
+    fn the_wide_reference_agrees_at_both_mixed_scale_boundaries() {
+        let top = super::Edge {
+            units: 1819,
+            em: 2048,
+        };
+        let bottom = super::Edge {
+            units: 257,
+            em: 1000,
+        };
+        for value in [i64::MIN, -1, 0, 1145, 1146, i64::MAX] {
+            let height = Thousandths(value);
+            let expected = proofs::spec_covers(height, top, bottom);
+            assert_eq!(expected, value >= 1146);
+            assert_eq!(super::covers(height, top, bottom), expected);
         }
     }
 

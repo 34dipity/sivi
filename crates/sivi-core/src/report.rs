@@ -16,7 +16,7 @@ use crate::measure::{
 use crate::protocol::{BoxIndex, MeasureLabel, RegionIndex, SlideIndex};
 use crate::span::Span;
 use crate::split_rules::{SplitVerdict, split_point};
-use crate::theme::{Decor, Master, Slot, Theme, VerticalAlign};
+use crate::theme::{CodeSpacing, Decor, Master, Slot, Theme, VerticalAlign};
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
@@ -210,7 +210,7 @@ impl Site<'_> {
     fn fit_note(&self, part: usize, theme: &Theme) -> Option<String> {
         match &self.block(part)?.body {
             BlockBody::List(list) => self.list_fit(part, list),
-            BlockBody::Code(_) => self.code_fit(part, theme.code.padding),
+            BlockBody::Code(_) => self.code_fit(part, theme.code.spacing()),
             BlockBody::Table(table) => self.table_fit(part, table.rows.len(), theme.tables.padding),
             BlockBody::Heading(_)
             | BlockBody::Paragraph(_)
@@ -249,7 +249,7 @@ impl Site<'_> {
         Some(format!("{note} below the header"))
     }
 
-    fn code_fit(&self, part: usize, padding: Length) -> Option<String> {
+    fn code_fit(&self, part: usize, spacing: CodeSpacing) -> Option<String> {
         let mut ends = Vec::new();
         for item in self.boxes.iter().filter(|item| item.part == part) {
             let BlockContent::CodeLine(line) = item.content else {
@@ -259,7 +259,7 @@ impl Site<'_> {
                 return None;
             }
             let edge = item.frame.bottom()?.checked_sub(self.frame.origin.y)?;
-            ends.push(edge.checked_add(padding)?);
+            ends.push(edge.checked_add(spacing.inset)?);
         }
         self.fitted(ends, "code line")
     }
@@ -285,21 +285,11 @@ impl Site<'_> {
         self.fitted(ends, "list item")
     }
 
-    /// How much of the slot remains for code after the two horizontal insets.
-    const fn code_room(&self, padding: Length) -> Length {
-        self.bounds
-            .size
-            .width
-            .saturating_sub(padding)
-            .saturating_sub(padding)
-            .max(Length::ZERO)
-    }
-
     /// How far each block passes the two sides of its box together.
     ///
     /// A shape passes a side only beyond `bleed`.
-    fn excesses(&self, bleed: Length, padding: Length) -> BTreeMap<usize, Excess<'_>> {
-        let room = self.code_room(padding);
+    fn excesses(&self, bleed: Length, spacing: CodeSpacing) -> BTreeMap<usize, Excess<'_>> {
+        let room = spacing.room(self.bounds.size.width);
         let mut widest = BTreeMap::new();
         for item in &self.boxes {
             let part = item.part;
@@ -630,7 +620,7 @@ impl<'a> Reporter<'a> {
                 | BlockContent::ListItem(_) => None,
             });
         if let Some((line, width)) = lines.max_by_key(|(_, width)| *width) {
-            let room = site.code_room(self.theme.code.padding);
+            let room = self.theme.code.spacing().room(site.bounds.size.width);
             diagnostic = diagnostic.note(format!(
                 "line {} of the block needs {width} and has {room} available",
                 line.saturating_add(1)
@@ -704,7 +694,7 @@ impl<'a> Reporter<'a> {
             self.disagreement(&site);
             return;
         }
-        let excesses = site.excesses(bleed(self.theme), self.theme.code.padding);
+        let excesses = site.excesses(bleed(self.theme), self.theme.code.spacing());
         match fit(measure.required, site.bounds.size.height, EPSILON) {
             Fit::Overflows { by } => {
                 let roomier = if excesses.is_empty() {
@@ -1149,7 +1139,7 @@ mod tests {
     use super::{DIAGNOSTICS_DOC, Measured, diagnose};
     use crate::bind::{BoundDeck, bind};
     use crate::diagnostic::{Code, Diagnostic};
-    use crate::emit::{LineBoxes, typst_source};
+    use crate::emit::typst_source;
     use crate::ir::{
         Block, BlockBody, BlockKind, CodeBlock, Deck, Head, Heading, HeadingLevel, Inline,
         Paragraph, Slide,
@@ -1371,9 +1361,7 @@ mod tests {
         measurement: &Measurement,
     ) -> (BoundDeck, Expected, Measurement) {
         let bound = bind(deck, theme).unwrap();
-        let expected = typst_source(theme, deck, &bound, &LineBoxes::default())
-            .unwrap()
-            .expected;
+        let expected = typst_source(theme, deck, &bound).unwrap().expected;
         let frame = |placed: &ExpectedBox| {
             let mut frame = placed.bounds;
             for found in &measurement.regions {
@@ -2472,7 +2460,7 @@ mod tests {
             slide_of(2, "wide", vec![paragraph(3, "second")]),
         ]);
         let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound, &LineBoxes::default()).unwrap();
+        let emitted = typst_source(&theme, &deck, &bound).unwrap();
         let first = region(20_000);
         let mut second = first;
         second.slide = SlideIndex(1);

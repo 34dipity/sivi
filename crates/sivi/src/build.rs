@@ -2,11 +2,10 @@
 
 use crate::assets::{self, Dirs};
 use crate::digest::sha256_hex;
-use crate::fonts;
 use crate::io;
 use crate::publish::{self, Disk};
 use crate::themes::{self, LoadedTheme};
-use sivi_core::bind::{self, BoundDeck};
+use sivi_core::bind::BoundDeck;
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
 use sivi_core::emit::{self, Emitted};
 use sivi_core::ir::{BlockBody, Deck};
@@ -197,13 +196,6 @@ impl Build<'_> {
         Some(loaded)
     }
 
-    fn compose(&mut self, deck: &Deck, theme: &LoadedTheme) -> Option<(BoundDeck, Emitted)> {
-        let bound = self.take(bind::bind(deck, &theme.theme))?;
-        let boxes = fonts::line_boxes(&theme.faces);
-        let emitted = self.take(emit::typst_source(&theme.theme, deck, &bound, &boxes))?;
-        Some((bound, emitted))
-    }
-
     /// Compiles the source with its assets, returning the pages and the identity of every input.
     fn compile(&mut self, composed: &Composed) -> Option<(Compiled, String)> {
         let dirs = Dirs {
@@ -226,10 +218,10 @@ impl Build<'_> {
             composed.theme.text.as_bytes(),
         ];
         parts.extend(assets.iter().map(|asset| asset.bytes.as_slice()));
-        parts.extend(composed.theme.fonts.iter().map(Vec::as_slice));
+        parts.extend(composed.theme.fonts.files());
         let ident = sha256_hex(&parts);
         let source = composed.emitted.source.as_str();
-        let world = match SiviWorld::new(source, assets, composed.theme.fonts.clone()) {
+        let world = match SiviWorld::with_fonts(source, assets, composed.theme.fonts.clone()) {
             Ok(world) => world,
             Err(error) => {
                 self.outcome.diagnostics.push(Diagnostic::new(
@@ -369,7 +361,7 @@ impl Build<'_> {
         let bytes = self.read()?;
         let deck = self.parse(&bytes)?;
         let theme = self.theme(&deck)?;
-        let (bound, emitted) = self.compose(&deck, &theme)?;
+        let (bound, emitted) = self.take(emit::compose(&deck, &theme.theme))?;
         let composed = Composed {
             deck,
             theme,

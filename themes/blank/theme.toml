@@ -20,7 +20,7 @@ highlight = "#ffe98a"
 
 [typography]
 min_size = "18pt"
-paragraph_gap = "0.6em"
+paragraph_gap = "0.15em"
 fallback = ["BIZ UDPGothic"]
 
 [text.display]
@@ -124,13 +124,13 @@ emphasis = { weight = 700 }
 strong = { weight = 700 }
 code = { font = "JetBrains Mono", background = "code_bg" }
 link = { color = "ink", underline = true }
-mark = { marker = { color = "highlight", opacity = 0.6, top = "ascender", bottom = "descender" } }
+mark = { marker = { color = "highlight", opacity = 0.6, top = "bounds", bottom = "bounds" } }
 
 [lists]
 bullets = ["•", "–", "·"]
 ordered = "1."
 indent = "1.25em"
-gap = "0.35em"
+gap = "0.05em"
 
 [code]
 font = "JetBrains Mono"
@@ -161,7 +161,7 @@ valign = "bottom"
 
 [masters.title.slots.subtitle]
 binds = "subtitle"
-region = { x = "60pt", y = "300pt", width = "840pt", height = "60pt" }
+region = { x = "60pt", y = "306pt", width = "840pt", height = "60pt" }
 text = "subtitle"
 valign = "top"
 
