@@ -1294,12 +1294,9 @@ mod tests {
 
     fn slide(number: usize, id: Option<&str>, blocks: Vec<Block>) -> Slide {
         Slide {
-            number,
-            span: Span::line(1, 1),
             master: Some(Identifier::new("page").unwrap()),
             id: id.map(|name| Identifier::new(name).unwrap()),
-            blocks,
-            notes: None,
+            ..Slide::with_blocks(number, blocks)
         }
     }
 

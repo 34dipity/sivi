@@ -37,6 +37,20 @@ pub struct Slide {
     pub notes: Option<Notes>,
 }
 
+#[cfg(test)]
+impl Slide {
+    pub(crate) const fn with_blocks(number: usize, blocks: Vec<Block>) -> Self {
+        Self {
+            number,
+            span: Span::line(1, 1),
+            master: None,
+            id: None,
+            blocks,
+            notes: None,
+        }
+    }
+}
+
 /// Speaker notes, which reach the JSON report and never the page.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Notes {

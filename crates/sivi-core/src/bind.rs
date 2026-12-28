@@ -869,12 +869,8 @@ mod tests {
         Deck {
             head: Head::default(),
             slides: vec![Slide {
-                number: 1,
-                span: Span::line(1, 1),
                 master: master.map(|name| Identifier::new(name).unwrap()),
-                id: None,
-                blocks,
-                notes: None,
+                ..Slide::with_blocks(1, blocks)
             }],
         }
     }
@@ -955,7 +951,13 @@ mod tests {
             codes(&deck(None, vec![paragraph(1)]), &theme),
             vec![Code::MasterMissing]
         );
-        let unknown = bind(&deck(Some("pag"), vec![paragraph(1)]), &theme).unwrap_err();
+        let mut input = deck(Some("pag"), vec![paragraph(1)]);
+        input.slides[0].span = Span::line(9, 26);
+        let unknown = bind(&input, &theme).unwrap_err();
+        assert_eq!(
+            unknown[0].primary.as_ref().unwrap().span,
+            input.slides[0].span
+        );
         assert_eq!(unknown[0].code, Code::UnknownMaster);
         assert_eq!(unknown[0].helps, vec!["did you mean `page`?"]);
         assert_eq!(
