@@ -84,10 +84,13 @@ pub fn input(block: &Block) -> Result<Input, Overflow> {
     Ok(Input::Block(BlockFacts::new(block.body.kind(), depth)))
 }
 
-/// Whether a master has a flow or section slot that accepts `kind`.
-fn accepts(master: &Master, kind: BlockKind) -> bool {
-    master.slots.iter().any(|slot| {
-        matches!(slot.binds, Binding::Flow | Binding::Section(_)) && slot.accepts.contains(kind)
+/// Whether a fresh slot on another master can take the block at its current depth.
+fn accepts(master: &Master, read: Read<'_>) -> bool {
+    let Input::Block(facts) = read.input else {
+        return false;
+    };
+    grammar(master).into_iter().any(|slot| {
+        matches!(slot.binds, Binding::Flow | Binding::Section(_)) && admits(slot, 0, facts).is_ok()
     })
 }
 
@@ -312,15 +315,11 @@ impl Scene<'_> {
             .theme
             .masters
             .iter()
-            .filter(|master| master.name != self.master.name && accepts(master, kind))
+            .filter(|master| master.name != self.master.name && accepts(master, read))
             .map(|master| &master.name)
             .collect();
         if accepting.is_empty() {
-            diagnostic.help(format!(
-                "no master of theme `{}` accepts {} blocks; remove the block",
-                self.theme.name,
-                kind.name()
-            ))
+            diagnostic.help(String::from("remove the block"))
         } else {
             diagnostic.help(format!(
                 "use a master whose slots accept {} blocks: {}",
@@ -1218,5 +1217,31 @@ mod tests {
             full.helps,
             ["move the block below the `##` heading for section 2"]
         );
+    }
+
+    #[test]
+    fn a_different_master_must_admit_the_block_at_its_current_depth() {
+        let mut theme = narrow();
+        theme
+            .masters
+            .retain(|m| matches!(m.name.as_str(), "sectioned" | "flow-only"));
+        let mut paragraphs = master("plain", &[]);
+        let mut section = slot("side");
+        section.binds = Binding::Section(1);
+        section.accepts = BlockKindSet::EMPTY.with(BlockKind::Paragraph);
+        paragraphs.slots.push(section);
+        theme.masters.push(paragraphs);
+        let blocks = vec![heading(1, HeadingLevel::Section), nested_list(2)];
+        let error = |catalog: &Theme| {
+            bind(&deck(Some("plain"), blocks.clone()), catalog)
+                .unwrap_err()
+                .remove(0)
+        };
+        assert_eq!(
+            error(&theme).helps,
+            ["use a master whose slots accept list blocks: `flow-only`"]
+        );
+        theme.masters.retain(|m| m.name.as_str() != "flow-only");
+        assert_eq!(error(&theme).helps, ["remove the block"]);
     }
 }
