@@ -602,6 +602,60 @@ mod tests {
     use std::sync::mpsc;
 
     #[test]
+    fn the_preview_keeps_the_rows_and_pages_between_failures() {
+        use sivi_core::diagnostic::Code;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let output = default_output(&deck);
+        publish(&mut Disk::default(), &output, b"already saved").unwrap();
+        let head = "---\ntitle: Pages\nlang: en\n---";
+        let html = "master: bullets\n---\n# Bay\n\n<aside>Salt</aside>";
+        let good = "master: blank\n---\nA shore";
+        let typo = "master: bullet\n---\n# Boats\n\n- A yacht";
+        let code = format!(
+            "master: code\n---\n# Wind\n\n~~~\n{}~~~",
+            "Breeze\n".repeat(16)
+        );
+        for (parts, rows, faults) in [
+            ([html, good, typo, code.as_str()], [1, 0, 1, 1], [1, 3, 4]),
+            ([code.as_str(), typo, good, html], [1, 1, 0, 1], [4, 2, 1]),
+        ] {
+            let text = format!("{head}\n{}\n", parts.join("\n\n---\n"));
+            publish(&mut Disk::default(), &deck, text.as_bytes()).unwrap();
+            let (sender, receiver) = mpsc::channel();
+            let settings = BuildSettings::read(&Environment::default()).unwrap();
+            build_in_thread(deck.clone(), None, settings, sender);
+            let Signal::Done(done) = receiver.recv().unwrap() else {
+                panic!("the preview needs the build result");
+            };
+            assert_eq!(done.outcome.failure, None);
+            assert!(done.outcome.product.is_none());
+            assert_eq!(crate::io::read(&output).unwrap(), b"already saved");
+            assert_eq!(done.slides.len(), 4);
+            let measurement = done.judged.unwrap().measurement;
+            assert_eq!(measurement.pages.0, 4);
+            assert_eq!(measurement.slide_pages.len(), 4);
+            for (i, row) in done.slides.iter().enumerate() {
+                assert_eq!(row.number, i + 1);
+                assert_eq!(row.errors, rows[i]);
+                let (slide, page) = measurement.slide_pages[i];
+                assert_eq!(usize::try_from(slide.0), Ok(i));
+                assert_eq!(usize::try_from(page.0), Ok(row.number));
+            }
+            assert_eq!(done.outcome.diagnostics.len(), 3);
+            let codes = [Code::HtmlBlock, Code::UnknownMaster, Code::VerticalOverflow];
+            for (expected, number) in codes.into_iter().zip(faults) {
+                assert!(
+                    done.outcome.diagnostics.iter().any(|d| {
+                        d.code == expected && d.slide.as_ref().unwrap().number == number
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
     fn an_overflow_keeps_the_page_for_preview_and_the_last_pdf() {
         let dir = tempfile::tempdir().unwrap();
         let deck = dir.path().join("deck.md");
