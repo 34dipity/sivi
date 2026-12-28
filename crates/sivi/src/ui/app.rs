@@ -331,14 +331,22 @@ impl App {
     pub(super) fn page(&mut self, index: usize) -> Option<&Rendered> {
         if !self.pages.contains_key(&index) {
             let judged = self.judged.as_ref()?;
+            let (_, page) = judged
+                .measurement
+                .slide_pages
+                .iter()
+                .find(|(slide, _)| usize::try_from(slide.0) == Ok(index))?;
+            let Ok(physical) = usize::try_from(page.0.checked_sub(1)?) else {
+                return None;
+            };
             let rendered = match self.protocol {
                 Protocol::Mosaic => Rendered::Pixels(render::raster(
                     &judged.compiled,
-                    index,
+                    physical,
                     MOSAIC_PIXELS_PER_POINT,
                 )?),
                 Protocol::Kitty | Protocol::Iterm2 => {
-                    match render::picture(&judged.compiled, index, PICTURE_PIXELS_PER_POINT) {
+                    match render::picture(&judged.compiled, physical, PICTURE_PIXELS_PER_POINT) {
                         Ok(Some(picture)) => Rendered::Picture {
                             png: picture.png,
                             width: picture.width,
@@ -601,6 +609,44 @@ mod tests {
         let measurement = done.judged.unwrap().measurement;
         assert_eq!(measurement.pages.0, 1);
         assert_ne!(measurement.leaves.len(), 0);
+    }
+
+    #[test]
+    fn a_preview_starts_where_the_selected_slide_begins() {
+        use super::{App, MOSAIC_PIXELS_PER_POINT, PICTURE_PIXELS_PER_POINT, Protocol, Rendered};
+        use crate::build::{Sink, judge};
+        use sivi_core::{measure::PageNumber, protocol::SlideIndex};
+        use sivi_typst::render;
+
+        let dir = tempfile::tempdir().unwrap();
+        let deck = dir.path().join("deck.md");
+        let source = b"---\ntheme: plain\nlang: en\ndefault_master: blank\n---\nFirst\n\n---\n\nExtra\n\n---\n\nLast\n";
+        publish(&mut Disk::default(), &deck, source).unwrap();
+        let env = Environment::default();
+        let settings = || BuildSettings::read(&env).unwrap();
+        let request = settings().request(&deck, None, Sink::Nothing);
+        let mut judged = judge(&request).1.unwrap();
+        assert_eq!(judged.measurement.pages.0, 3);
+        judged.measurement.slide_pages = vec![
+            (SlideIndex(0), PageNumber(1)),
+            (SlideIndex(1), PageNumber(3)),
+        ];
+        let raster = render::raster(&judged.compiled, 2, MOSAIC_PIXELS_PER_POINT).unwrap();
+        let image = render::picture(&judged.compiled, 2, PICTURE_PIXELS_PER_POINT)
+            .unwrap()
+            .unwrap();
+        let mut app = App::new(deck, &env, Protocol::Mosaic, settings());
+        app.judged = Some(judged);
+        assert!(matches!(app.page(1), Some(Rendered::Pixels(pixels)) if *pixels == raster));
+        assert!(app.page(2).is_none());
+        for protocol in [Protocol::Kitty, Protocol::Iterm2] {
+            app.protocol = protocol;
+            app.pages.clear();
+            assert!(
+                matches!(app.page(1), Some(Rendered::Picture { png, .. }) if *png == image.png)
+            );
+            assert!(app.page(2).is_none());
+        }
     }
 
     #[test]
