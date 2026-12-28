@@ -2412,6 +2412,10 @@ mod tests {
         let spilled_found = report(&deck, &spilled);
         assert_eq!(spilled_found[0].code, Code::MultiplePages);
         assert_eq!(
+            spilled_found[0].message,
+            "the document has 2 pages for 1 slide"
+        );
+        assert_eq!(
             spilled_found[0]
                 .slide
                 .as_ref()
@@ -2898,6 +2902,49 @@ mod tests {
         measured.pages = PageCount(2);
         measured.slide_pages.clear();
         assert_eq!(report(&deck, &measured)[0].code, Code::MarkerMissing);
+    }
+
+    #[test]
+    fn conflicting_markers_do_not_assign_extra_pages_to_a_slide() {
+        let deck = deck_of(vec![
+            slide_of(1, "page", vec![paragraph(1, "a")]),
+            slide_of(2, "wide", vec![paragraph(1, "b")]),
+        ]);
+        let mut second = region(50_000);
+        second.slide = SlideIndex(1);
+        let mut measured = measurement(vec![region(50_000), second], Vec::new());
+        measured.pages = PageCount(3);
+        let marker = |index, page| (SlideIndex(index), PageNumber(page));
+        let first = marker(0, 1);
+        let last = marker(1, 3);
+        for markers in [
+            vec![first],
+            vec![first, first, last],
+            vec![first, marker(2, 3)],
+            vec![marker(0, 0), last],
+            vec![marker(0, 2), last],
+            vec![marker(0, 2), marker(1, 1)],
+            vec![first, marker(1, 1)],
+            vec![first, marker(1, 4)],
+        ] {
+            measured.slide_pages = markers;
+            let found = report(&deck, &measured);
+            assert_eq!(found.len(), 1);
+            assert_eq!(found[0].code, Code::MarkerMissing);
+            assert!(found[0].slide.is_none());
+            assert!(found[0].primary.is_none());
+            assert_eq!(found[0].helps, [super::DEFECT]);
+        }
+        measured.pages = PageCount(u32::MAX);
+        measured.slide_pages = vec![first, marker(1, u32::MAX)];
+        let found = report(&deck, &measured);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, Code::MultiplePages);
+        assert_eq!(found[0].slide.as_ref().unwrap().number, 1);
+        assert_eq!(
+            found[0].primary.as_ref().unwrap().text,
+            "this slide spilled onto 4294967293 more pages"
+        );
     }
 
     #[test]
