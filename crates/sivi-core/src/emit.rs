@@ -1437,8 +1437,7 @@ mod tests {
                 head: Head::default(),
                 slides: vec![slide(1, None, blocks)],
             };
-            let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound).unwrap();
+            let (_, emitted) = super::compose(&deck, &theme).unwrap();
             let source = emitted.source.as_str();
             assert_eq!(
                 source.contains("let parts(picture-height)"),
@@ -1513,8 +1512,8 @@ mod tests {
     fn a_reused_file_is_independent_of_the_width_of_its_first_slot() {
         let deck = sample();
         let files = |theme: &Theme| {
-            let bound = bind(&deck, theme).unwrap();
-            typst_source(theme, &deck, &bound).unwrap().assets
+            let (_, emitted) = super::compose(&deck, theme).unwrap();
+            emitted.assets
         };
         let mut page = theme();
         let expected = files(&page);
@@ -1584,8 +1583,7 @@ mod tests {
         if let Some(first) = hero_deck.slides.first_mut() {
             first.master = Some(crate::theme::fixture::id("hero"));
         }
-        let bound = bind(&hero_deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &hero_deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&hero_deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let backdrop = source.find("fit: \"cover\"").unwrap();
         let rect = source
@@ -1623,8 +1621,7 @@ mod tests {
     fn the_source_keeps_author_text_in_literals_and_spells_every_block() {
         let theme = theme();
         let deck = sample();
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"say \\\"hi\\\" #no\")"), "{source}");
         assert!(!source.contains("\n#no"), "{source}");
@@ -1651,8 +1648,7 @@ mod tests {
     #[test]
     fn the_content_of_each_region_goes_down_under_a_label_where_no_height_cuts_it() {
         let (theme, deck) = (theme(), sample());
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let uncut = "block(width: 400.000pt, height: 1000000000.000pt, {\n  let parts";
         assert_eq!(source.matches(uncut).count(), 3, "{source}");
@@ -1663,8 +1659,7 @@ mod tests {
     #[test]
     fn the_blocks_and_the_list_item_take_the_width_of_their_container() {
         let (theme, deck) = (theme(), sample());
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let blocks = source.matches("[#block(width: 100%, ").count();
         assert_eq!(blocks, 6, "{source}");
@@ -1684,8 +1679,7 @@ mod tests {
     #[test]
     fn a_decor_goes_down_under_a_label_over_the_middle_of_its_box() {
         let (theme, deck) = (theme(), sample());
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let uncut =
             "block(width: 400.000pt, height: 1000000000.000pt, {\n  let drawn = { set text(";
@@ -1714,8 +1708,7 @@ mod tests {
                 field,
             });
         }
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let (first, second) = emitted.source.as_str().split_once("#pagebreak()").unwrap();
         for (source, repeats) in [(first, 0), (second, 2)] {
             assert_eq!(source.matches("par(text(\"Local sample\"))").count(), 2);
@@ -1776,8 +1769,7 @@ mod tests {
                 accepts: BlockKindSet::EMPTY.with(crate::ir::BlockKind::Image),
                 ..slot("backdrop")
             });
-            let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound).unwrap();
+            let (_, emitted) = super::compose(&deck, &theme).unwrap();
             let label = |held| emitted.expected.find(SlideIndex(0), held).unwrap().0;
             assert_eq!(label(first), BoxIndex(0));
             let positions = order.into_iter().map(|held| {
@@ -1796,8 +1788,7 @@ mod tests {
     #[test]
     fn a_page_number_takes_the_alignment_of_its_decor_and_not_of_its_text_style() {
         let (theme, deck) = (theme(), sample());
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         let held = ["1", "2"].map(|number| {
             let line = alloc::format!("set align(right); par(text(\"p. {number}\"))");
@@ -1848,8 +1839,7 @@ mod tests {
                 }))],
             )],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(
             source.contains(
@@ -1885,8 +1875,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![body])],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"one two\")"));
         assert!(!source.contains("show raw.line:"));
@@ -1910,8 +1899,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![first, second])],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(source.contains("text(\"first \")"));
         assert!(source.contains("text(\"middle \")"));
@@ -1938,8 +1926,7 @@ mod tests {
                 head: Head::default(),
                 slides: vec![slide(1, None, vec![code])],
             };
-            let bound = bind(&deck, &theme).unwrap();
-            let emitted = typst_source(&theme, &deck, &bound).unwrap();
+            let (_, emitted) = super::compose(&deck, &theme).unwrap();
             let declared = emitted
                 .expected
                 .boxes
@@ -1975,8 +1962,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![body])],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let content = super::lit("  a b\n\n\tc\u{a0}\n");
         let source = emitted.source.as_str();
         assert!(source.contains(&content));
@@ -2028,8 +2014,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![code(), code()])],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         let source = emitted.source.as_str();
         assert!(
             source.contains("fill: rgb(\"#f8f8f2\")); set par(leading: 6.300pt, "),
@@ -2062,8 +2047,7 @@ mod tests {
             head: Head::default(),
             slides: vec![slide(1, None, vec![block(body)])],
         };
-        let bound = bind(&deck, &theme)?;
-        typst_source(&theme, &deck, &bound)
+        super::compose(&deck, &theme).map(|(_, emitted)| emitted)
     }
 
     fn source_of(body: BlockBody) -> Result<String, Vec<Diagnostic>> {
@@ -2249,8 +2233,7 @@ mod tests {
                 }))],
             )],
         };
-        let bound = bind(&deck, &theme).unwrap();
-        let emitted = typst_source(&theme, &deck, &bound).unwrap();
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
         assert!(
             emitted
                 .source
