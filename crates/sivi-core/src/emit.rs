@@ -83,6 +83,8 @@ pub const DECK_ASSET_PREFIX: &str = "deck/";
 pub const THEME_ASSET_PREFIX: &str = "theme/";
 /// The pattern in a page number format that the number replaces.
 const PAGE_NUMBER_PATTERN: &str = "{n}";
+/// Ordinary inline backgrounds share the line edges so a wrapped span leaves the preceding line clear.
+const LINE_EDGES: &str = "top-edge: 0.88em, bottom-edge: -0.12em";
 /// The stroke under every table cell.
 const TABLE_RULE: Length = Length::from_millipoints(500);
 /// The factor of the free height a region's content shifts by, per vertical alignment.
@@ -317,7 +319,7 @@ impl Emitter<'_> {
         });
         if let Some(stack) = first {
             self.push(&format!(
-                "#set text(font: {}, fallback: false, overhang: false, top-edge: 0.88em, bottom-edge: -0.12em{lang})\n",
+                "#set text(font: {}, fallback: false, overhang: false, {LINE_EDGES}{lang})\n",
                 self.families(&stack)
             ));
         }
@@ -1010,7 +1012,10 @@ impl Emitter<'_> {
             format!("text({}, {inner})", arguments.join(", "))
         };
         if let Some(background) = &mark.background {
-            content = format!("highlight(fill: {}, {content})", self.rgb(background));
+            content = format!(
+                "highlight(fill: {}, {LINE_EDGES}, {content})",
+                self.rgb(background)
+            );
         }
         if let Some(marker) = &mark.marker {
             content = format!(

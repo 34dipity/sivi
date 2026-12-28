@@ -314,14 +314,14 @@ mod tests {
     /// Each case replaces a fragment of the plain theme and names the code and the path the loader reports.
     const FAULTS: [(&str, &str, Code, &str); 15] = [
         (
-            "opacity = 0.5, top = \"ascender\"",
-            "opacity = 1.5, top = \"ascender\"",
+            "opacity = 0.5, top = \"bounds\"",
+            "opacity = 1.5, top = \"bounds\"",
             Code::ThemeValue,
             "inline.mark.marker.opacity",
         ),
         (
-            "top = \"ascender\", bottom = \"descender\"",
-            "top = \"roof\", bottom = \"descender\"",
+            "top = \"bounds\", bottom = \"bounds\"",
+            "top = \"roof\", bottom = \"bounds\"",
             Code::ThemeValue,
             "inline.mark.marker.top",
         ),
