@@ -395,6 +395,48 @@ pub struct CodeStyle {
     pub theme: Option<Scheme>,
 }
 
+/// Space beyond the one-em box, rounded once to the nearest millipoint.
+#[must_use]
+pub fn spacing(size: Length, height: Thousandths, extra: Measure) -> Length {
+    let em = i128::from(Thousandths::ONE.0);
+    let size = i128::from(size.0);
+    let leading = size.saturating_mul(i128::from(height.0).saturating_sub(em));
+    let gap = match extra {
+        Measure::Points(points) => i128::from(points.0).saturating_mul(em),
+        Measure::Em(value) => i128::from(value.0).saturating_mul(size),
+    };
+    let space = leading.saturating_add(gap).max(0);
+    let rounded = space.saturating_add(500).checked_div(em).unwrap_or(0);
+    Length(i64::try_from(rounded).unwrap_or(i64::MAX))
+}
+
+/// A code block uses one inset on every edge and one leading between adjacent lines.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CodeSpacing {
+    pub inset: Length,
+    pub leading: Length,
+}
+
+impl CodeStyle {
+    #[must_use]
+    pub fn spacing(&self) -> CodeSpacing {
+        CodeSpacing {
+            inset: self.padding,
+            leading: spacing(self.size, self.line_height, Measure::Points(Length::ZERO)),
+        }
+    }
+}
+
+impl CodeSpacing {
+    #[must_use]
+    pub const fn room(self, width: Length) -> Length {
+        width
+            .saturating_sub(self.inset)
+            .saturating_sub(self.inset)
+            .max(Length::ZERO)
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct TableStyle {
     pub text: StyleName,
@@ -910,6 +952,24 @@ mod tests {
     use alloc::string::{String, ToString};
     use alloc::vec;
     use alloc::vec::Vec;
+
+    #[test]
+    fn spacing_adds_the_gap_to_the_leading_and_rounds_only_the_sum() {
+        use super::{Length, Measure, Thousandths, spacing};
+
+        let em = |units| Measure::Em(Thousandths(units));
+        let points = |units| Measure::Points(Length(units));
+        let gap = |size, pitch, extra| spacing(Length(size), Thousandths(pitch), extra).0;
+        assert_eq!(gap(24_000, 1450, em(0)), 10_800);
+        assert_eq!(gap(24_000, 1450, em(150)), 14_400);
+        assert_eq!(gap(24_000, 1450, points(3600)), 14_400);
+        assert_eq!(gap(10_400, 1001, em(1)), 21);
+        assert_eq!(gap(10_500, 1001, em(0)), 11);
+        assert_eq!(gap(10_499, 1001, em(0)), 10);
+        assert_eq!(gap(i64::MAX, 1001, em(0)), 9_223_372_036_854_776);
+        assert_eq!(gap(i64::MAX, i64::MAX, em(i64::MAX)), i64::MAX);
+        assert_eq!(gap(0, 1500, points(120)), 120);
+    }
 
     const KINDS: [BlockKind; 7] = [
         BlockKind::Heading,
