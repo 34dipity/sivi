@@ -14,6 +14,7 @@ A tall inline background can obscure the preceding line.
 Give each line and inline background a one-em box with the baseline 0.88 em from the top.
 Add each paragraph or list gap to the [leading](https://typst.app/docs/reference/model/par/#parameters-leading).
 Preserve [marker edges](https://typst.app/docs/reference/text/highlight/#parameters-top-edge) and leave room around title rules.
+Set both marker edges to `bounds` in bundled themes so the band follows each run of glyphs.
 Require the pitch to cover one em and the [sample](ink-crosses-both-sample-and-slot.md) across all families before rounding.
 
 ## Alternatives
