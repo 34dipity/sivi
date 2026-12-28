@@ -157,14 +157,28 @@ fn load_one<'a>(
 /// Report missing or unreadable files, size limits, and mismatched image types.
 #[must_use]
 pub fn load(uses: &[AssetUse], deck: &Deck, dirs: Dirs<'_>) -> Loaded {
-    load_from(uses, || deck.slides.iter(), dirs)
+    let mut loaded = load_from(uses, || deck.slides.iter(), dirs);
+    if has_error(&loaded.diagnostics) {
+        loaded.assets.clear();
+    }
+    Loaded {
+        assets: loaded.assets,
+        diagnostics: loaded.diagnostics,
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Placed {
+    pub(crate) assets: Vec<Asset>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    failed: std::collections::HashSet<AssetOrigin>,
 }
 
 pub(crate) fn load_placed(
     uses: &[AssetUse],
     slides: &[sivi_core::bind::BoundSlide<'_, '_>],
     dirs: Dirs<'_>,
-) -> Loaded {
+) -> Placed {
     load_from(
         uses,
         || slides.iter().map(sivi_core::bind::BoundSlide::source),
@@ -176,16 +190,19 @@ fn load_from<'a, Slides: Iterator<Item = &'a Slide>>(
     uses: &[AssetUse],
     slides: impl Fn() -> Slides,
     dirs: Dirs<'_>,
-) -> Loaded {
-    let mut loaded = Loaded::default();
+) -> Placed {
+    let mut loaded = Placed::default();
     for used in uses {
+        if loaded.failed.contains(&used.origin) {
+            continue;
+        }
         match load_one(slides(), dirs, used) {
             Ok(asset) => loaded.assets.push(asset),
-            Err(diagnostic) => loaded.diagnostics.push(*diagnostic),
+            Err(diagnostic) => {
+                loaded.failed.insert(used.origin.clone());
+                loaded.diagnostics.push(*diagnostic);
+            }
         }
-    }
-    if has_error(&loaded.diagnostics) {
-        loaded.assets.clear();
     }
     loaded
 }
@@ -197,6 +214,53 @@ mod tests {
     use sivi_core::emit::{AssetOrigin, AssetUse};
     use sivi_core::ir::{AssetRef, Deck, Head};
     use std::path::Path;
+
+    #[test]
+    fn a_failed_theme_image_keeps_the_deck_file_with_the_same_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = b"<svg/>";
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &dir.path().join("boat.svg"),
+            bytes,
+        )
+        .unwrap();
+        let dirs = Dirs {
+            deck: dir.path(),
+            theme: Some(&dir.path().join("absent")),
+        };
+        let photo = AssetUse {
+            path: String::from("deck/boat.svg"),
+            origin: AssetOrigin::Deck(AssetRef::new("boat.svg").unwrap()),
+        };
+        let logo = AssetUse {
+            path: String::from("theme/boat.svg"),
+            origin: AssetOrigin::Theme(String::from("boat.svg")),
+        };
+        let files = [logo.clone(), photo, logo];
+        let partial = super::load_placed(&files, &[], dirs);
+        assert_eq!(partial.assets.len(), 1);
+        assert_eq!(partial.assets[0].path, "deck/boat.svg");
+        assert_eq!(partial.assets[0].bytes, bytes);
+        assert_eq!(partial.diagnostics.len(), 1);
+        assert_eq!(partial.diagnostics[0].code, Code::ImageMissing);
+        let deck = Deck {
+            head: Head::default(),
+            slides: Vec::new(),
+        };
+        let strict = load(&files, &deck, dirs);
+        assert_eq!(strict.assets, Vec::new());
+        assert_eq!(strict.diagnostics, partial.diagnostics);
+        let present = Dirs {
+            theme: Some(dir.path()),
+            ..dirs
+        };
+        let complete = super::load_placed(&files, &[], present);
+        assert_eq!(complete.diagnostics, Vec::new());
+        assert_eq!(complete.assets.len(), 3);
+        assert_eq!(complete.assets[0], complete.assets[2]);
+        assert_eq!(complete.assets[1], partial.assets[0]);
+    }
 
     #[test]
     fn a_missing_image_points_to_the_first_slide_that_uses_it() {
