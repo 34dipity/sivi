@@ -287,6 +287,69 @@ mod tests {
     }
 
     #[test]
+    fn a_link_to_a_rejected_slide_still_has_a_target() {
+        for (middle, code) in [
+            ("id: middle\n---\n<aside>Bad</aside>\n", Code::HtmlBlock),
+            ("id: middle\nUnclosed.\n", Code::UnclosedFrontMatter),
+            ("id: middle\n---\nUnderlined.", Code::SetextHeading),
+            ("id: middle\n---\n[Lost](#absent)\n", Code::UnknownSlideId),
+        ] {
+            let text =
+                format!("See [middle](#middle).\n\n---\n{middle}\n---\nid: last\n---\nLast.");
+            let strict = parse(text.as_bytes());
+            assert!(strict.deck.is_none());
+            assert_eq!(codes(&strict), [code], "{middle}");
+            let result = super::inspect(text.as_bytes());
+            let draft = result.draft.unwrap();
+            assert_eq!(draft.excluded(), &[1].into());
+            let slides = &draft.deck().slides;
+            assert_eq!(slides.len(), 3);
+            assert_eq!(
+                slides[1].id.as_ref().map(Identifier::as_str),
+                Some("middle")
+            );
+            assert_eq!(slides[2].number, 3);
+        }
+    }
+
+    #[test]
+    fn repeated_ids_exclude_only_the_later_occurrences() {
+        let text = b"id: same\n---\nOne.\n\n---\nid: same\n---\nTwo.\n\n---\nSee [one](#same).";
+        let result = super::inspect(text);
+        assert_eq!(result.diagnostics.len(), 1);
+        assert_eq!(result.diagnostics[0].code, Code::DuplicateSlideId);
+        assert_eq!(result.draft.unwrap().excluded(), &[1].into());
+    }
+
+    #[test]
+    fn a_failed_theme_needs_an_override_unless_a_valid_choice_survives() {
+        for (settings, required) in [
+            ("theme: /bad", true),
+            ("theme:", true),
+            ("theme:plain", true),
+            ("theme: /bad\ntheme: plain", true),
+            ("theme: plain\ntheme: /bad", false),
+            ("default_master: blank", false),
+        ] {
+            let text = format!("---\n{settings}\n---\nOne.");
+            let draft = super::inspect(text.as_bytes()).draft.unwrap();
+            assert_eq!(draft.requires_theme(), required, "{settings}");
+            assert!(draft.excluded().is_empty());
+        }
+    }
+
+    #[test]
+    fn only_a_deck_within_the_input_limits_can_produce_a_draft() {
+        for input in [
+            b"".as_slice(),
+            b"\xff",
+            &vec![b'a'; DECK_LIMIT.saturating_add(1)],
+        ] {
+            assert!(super::inspect(input).draft.is_none());
+        }
+    }
+
+    #[test]
     fn line_endings_move_neither_a_code_fence_nor_the_next_slide() {
         let source = "---\nlang: ja\ndefault_master: blank\n---\n~~~\n\t円\n---\n~~~\n\n---\nid: two\n---\n二";
         let expected = parse(source.as_bytes());
@@ -441,7 +504,9 @@ mod tests {
         let full = parse(slides(SLIDE_LIMIT).as_bytes());
         assert_eq!(codes(&full), Vec::<Code>::new());
         assert_eq!(full.deck.map(|deck| deck.slides.len()), Some(SLIDE_LIMIT));
-        let beyond = parse(slides(SLIDE_LIMIT.saturating_add(1)).as_bytes());
+        let extra = slides(SLIDE_LIMIT.saturating_add(1));
+        assert!(super::inspect(extra.as_bytes()).draft.is_none());
+        let beyond = parse(extra.as_bytes());
         assert_eq!(codes(&beyond), vec![Code::LimitExceeded]);
     }
 }
