@@ -72,8 +72,14 @@ fn duplicate_id(slide: &Slide, id: &Identifier, first: &Slide) -> Diagnostic {
         Code::DuplicateSlideId,
         format!("two slides share the id `{id}`"),
     )
-    .at(slide.span, String::from("this slide carries the id again"))
-    .also_at(first.span, String::from("this slide carries it first"))
+    .at(
+        slide.id_span.unwrap_or(slide.span),
+        String::from("this slide carries the id again"),
+    )
+    .also_at(
+        first.id_span.unwrap_or(first.span),
+        String::from("this slide carries it first"),
+    )
     .help(String::from("give each slide its own id"))
     .on_slide(slide_ref(slide))
 }
@@ -179,6 +185,7 @@ pub fn parse(input: &[u8]) -> Parsed {
 mod tests {
     use super::{DECK_LIMIT, Parsed, SLIDE_LIMIT, parse};
     use sivi_core::diagnostic::Code;
+    use sivi_core::span::{LineColumn, Span};
     use sivi_core::text::Identifier;
 
     fn codes(parsed: &Parsed) -> Vec<Code> {
@@ -263,6 +270,37 @@ mod tests {
         let head = parse(b"---\nmaster: x\n---\n# A\n");
         assert_eq!(codes(&head), vec![Code::UnknownKey]);
         assert!(head.deck.is_none());
+    }
+
+    #[test]
+    fn repeated_ids_point_to_the_first_value_even_when_another_key_fails() {
+        let source = "---\nlang: en\n---\nid:   day  \nmaster: Upper\n---\nA\n\n---\nmaster: blank\nid: day\n---\nB\n\n---\nid:  day\nid: after\n---\nC";
+        let parsed = parse(source.as_bytes());
+        for ending in ["\r", "\r\n"] {
+            assert_eq!(parse(source.replace('\n', ending).as_bytes()), parsed);
+        }
+        let at = |line, first, last| {
+            Span::new(LineColumn::new(line, first), LineColumn::new(line, last))
+        };
+        let first = at(4, 7, 9);
+        let repeated: Vec<_> = parsed
+            .diagnostics
+            .iter()
+            .filter(|item| item.code == Code::DuplicateSlideId)
+            .map(|item| {
+                (
+                    item.slide.as_ref().unwrap().number,
+                    item.primary.as_ref().unwrap().span,
+                    item.secondary[0].span,
+                )
+            })
+            .collect();
+        assert_eq!(
+            repeated,
+            vec![(2, at(11, 5, 7), first), (3, at(16, 6, 8), first)]
+        );
+        assert!(codes(&parsed).contains(&Code::InvalidValue));
+        assert!(codes(&parsed).contains(&Code::DuplicateKey));
     }
 
     #[test]

@@ -32,7 +32,11 @@ pub struct Slide {
     pub number: usize,
     pub span: Span,
     pub master: Option<Identifier>,
+    /// The first `master` value in the source, even if the name is invalid.
+    pub master_span: Option<Span>,
     pub id: Option<Identifier>,
+    /// The first `id` value in the source, even if the identifier is invalid.
+    pub id_span: Option<Span>,
     pub blocks: Vec<Block>,
     pub notes: Option<Notes>,
 }
@@ -44,7 +48,9 @@ impl Slide {
             number,
             span: Span::line(1, 1),
             master: None,
+            master_span: None,
             id: None,
+            id_span: None,
             blocks,
             notes: None,
         }

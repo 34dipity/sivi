@@ -24,7 +24,11 @@ pub struct Entry {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SlideMeta {
     pub master: Option<Identifier>,
+    /// The first `master` value in the source, even if the name is invalid.
+    pub master_span: Option<Span>,
     pub id: Option<Identifier>,
+    /// The first `id` value in the source, even if the identifier is invalid.
+    pub id_span: Option<Span>,
 }
 
 /// A typed front matter block.
@@ -128,19 +132,29 @@ fn invalid_value(entry: &Entry, key: Key, invalid: InvalidText) -> Diagnostic {
 
 fn assign(
     key: Key,
-    value: &str,
+    entry: &Entry,
     head: &mut Head,
     slide: &mut SlideMeta,
 ) -> Result<(), InvalidText> {
+    let value = entry.value.as_str();
     match key {
         Key::Theme => head.theme = Some(ThemeRef::new(value)?),
-        Key::DefaultMaster => head.default_master = Some(Identifier::new(value)?),
+        Key::DefaultMaster => {
+            head.default_master_span = Some(entry.value_span);
+            head.default_master = Some(Identifier::new(value)?);
+        }
         Key::Title => head.title = Some(ShortText::new(value)?),
         Key::Author => head.author = Some(ShortText::new(value)?),
         Key::Date => head.date = Some(Date::new(value)?),
         Key::Lang => head.lang = Some(Lang::new(value)?),
-        Key::Master => slide.master = Some(Identifier::new(value)?),
-        Key::Id => slide.id = Some(Identifier::new(value)?),
+        Key::Master => {
+            slide.master_span = Some(entry.value_span);
+            slide.master = Some(Identifier::new(value)?);
+        }
+        Key::Id => {
+            slide.id_span = Some(entry.value_span);
+            slide.id = Some(Identifier::new(value)?);
+        }
     }
     Ok(())
 }
@@ -188,10 +202,7 @@ fn read(position: Position, entries: &[Entry]) -> (Head, SlideMeta, Vec<Diagnost
             continue;
         }
         seen.push((key, entry.span));
-        if key == Key::DefaultMaster {
-            head.default_master_span = Some(entry.value_span);
-        }
-        if let Err(invalid) = assign(key, &entry.value, &mut head, &mut slide) {
+        if let Err(invalid) = assign(key, entry, &mut head, &mut slide) {
             diagnostics.push(invalid_value(entry, key, invalid));
         }
     }
@@ -341,6 +352,8 @@ mod tests {
             ];
             let fields = super::read_slide(&entries);
             assert_eq!(fields.value.id.as_ref().map(Identifier::as_str), kept);
+            assert_eq!(fields.value.id_span, Some(entries[0].value_span));
+            assert_eq!(fields.value.master_span, Some(entries[1].value_span));
             assert_eq!(fields.value.master.unwrap().as_str(), "blank");
             assert_eq!(codes(&entries, Position::Slide), expected);
             let duplicate = fields.diagnostics.last().unwrap();
