@@ -84,6 +84,59 @@ fn each_command_rejects_a_bad_timestamp_before_starting_a_build() {
 }
 
 #[test]
+fn the_first_invalid_byte_follows_a_multibyte_character() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("deck.md");
+    let mut raw = "A\r\n海\r海".as_bytes().to_vec();
+    raw.push(0xff);
+    sivi::publish::publish(&mut sivi::publish::Disk::default(), &file, &raw).unwrap();
+    let run = sivi()
+        .args(["check", "--format", "json"])
+        .arg(&file)
+        .assert()
+        .code(DIAGNOSTIC);
+    let report: serde_json::Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+    let error = &report["diagnostics"][0];
+    assert_eq!(error["code"], "E0101");
+    let span = &error["spans"][0];
+    assert_eq!(span["start"], serde_json::json!({"line": 3, "column": 4}));
+    assert_eq!(span["end"], span["start"]);
+    assert!(span["text"].as_str().unwrap().ends_with("offset 10"));
+    let terminal = sivi().arg("check").arg(&file).assert().code(DIAGNOSTIC);
+    let text = String::from_utf8_lossy(&terminal.get_output().stderr);
+    assert!(text.contains("deck.md:3:2"), "{text}");
+    assert!(text.contains("3 | 海\u{fffd}"), "{text}");
+}
+
+#[test]
+fn the_terminal_and_json_both_point_to_the_id_after_a_code_fence() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("deck.md");
+    let source = "---\r\nlang: ja\rdefault_master: blank\n---\r~~~\n\t円\r\n---\r~~~\r\n\r---\nid: Upper\r---\n二";
+    sivi::publish::publish(
+        &mut sivi::publish::Disk::default(),
+        &file,
+        source.as_bytes(),
+    )
+    .unwrap();
+    let run = sivi()
+        .args(["check", "--format", "json"])
+        .arg(&file)
+        .assert()
+        .code(DIAGNOSTIC);
+    let report: serde_json::Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+    let error = &report["diagnostics"][0];
+    assert_eq!(error["code"], "E0105");
+    let span = &error["spans"][0];
+    assert_eq!(span["start"], serde_json::json!({"line": 11, "column": 5}));
+    assert_eq!(span["end"], serde_json::json!({"line": 11, "column": 9}));
+    let terminal = sivi().arg("check").arg(&file).assert().code(DIAGNOSTIC);
+    let text = String::from_utf8_lossy(&terminal.get_output().stderr);
+    assert!(text.contains("deck.md:11:5"), "{text}");
+    assert!(text.contains("11 | id: Upper"), "{text}");
+}
+
+#[test]
 fn the_json_document_goes_to_standard_output_alone() {
     let run = sivi()
         .args(["check", "--format", "json", &deck("fail-capacity")])

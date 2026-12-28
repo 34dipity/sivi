@@ -59,9 +59,23 @@ impl Span {
     }
 }
 
+/// The byte offset just after each LF, CR, or CRLF in deck order.
+pub fn line_end_offsets(source: &[u8]) -> impl Iterator<Item = usize> {
+    source.iter().enumerate().filter_map(move |(index, &byte)| {
+        let next = index.saturating_add(1);
+        (byte == b'\n' || (byte == b'\r' && source.get(next) != Some(&b'\n'))).then_some(next)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{LineColumn, Span};
+
+    #[test]
+    fn each_line_ending_yields_one_offset_in_the_original_bytes() {
+        let ends = super::line_end_offsets("円\r\r\n\nZ\r".as_bytes());
+        assert!(ends.eq([4, 6, 7, 9]));
+    }
 
     #[test]
     fn a_span_moves_down_with_its_slide_and_joins_with_another() {

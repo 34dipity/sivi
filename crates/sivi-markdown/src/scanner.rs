@@ -6,7 +6,7 @@ use sivi_core::deck_rules::{self, CodeFence, KeyValue, LineKind, Separation};
 use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::front_matter::Entry;
 use sivi_core::front_matter_rules::{Key, Position};
-use sivi_core::span::{LineColumn, Span};
+use sivi_core::span::{LineColumn, Span, line_end_offsets};
 
 /// One slide as scanned: where it starts, its text with the front matter masked, and the entries the front matter held.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,25 +37,24 @@ struct Line<'a> {
     kind: LineKind,
 }
 
-/// The lines of `text`, numbered from one, with `\r\n` and `\n` both read as a line end.
-fn lines(text: &str) -> Vec<Line<'_>> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let mut pieces: Vec<&str> = text.split('\n').collect();
-    if text.ends_with('\n') {
-        pieces.pop();
-    }
-    pieces
-        .into_iter()
+/// The deck lines, numbered from one, without their line endings.
+fn lines(deck: &str) -> Vec<Line<'_>> {
+    let mut start = 0;
+    line_end_offsets(deck.as_bytes())
+        .chain([deck.len()])
         .enumerate()
-        .map(|(index, piece)| {
-            let without_return = piece.strip_suffix('\r').unwrap_or(piece);
-            Line {
-                number: index.saturating_add(1),
-                text: without_return,
-                kind: deck_rules::classify(without_return.as_bytes()),
+        .filter_map(|(index, end)| {
+            let raw = deck.get(start..end)?;
+            start = end;
+            if raw.is_empty() {
+                return None;
             }
+            let text = raw.trim_end_matches(['\r', '\n']);
+            Some(Line {
+                number: index.saturating_add(1),
+                text,
+                kind: deck_rules::classify(text.as_bytes()),
+            })
         })
         .collect()
 }
@@ -334,6 +333,19 @@ mod tests {
         assert_eq!(third.first_line, 16);
         assert_eq!(third.text, "# Three\n");
         assert_eq!(third.span.end, LineColumn::new(16, 7));
+    }
+
+    #[test]
+    fn a_final_line_ending_does_not_add_a_blank_line() {
+        assert!(super::lines("").is_empty());
+        for source in ["\r\r\nlast", "\n\rlast\r", "\r\n\nlast\n", "\r\rlast\r\n"] {
+            let lines = super::lines(source);
+            assert_eq!(lines.len(), 3);
+            assert_eq!(lines[0].text, "");
+            assert_eq!(lines[1].text, "");
+            assert_eq!(lines[2].text, "last");
+            assert_eq!(lines[2].number, 3);
+        }
     }
 
     #[test]

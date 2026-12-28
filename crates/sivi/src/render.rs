@@ -5,7 +5,8 @@ use annotate_snippets::{AnnotationKind, Group, Level, Renderer, Snippet};
 use serde_json::{Value, json};
 use sivi_core::diagnostic::{Code, Diagnostic, Severity};
 use sivi_core::report::DIAGNOSTICS_DOC;
-use sivi_core::span::{LineColumn, Span};
+use sivi_core::span::{LineColumn, Span, line_end_offsets};
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// The format name of the JSON document.
@@ -32,28 +33,49 @@ pub fn in_theme(code: Code) -> bool {
 }
 
 /// The byte offset of a one-based line and byte column in `text`.
-fn offset(text: &str, position: LineColumn) -> usize {
-    let mut passed: usize = 0;
-    for (index, line) in text.split_inclusive('\n').enumerate() {
+fn offset(text: &str, position: LineColumn, ends: impl Iterator<Item = usize>) -> usize {
+    for (index, start) in std::iter::once(0).chain(ends).enumerate() {
         if index.saturating_add(1) == position.line {
-            return passed
+            return start
                 .saturating_add(position.column.saturating_sub(1))
                 .min(text.len());
         }
-        passed = passed.saturating_add(line.len());
     }
     text.len()
 }
 
-/// The byte range of a span in `text`, at least one byte wide where the text allows.
-#[must_use]
-pub fn range(text: &str, span: Span) -> Range<usize> {
-    let start = offset(text, span.start);
-    let end = offset(text, span.end)
+fn byte_range<I: Iterator<Item = usize>>(
+    text: &str,
+    span: Span,
+    ends: impl Fn() -> I,
+) -> Range<usize> {
+    let start = offset(text, span.start, ends());
+    let end = offset(text, span.end, ends())
         .saturating_add(1)
         .min(text.len())
         .max(start);
     start..end
+}
+
+/// The byte range of a span in the original deck, including any line endings it crosses.
+#[must_use]
+pub fn range(text: &str, span: Span) -> Range<usize> {
+    byte_range(text, span, || line_end_offsets(text.as_bytes()))
+}
+
+fn display_range(text: &str, span: Span) -> Range<usize> {
+    let bytes = byte_range(text, span, || {
+        text.match_indices('\n')
+            .map(|(pos, _)| pos.saturating_add(1))
+    });
+    let mut end = bytes.end;
+    if span.end.column == 1
+        && let Some(last) = end.checked_sub(1)
+        && text.as_bytes().get(last) == Some(&b'\n')
+    {
+        end = last.max(bytes.start);
+    }
+    text.floor_char_boundary(bytes.start)..text.ceil_char_boundary(end)
 }
 
 const fn level(severity: Severity) -> Level<'static> {
@@ -94,13 +116,13 @@ fn group<'a>(diagnostic: &'a Diagnostic, sources: &Sources<'a>) -> Group<'a> {
             .fold(true)
             .annotation(
                 AnnotationKind::Primary
-                    .span(range(text, primary.span))
+                    .span(display_range(text, primary.span))
                     .label(primary.text.as_str()),
             );
         for secondary in &diagnostic.secondary {
             snippet = snippet.annotation(
                 AnnotationKind::Context
-                    .span(range(text, secondary.span))
+                    .span(display_range(text, secondary.span))
                     .label(secondary.text.as_str()),
             );
         }
@@ -139,6 +161,15 @@ pub fn summary(diagnostics: &[Diagnostic]) -> String {
 /// Every diagnostic rendered for a person, each with its source lines, then the summary.
 #[must_use]
 pub fn human(diagnostics: &[Diagnostic], sources: &Sources<'_>, styled: bool) -> String {
+    let deck = if !diagnostics.is_empty() && sources.deck_text.contains('\r') {
+        Cow::Owned(sources.deck_text.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(sources.deck_text)
+    };
+    let display = Sources {
+        deck_text: &deck,
+        ..*sources
+    };
     let renderer = if styled {
         Renderer::styled()
     } else {
@@ -146,7 +177,7 @@ pub fn human(diagnostics: &[Diagnostic], sources: &Sources<'_>, styled: bool) ->
     };
     let mut text = String::new();
     for diagnostic in diagnostics {
-        text.push_str(&renderer.render(&[group(diagnostic, sources)]));
+        text.push_str(&renderer.render(&[group(diagnostic, &display)]));
         text.push_str("\n\n");
     }
     text.push_str(&summary(diagnostics));
@@ -317,5 +348,42 @@ mod tests {
         assert_eq!(diagnostic["spans"][1]["primary"], false);
         assert_eq!(diagnostic["doc"], "docs/diagnostics.md#e0401");
         assert_eq!(diagnostic["helps"][0], "remove 3 lines");
+    }
+
+    #[test]
+    fn carriage_returns_preserve_byte_ranges_and_printed_lines() {
+        let mixed = "# Title\r\r\n- one\r- two\n";
+        assert_eq!(range(mixed, Span::line(3, 5)), 10..15);
+        assert_eq!(range(mixed, Span::line(4, 5)), 16..21);
+        let lf = Sources {
+            deck_text: DECK,
+            ..Sources::default()
+        };
+        for styled in [true, false] {
+            assert_eq!(
+                human(
+                    &[overflow()],
+                    &Sources {
+                        deck_text: mixed,
+                        ..lf
+                    },
+                    styled
+                ),
+                human(&[overflow()], &lf, styled)
+            );
+        }
+        let source = Sources {
+            deck_text: "\u{fffd}\n\n---",
+            ..lf
+        };
+        let malformed = Diagnostic::new(Code::NotUtf8, String::from("invalid input"))
+            .at(Span::line(1, 1), String::from("bad byte"));
+        assert!(human(&[malformed], &source, false).contains('\u{fffd}'));
+        let tall = Diagnostic::new(Code::VerticalOverflow, String::from("overflow")).at(
+            Span::new(LineColumn::new(1, 1), LineColumn::new(2, 1)),
+            String::from("end"),
+        );
+        let message = human(&[tall], &source, false);
+        assert!(!message.contains("3 |"), "{message}");
     }
 }
