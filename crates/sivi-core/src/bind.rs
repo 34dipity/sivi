@@ -940,6 +940,25 @@ mod tests {
     }
 
     #[test]
+    fn a_depth_counter_overflow_names_the_slide_and_the_whole_list() {
+        let theme = page();
+        let master = theme.master(&id("page")).unwrap();
+        let deck = deck(Some("page"), vec![nested_list(3)]);
+        let slide = &deck.slides[0];
+        let scene = super::Scene {
+            theme: &theme,
+            master,
+            slots: grammar(master),
+            slide,
+        };
+        let list = &slide.blocks[0];
+        let diagnostic = scene.too_large(list);
+        assert_eq!(diagnostic.code, Code::LimitExceeded);
+        assert_eq!(diagnostic.primary.unwrap().span, list.span);
+        assert_eq!(diagnostic.slide.unwrap().number, slide.number);
+    }
+
+    #[test]
     fn the_grammar_and_the_input_mirror_the_master_and_the_block() {
         let theme = page();
         let slots = grammar(&theme.masters[2]);
