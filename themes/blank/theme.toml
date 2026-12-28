@@ -124,7 +124,7 @@ emphasis = { weight = 700 }
 strong = { weight = 700 }
 code = { font = "JetBrains Mono", background = "code_bg" }
 link = { color = "ink", underline = true }
-mark = { marker = { color = "highlight", opacity = 0.6, top = "ascender", bottom = "descender" } }
+mark = { marker = { color = "highlight", opacity = 0.6, top = "bounds", bottom = "bounds" } }
 
 [lists]
 bullets = ["•", "–", "·"]
@@ -161,7 +161,7 @@ valign = "bottom"
 
 [masters.title.slots.subtitle]
 binds = "subtitle"
-region = { x = "60pt", y = "300pt", width = "840pt", height = "60pt" }
+region = { x = "60pt", y = "306pt", width = "840pt", height = "60pt" }
 text = "subtitle"
 valign = "top"
 

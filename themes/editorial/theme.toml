@@ -124,7 +124,7 @@ emphasis = { style = "color", color = "accent" }
 strong = { weight = 700 }
 code = { font = "JetBrains Mono", background = "code_bg" }
 link = { color = "accent", underline = true }
-mark = { marker = { color = "highlight", opacity = 0.55, top = "ascender", bottom = "descender" } }
+mark = { marker = { color = "highlight", opacity = 0.55, top = "bounds", bottom = "bounds" } }
 
 [lists]
 bullets = ["•", "–", "·"]
@@ -162,13 +162,13 @@ valign = "bottom"
 
 [masters.title.slots.subtitle]
 binds = "subtitle"
-region = { x = "60pt", y = "312pt", width = "840pt", height = "64pt" }
+region = { x = "60pt", y = "320pt", width = "840pt", height = "64pt" }
 text = "subtitle"
 valign = "top"
 
 [[masters.title.decor]]
 kind = "rect"
-region = { x = "60pt", y = "304pt", width = "120pt", height = "1pt" }
+region = { x = "60pt", y = "312pt", width = "120pt", height = "1pt" }
 color = "accent"
 
 [[masters.title.decor]]
