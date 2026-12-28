@@ -1204,58 +1204,56 @@ pub fn compose<'deck, 'theme>(
     theme: &'theme Theme,
 ) -> Result<(BoundDeck<'deck, 'theme>, Emitted), Vec<Diagnostic>> {
     let bound = crate::bind::bind(deck, theme)?;
-    let emitted = typst_source(theme, deck, &bound)?;
+    let emitted = bound.typst_source()?;
     Ok((bound, emitted))
 }
 
-/// The Typst source of `bound`, what the adapter must read back, and the files the source names.
-///
-/// # Errors
-///
-/// Returns internal diagnostics when the binding names a master, slot, block, style, or color the theme or deck lacks.
-pub fn typst_source(
-    theme: &Theme,
-    deck: &Deck,
-    bound: &BoundDeck<'_, '_>,
-) -> Result<Emitted, Vec<Diagnostic>> {
-    let mut emitter = Emitter {
-        theme,
-        deck,
-        source: String::new(),
-        expected: Expected::default(),
-        shown_fields: Vec::new(),
-        assets: Vec::new(),
-        files: Vec::new(),
-        errors: Vec::new(),
-    };
-    emitter.preamble();
-    for (position, slide) in bound.slides.iter().enumerate() {
-        if position > 0 {
-            emitter.push("#pagebreak()\n");
+impl BoundDeck<'_, '_> {
+    /// Emit the Typst source, expected measurements, and assets for the bound slides.
+    ///
+    /// # Errors
+    ///
+    /// Returns internal diagnostics if the emitter cannot place the binding or a count exceeds the adapter's range.
+    pub fn typst_source(&self) -> Result<Emitted, Vec<Diagnostic>> {
+        let mut emitter = Emitter {
+            theme: self.theme(),
+            deck: self.deck(),
+            source: String::new(),
+            expected: Expected::default(),
+            shown_fields: Vec::new(),
+            assets: Vec::new(),
+            files: Vec::new(),
+            errors: Vec::new(),
+        };
+        emitter.preamble();
+        for (position, slide) in self.slides.iter().enumerate() {
+            if position > 0 {
+                emitter.push("#pagebreak()\n");
+            }
+            emitter.slide(slide);
         }
-        emitter.slide(slide);
-    }
-    match u32::try_from(bound.slides.len()) {
-        Ok(slides) => emitter.expected.slides = slides,
-        Err(_beyond) => emitter.internal(String::from(
-            "the deck holds more slides than the adapter counts",
-        )),
-    }
-    if emitter.errors.is_empty() {
-        Ok(Emitted {
-            source: TypstSource(emitter.source),
-            expected: emitter.expected,
-            assets: emitter.assets,
-            files: emitter.files,
-        })
-    } else {
-        Err(emitter.errors)
+        match u32::try_from(self.slides.len()) {
+            Ok(slides) => emitter.expected.slides = slides,
+            Err(_beyond) => emitter.internal(String::from(
+                "the deck holds more slides than the adapter counts",
+            )),
+        }
+        if emitter.errors.is_empty() {
+            Ok(Emitted {
+                source: TypstSource(emitter.source),
+                expected: emitter.expected,
+                assets: emitter.assets,
+                files: emitter.files,
+            })
+        } else {
+            Err(emitter.errors)
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AssetOrigin, DECK_ASSET_PREFIX, bleed, typst_source};
+    use super::{AssetOrigin, DECK_ASSET_PREFIX, bleed};
     use crate::bind::bind;
     use crate::diagnostic::Diagnostic;
     use crate::ir::{
@@ -1460,6 +1458,7 @@ mod tests {
         let deck = sample();
         let (bound, emitted) = super::compose(&deck, &theme).unwrap();
         assert_eq!(bound, bind(&deck, &theme).unwrap());
+        assert_eq!(bound.typst_source().unwrap(), emitted);
         let source = emitted.source.as_str();
         assert!(source.contains("lang: \"ja\""), "{source}");
         assert!(source.contains("<sivi-slide-0>"), "{source}");
@@ -2262,7 +2261,7 @@ mod tests {
         };
         let mut bound = bind(&deck, &theme).unwrap();
         bound.slides[0].master = 9;
-        let errors = typst_source(&theme, &deck, &bound).unwrap_err();
+        let errors = bound.typst_source().unwrap_err();
         assert_eq!(errors[0].code, crate::diagnostic::Code::Internal);
     }
 }
