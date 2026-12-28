@@ -38,13 +38,25 @@ pub enum Input {
     Block(BlockFacts),
 }
 
+/// The rule that prevents a block from binding at its current position.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum Refusal {
+    MissingTitle,
+    LateTitle,
+    SectionCount,
+    SectionRequired(u32),
+    SectionKind,
+    FlowKind,
+    Capacity,
+}
+
 /// What one step decides.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Step {
     /// The block went to the slot at this index.
     Bound { slot: usize, state: BindState },
     /// The block has no place, for this reason; the state does not change.
-    Refused { code: Code, state: BindState },
+    Refused { reason: Refusal, state: BindState },
 }
 
 impl Step {
@@ -53,7 +65,14 @@ impl Step {
     pub const fn refusal_code(self) -> Option<Code> {
         match self {
             Self::Bound { .. } => None,
-            Self::Refused { code, .. } => Some(code),
+            Self::Refused { reason, .. } => Some(match reason {
+                Refusal::MissingTitle | Refusal::LateTitle => Code::TitlePosition,
+                Refusal::SectionCount => Code::SectionCount,
+                Refusal::SectionRequired(_) | Refusal::SectionKind | Refusal::FlowKind => {
+                    Code::NoSlotForBlock
+                }
+                Refusal::Capacity => Code::CapacityExceeded,
+            }),
         }
     }
 }
@@ -77,12 +96,14 @@ fn bound(mut state: BindState, index: usize, phase: Phase, fills: bool) -> Step 
 fn title(slots: &[SlotGrammar], state: BindState) -> Step {
     match (state.phase, slot_binding(slots, Binding::Title)) {
         (Phase::Start, Some(index)) => bound(state, index, Phase::Titled, true),
-        (Phase::Start, None) | (Phase::Titled | Phase::Flow | Phase::Section(_), _) => {
-            Step::Refused {
-                code: Code::TitlePosition,
-                state,
-            }
-        }
+        (_, None) => Step::Refused {
+            reason: Refusal::MissingTitle,
+            state,
+        },
+        (Phase::Titled | Phase::Flow | Phase::Section(_), Some(_)) => Step::Refused {
+            reason: Refusal::LateTitle,
+            state,
+        },
     }
 }
 
@@ -94,7 +115,7 @@ fn section(slots: &[SlotGrammar], state: BindState) -> Step {
     };
     slot_binding(slots, Binding::Section(number)).map_or_else(
         || Step::Refused {
-            code: Code::SectionCount,
+            reason: Refusal::SectionCount,
             state,
         },
         |index| bound(state, index, Phase::Section(number), false),
@@ -105,7 +126,7 @@ fn section(slots: &[SlotGrammar], state: BindState) -> Step {
 fn in_section(slots: &[SlotGrammar], state: BindState, number: u32, block: BlockFacts) -> Step {
     let Some(index) = slot_binding(slots, Binding::Section(number)) else {
         return Step::Refused {
-            code: Code::SectionCount,
+            reason: Refusal::SectionCount,
             state,
         };
     };
@@ -113,11 +134,11 @@ fn in_section(slots: &[SlotGrammar], state: BindState, number: u32, block: Block
     match slots.get(index).map(|slot| admits(*slot, filled, block)) {
         Some(Ok(())) => bound(state, index, Phase::Section(number), true),
         Some(Err(crate::slot_rules::Refusal::Capacity)) => Step::Refused {
-            code: Code::CapacityExceeded,
+            reason: Refusal::Capacity,
             state,
         },
         Some(Err(crate::slot_rules::Refusal::Kind)) | None => Step::Refused {
-            code: Code::NoSlotForBlock,
+            reason: Refusal::SectionKind,
             state,
         },
     }
@@ -147,11 +168,12 @@ fn flow(slots: &[SlotGrammar], state: BindState, block: BlockFacts) -> Step {
     match choose(slots, &state.filled, state.last, block) {
         Choice::Slot(index) => bound(state, index, Phase::Flow, true),
         Choice::Full => Step::Refused {
-            code: Code::CapacityExceeded,
+            reason: Refusal::Capacity,
             state,
         },
         Choice::NoSlot => Step::Refused {
-            code: Code::NoSlotForBlock,
+            reason: opening_section(slots, block)
+                .map_or(Refusal::FlowKind, Refusal::SectionRequired),
             state,
         },
     }

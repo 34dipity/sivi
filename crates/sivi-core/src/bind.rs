@@ -2,7 +2,7 @@
 //!
 //! The result names, for each slide, its master and the blocks each slot holds, which the emitter places and the report reads.
 
-use crate::binder::{self, BindState, Input, Phase, Step};
+use crate::binder::{self, BindState, Input, Phase, Refusal, Step};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
 use crate::ir::{Block, BlockBody, BlockKind, Deck, Slide};
 use crate::master_rules::{self, Resolution};
@@ -201,12 +201,18 @@ impl Scene<'_> {
                     "move the heading to the top of the slide, or make it a `##` section heading",
                 ));
         }
-        let titled = self
+        let mut titled = self
             .theme
             .masters
             .iter()
             .filter(|master| master.slots.iter().any(|slot| slot.binds == Binding::Title))
-            .map(|master| &master.name);
+            .map(|master| &master.name)
+            .peekable();
+        let help = if titled.peek().is_none() {
+            String::from("remove the `#` heading")
+        } else {
+            format!("use a master with a title slot: {}", names(titled))
+        };
         self.diagnostic(
             Code::TitlePosition,
             format!(
@@ -215,7 +221,7 @@ impl Scene<'_> {
             ),
         )
         .at(span, String::from("this heading has no slot"))
-        .help(format!("use a master with a title slot: {}", names(titled)))
+        .help(help)
     }
 
     fn section_count(&self, state: BindState, span: Span) -> Diagnostic {
@@ -314,33 +320,24 @@ impl Scene<'_> {
         ))
     }
 
-    fn refusal(&self, state: BindState, read: Read<'_>, code: Code) -> Diagnostic {
+    fn refusal(&self, state: BindState, read: Read<'_>, reason: Refusal) -> Diagnostic {
         let span = read.block.span;
-        if code == Code::TitlePosition {
-            self.title_position(span)
-        } else if code == Code::SectionCount {
-            self.section_count(state, span)
-        } else if code == Code::NoSlotForBlock
-            && !matches!(state.phase, Phase::Section(_))
-            && let Input::Block(block) = read.input
-            && let Some(number) = binder::opening_section(&self.slots, block)
-        {
-            let kind = block.kind.name();
-            self.diagnostic(code, format!("this {kind} block needs a section heading"))
+        match reason {
+            Refusal::MissingTitle | Refusal::LateTitle => self.title_position(span),
+            Refusal::SectionCount => self.section_count(state, span),
+            Refusal::SectionRequired(number) => {
+                let kind = read.kind().name();
+                self.diagnostic(
+                    Code::NoSlotForBlock,
+                    format!("this {kind} block needs a section heading"),
+                )
                 .at(span, String::from("this block precedes the first section"))
                 .help(format!(
                     "move the block below the `##` heading for section {number}"
                 ))
-        } else if code == Code::NoSlotForBlock {
-            self.no_slot(read.kind(), span)
-        } else if code == Code::CapacityExceeded {
-            self.capacity(state, read)
-        } else {
-            self.diagnostic(
-                code,
-                format!("the binder refused this {} block", read.kind().name()),
-            )
-            .at(span, String::from("this block"))
+            }
+            Refusal::SectionKind | Refusal::FlowKind => self.no_slot(read.kind(), span),
+            Refusal::Capacity => self.capacity(state, read),
         }
     }
 
@@ -500,9 +497,12 @@ fn bind_slide(
                 state = next;
                 hold(&mut regions, slot, position);
             }
-            Step::Refused { code, state: same } => {
+            Step::Refused {
+                reason,
+                state: same,
+            } => {
                 state = same;
-                diagnostics.push(scene.refusal(state, read, code));
+                diagnostics.push(scene.refusal(state, read, reason));
             }
         }
     }
@@ -1010,5 +1010,19 @@ mod tests {
         assert!(errors[0].helps[0].contains("`##`"));
         assert!(errors[0].helps[0].contains("section 1"));
         assert!(!errors[0].helps[0].contains("`sectioned`"));
+    }
+
+    #[test]
+    fn a_theme_without_title_slots_offers_no_switch_of_master() {
+        let mut theme = narrow();
+        theme
+            .masters
+            .retain(|item| item.name.as_str() == "flow-only");
+        let blocks = vec![paragraph(1), heading(3, HeadingLevel::Title)];
+        let errors = bind(&deck(Some("flow-only"), blocks), &theme).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, Code::TitlePosition);
+        assert!(errors[0].message.contains("no title slot"));
+        assert_eq!(errors[0].helps, ["remove the `#` heading"]);
     }
 }
