@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 pub struct BoundDeck<'deck, 'theme> {
     deck: &'deck Deck,
     theme: &'theme Theme,
-    pub slides: Vec<BoundSlide>,
+    pub(crate) slides: Vec<BoundSlide>,
 }
 
 impl<'deck, 'theme> BoundDeck<'deck, 'theme> {
@@ -34,6 +34,35 @@ impl<'deck, 'theme> BoundDeck<'deck, 'theme> {
     #[must_use]
     pub const fn theme(&self) -> &'theme Theme {
         self.theme
+    }
+
+    /// The slides in the order the deck gives them.
+    ///
+    /// Callers cannot reorder the binding.
+    ///
+    /// ```compile_fail,E0616
+    /// use sivi_core::bind::BoundDeck;
+    ///
+    /// fn reorder(bound: &mut BoundDeck<'_, '_>) {
+    ///     bound.slides.reverse();
+    /// }
+    /// ```
+    ///
+    /// The deck keeps its order for as long as the binding needs it.
+    ///
+    /// ```compile_fail,E0502
+    /// use sivi_core::{bind::bind, ir::Deck, theme::Theme};
+    ///
+    /// fn reorder(deck: &mut Deck, theme: &Theme) {
+    ///     if let Ok(bound) = bind(deck, theme) {
+    ///         deck.slides.reverse();
+    ///         drop(bound);
+    ///     }
+    /// }
+    /// ```
+    #[must_use]
+    pub const fn slides(&self) -> &[BoundSlide] {
+        self.slides.as_slice()
     }
 }
 
@@ -828,7 +857,7 @@ mod tests {
             ],
         );
         let bound = bind(&deck, &theme).unwrap();
-        let [slide] = bound.slides.as_slice() else {
+        let [slide] = bound.slides() else {
             panic!("one slide");
         };
         assert_eq!(slide.master, 2);

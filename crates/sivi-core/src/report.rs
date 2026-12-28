@@ -380,7 +380,7 @@ impl<'a> Reporter<'a> {
         let slide = self.slide_of(index)?;
         let master = self
             .bound
-            .slides
+            .slides()
             .iter()
             .find(|bound| bound.index == index)
             .and_then(|bound| self.theme.masters.get(bound.master))
@@ -399,7 +399,7 @@ impl<'a> Reporter<'a> {
     ) -> Option<(&'a Master, &'a BoundRegion, &'a Slot)> {
         let bound = self
             .bound
-            .slides
+            .slides()
             .iter()
             .find(|bound| bound.index == slide)?;
         let master = self.theme.masters.get(bound.master)?;
@@ -846,7 +846,7 @@ impl<'a> Reporter<'a> {
 
     /// The decor at `order` of the master that `slide` takes.
     fn decor_of(&self, slide: SlideIndex, order: usize) -> Option<&'a Decor> {
-        let mut bound = self.bound.slides.iter();
+        let mut bound = self.bound.slides().iter();
         let master = bound.find(|bound| bound.index == slide)?.master;
         self.theme.masters.get(master)?.decor.get(order)
     }
@@ -1366,7 +1366,7 @@ mod tests {
             let mut frame = placed.bounds;
             for found in &measurement.regions {
                 if found.slide == placed.slide && placed.holds == Held::Region(found.region) {
-                    let slide = &bound.slides[usize::try_from(found.slide.0).unwrap()];
+                    let slide = &bound.slides()[usize::try_from(found.slide.0).unwrap()];
                     let region = &slide.regions[usize::try_from(found.region.0).unwrap()];
                     let slot = &bound.theme().masters[slide.master].slots[region.slot];
                     let spare = frame
