@@ -602,6 +602,83 @@ mod tests {
     use std::sync::mpsc;
 
     #[test]
+    fn the_preview_skips_every_use_of_the_failed_image_only() {
+        use sivi_core::diagnostic::Code;
+        let decor = r#"
+[[masters.blank.decor]]
+kind = "image"
+region = { x = "60pt", y = "496pt", width = "36pt", height = "24pt" }
+path = "bay.svg"
+"#;
+        let theme = format!("{}{decor}", sivi_theme::PLAIN);
+        let head = "---\ntitle: Coast\nlang: en\n---";
+        let text = "master: blank\n---\nWaves at noon.";
+        let figure = "master: figure\n---\n# Inlet\n\n![Shore](bay.svg)";
+        let pages = [text, figure, text, figure].join("\n\n---\n");
+        let source = format!("{head}\n{pages}\n");
+        let water = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="15" height="20"/></svg>"#;
+        let sky = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="10"/></svg>"#;
+        for (fault, kept) in [
+            (Some(Code::ImageMissing), vec![1, 3]),
+            (Some(Code::ImageKind), vec![0, 2]),
+            (None, vec![0, 1, 2, 3]),
+        ] {
+            let slides = tempfile::tempdir().unwrap();
+            let styles = tempfile::tempdir().unwrap();
+            let deck = slides.path().join("deck.md");
+            let mut disk = Disk::default();
+            let output = default_output(&deck);
+            publish(&mut disk, &output, b"earlier PDF").unwrap();
+            publish(&mut disk, &deck, source.as_bytes()).unwrap();
+            let style = styles.path().join("theme.toml");
+            publish(&mut disk, &style, theme.as_bytes()).unwrap();
+            let photo = slides.path().join("bay.svg");
+            let logo = styles.path().join("bay.svg");
+            if fault != Some(Code::ImageMissing) {
+                publish(&mut disk, &logo, sky).unwrap();
+            }
+            let payload: &[u8] = if fault == Some(Code::ImageKind) {
+                b"invalid"
+            } else {
+                water
+            };
+            publish(&mut disk, &photo, payload).unwrap();
+            let (sender, receiver) = mpsc::channel();
+            let settings = BuildSettings::read(&Environment::default()).unwrap();
+            let choice = styles.path().to_str().unwrap().to_owned();
+            build_in_thread(deck.clone(), Some(choice), settings, sender);
+            let Signal::Done(done) = receiver.recv().unwrap() else {
+                panic!("expected a preview");
+            };
+            assert_eq!(done.outcome.failure, None);
+            assert_eq!(done.slides.len(), 4);
+            let judged = done.judged.unwrap();
+            let codes: Vec<_> = done.outcome.diagnostics.iter().map(|d| d.code).collect();
+            assert_eq!(codes, fault.into_iter().collect::<Vec<_>>());
+            assert_eq!(done.outcome.product.is_some(), fault.is_none());
+            let saved = crate::io::read(&output).unwrap();
+            if fault.is_some() {
+                assert_eq!(saved, b"earlier PDF");
+            } else {
+                assert!(saved.starts_with(b"%PDF-"));
+                let files: &[&[u8]] = &[source.as_bytes(), theme.as_bytes(), sky, water, sky];
+                assert_eq!(judged.ident, crate::digest::sha256_hex(files));
+            }
+            let measurement = judged.measurement;
+            assert_eq!(measurement.pages.0, 4);
+            assert_eq!(measurement.slide_pages.len(), 4);
+            let mut active: Vec<_> = measurement
+                .regions
+                .iter()
+                .map(|item| item.slide.0)
+                .collect();
+            active.sort_unstable();
+            active.dedup();
+            assert_eq!(active, kept);
+        }
+    }
+
+    #[test]
     fn the_preview_keeps_the_rows_and_pages_between_failures() {
         use sivi_core::diagnostic::Code;
 

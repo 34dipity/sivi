@@ -49,6 +49,15 @@ impl<'deck, 'theme> SlideLayouts<'deck, 'theme> {
         self.slides.as_slice()
     }
 
+    /// Drop the bindings for slides with unavailable inputs.
+    /// Return whether any binding changed so a caller can stop retrying.
+    pub fn omit(&mut self, unavailable: &BTreeSet<SlideIndex>) -> bool {
+        let before = self.slides.len();
+        self.slides
+            .retain(|slide| !unavailable.contains(&slide.index));
+        self.slides.len() != before
+    }
+
     pub(crate) fn selected(&self, index: SlideIndex) -> Option<&BoundSlide<'deck, 'theme>> {
         let position = self
             .slides
@@ -950,6 +959,33 @@ mod tests {
             Ok(_) => Vec::new(),
             Err(diagnostics) => diagnostics.iter().map(|d| d.code).collect(),
         }
+    }
+
+    #[test]
+    fn skipping_unavailable_slides_keeps_the_other_positions() {
+        use crate::protocol::SlideIndex;
+
+        let theme = page();
+        let mut input = deck(Some("a"), vec![paragraph(1)]);
+        for number in 2..=6 {
+            input.slides.push(Slide {
+                number,
+                ..input.slides[0].clone()
+            });
+        }
+        let (mut layouts, errors) = super::bind_for_preview(&input, &theme, &[1].into());
+        assert_eq!(errors, Vec::new());
+        let missing = [0, 1, 4, 6].map(SlideIndex).into();
+        assert!(layouts.omit(&missing));
+        let indices: Vec<_> = layouts.bindings().iter().map(|b| b.index.0).collect();
+        assert_eq!(indices, [2, 3, 5]);
+        assert!(!layouts.omit(&missing));
+        assert_eq!(layouts.selected(SlideIndex(4)), None);
+        assert_eq!(layouts.selected(SlideIndex(5)).unwrap().source().number, 6);
+        assert!(layouts.omit(&[2, 3, 5].map(SlideIndex).into()));
+        assert_eq!(layouts.bindings().len(), 0);
+        assert_eq!(layouts.deck().slides.len(), 6);
+        assert_eq!(bind(&input, &theme).unwrap().slides().len(), 6);
     }
 
     #[test]
