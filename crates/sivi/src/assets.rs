@@ -73,12 +73,7 @@ fn site<'a>(
 }
 
 fn located(diagnostic: Diagnostic, site: Option<(Span, SlideRef)>) -> Box<Diagnostic> {
-    Box::new(match site {
-        Some((span, slide)) => diagnostic
-            .at(span, String::from("this image names the file"))
-            .on_slide(slide),
-        None => diagnostic,
-    })
+    Box::new(diagnostic.at_deck_image(site))
 }
 
 fn read_error(error: &io::ReadError, name: &str, source: Source) -> Diagnostic {
@@ -96,30 +91,14 @@ fn deck_image(
     let bytes = io::read(&path)
         .map_err(|error| located(read_error(&error, name, Source::Deck), site.clone()))?;
     if !kind_matches(reference.extension(), &bytes) {
-        return Err(located(
-            Diagnostic::new(
-                Code::ImageKind,
-                format!(
-                    "the image `{}` is not a {} file",
-                    reference.as_str(),
-                    reference.extension()
-                ),
-            )
-            .help(String::from(
-                "name the file by the kind it holds: png, jpg, jpeg, or svg",
-            )),
-            site,
-        ));
+        return Err(located(Diagnostic::image_kind(reference), site));
     }
     Ok(bytes)
 }
 
 fn theme_image(theme_dir: Option<&Path>, path: &str) -> Result<Vec<u8>, Box<Diagnostic>> {
     let Some(dir) = theme_dir else {
-        return Err(Box::new(Diagnostic::new(
-            Code::ImageMissing,
-            format!("the built-in theme names the image `{path}`, which it cannot carry"),
-        )));
+        return Err(Box::new(Diagnostic::builtin_image(path)));
     };
     let full = dir.join(path);
     io::read(&full).map_err(|error| {

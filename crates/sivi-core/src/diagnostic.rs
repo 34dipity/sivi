@@ -3,6 +3,7 @@
 //! Every renderer, human or JSON, reads the same values, so the codes stay stable across releases.
 
 mod compiler;
+mod images;
 
 use crate::span::Span;
 use crate::text::Identifier;
@@ -849,6 +850,32 @@ mod tests {
     use crate::span::Span;
     use alloc::string::String;
     use alloc::vec;
+
+    #[test]
+    fn a_deck_image_points_at_its_first_use_and_names_the_expected_format() {
+        use crate::ir::AssetRef;
+        let slide = super::SlideRef {
+            number: 7,
+            id: None,
+            master: None,
+        };
+        let path = AssetRef::new("images/map.png").unwrap();
+        let mismatch = Diagnostic::image_kind(&path);
+        assert_eq!(mismatch.code, Code::ImageKind);
+        assert_eq!(
+            mismatch.message,
+            "the image `images/map.png` is not a png file"
+        );
+        assert!(mismatch.helps[0].contains("jpeg"));
+        assert_eq!(mismatch.clone().at_deck_image(None), mismatch);
+        let span = Span::line(39, 12);
+        let at = mismatch.at_deck_image(Some((span, slide.clone())));
+        assert_eq!(at.slide, Some(slide));
+        assert_eq!(at.primary.unwrap().span, span);
+        let absent = Diagnostic::builtin_image("photo.jpg");
+        assert_eq!(absent.code, Code::ImageMissing);
+        assert!(absent.message.contains("`photo.jpg`"));
+    }
 
     #[test]
     fn a_compile_failure_quotes_characters_at_a_byte_offset_before_the_hints() {
