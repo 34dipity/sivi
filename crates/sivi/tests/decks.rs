@@ -1111,6 +1111,39 @@ fn only_slides_with_a_usable_theme_and_master_reach_layout() {
 }
 
 #[test]
+fn equivalent_paths_report_one_decoding_error_at_the_first_use() {
+    let formats: [(&str, &[u8]); 2] = [
+        ("svg", br#"<svg xmlns="http://www.w3.org/2000/svg">"#),
+        ("png", b"\x89PNG\r\n\x1a\n"),
+    ];
+    for (extension, bytes) in formats {
+        for (first, second) in [("images//", "images/"), ("images/", "images///")] {
+            let name = format!("bay.{extension}");
+            let deck = format!(
+                "---\ndefault_master: figure\ntitle: Fog\nlang: en\n---\n\
+                 id: shore\n---\n# Shore\n\n![Bay]({first}{name})\n\n\
+                 ---\nid: inlet\n---\n# Inlet\n\n![Bay]({second}{name})\n\n\
+                 ---\nmaster: code\n---\n# Tide\n\n~~~\n{}~~~\n",
+                "wave\n".repeat(16)
+            );
+            let dir = themed_deck(&deck, sivi_theme::PLAIN).unwrap();
+            let images = dir.path().join("images");
+            sivi::io::create_dir_all(&images).unwrap();
+            let mut disk = sivi::publish::Disk::default();
+            sivi::publish::publish(&mut disk, &images.join(name), bytes).unwrap();
+            let result = check_deck(dir.path());
+            let codes: Vec<_> = result.diagnostics.iter().map(|d| d.code).collect();
+            assert_eq!(codes, [Code::ImageUnreadable, Code::VerticalOverflow]);
+            let error = &result.diagnostics[0];
+            assert!(error.message.contains(&format!("{first}bay.{extension}")));
+            assert_eq!(error.slide.as_ref().unwrap().number, 1);
+            assert_eq!(error.primary.as_ref().unwrap().span.start.line, 10);
+            assert_eq!(result.diagnostics[1].slide.as_ref().unwrap().number, 3);
+        }
+    }
+}
+
+#[test]
 fn a_broken_image_does_not_hide_other_broken_images_or_overflow() {
     let dir = tempfile::tempdir().unwrap();
     let deck = dir.path().join("deck.md");

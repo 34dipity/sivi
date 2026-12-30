@@ -8,7 +8,7 @@ use sivi_core::ir::{AssetRef, BlockBody, Deck, Slide};
 use sivi_core::protocol::SlideIndex;
 use sivi_core::span::Span;
 use sivi_core::theme::Decor;
-use sivi_typst::Asset;
+use sivi_typst::{Asset, SiviWorld};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
@@ -194,7 +194,7 @@ impl Placed {
             .and_then(|text| text.strip_prefix("image("));
         let Some(used) = emitted.assets.iter().find(|used| {
             if let Some(path) = &failure.external_path {
-                return path == &used.path;
+                return SiviWorld::same_file(path, &used.path);
             }
             call.is_some_and(|args| {
                 let path = sivi_core::escape_rules::string_literal(&used.path);
@@ -207,6 +207,13 @@ impl Placed {
         if !self.failed.insert(used.origin.clone()) {
             return true;
         }
+        self.failed.extend(
+            emitted
+                .assets
+                .iter()
+                .filter(|other| SiviWorld::same_file(&used.path, &other.path))
+                .map(|other| other.origin.clone()),
+        );
         let (name, location) = match &used.origin {
             AssetOrigin::Deck(path) => (
                 path.as_str(),

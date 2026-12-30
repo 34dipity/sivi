@@ -72,6 +72,12 @@ fn file_id(path: &str) -> Result<FileId, WorldError> {
 }
 
 impl SiviWorld {
+    /// Whether two paths identify the same file in the compiler's virtual project.
+    #[must_use]
+    pub fn same_file(left: &str, right: &str) -> bool {
+        matches!((file_id(left), file_id(right)), (Ok(a), Ok(b)) if a == b)
+    }
+
     /// A world over `source`, serving `assets` by path and the bundled fonts followed by `theme_fonts`.
     ///
     /// # Errors
