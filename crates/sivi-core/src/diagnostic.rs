@@ -2,6 +2,8 @@
 //!
 //! Every renderer, human or JSON, reads the same values, so the codes stay stable across releases.
 
+mod compiler;
+
 use crate::span::Span;
 use crate::text::Identifier;
 use crate::ui_rules::Verdict;
@@ -847,6 +849,36 @@ mod tests {
     use crate::span::Span;
     use alloc::string::String;
     use alloc::vec;
+
+    #[test]
+    fn a_compile_failure_quotes_characters_at_a_byte_offset_before_the_hints() {
+        use alloc::format;
+        let excerpt = "語".repeat(78);
+        let source = format!("国A\n{excerpt}X");
+        let hints = [String::from("first"), String::from("second")];
+        let failure = Diagnostic::typst_failure("bad call", &hints, &source, Some(3));
+        assert_eq!(failure.code, Code::TypstCompile);
+        assert_eq!(
+            failure.message,
+            "the generated Typst source failed to compile: bad call"
+        );
+        assert_eq!(
+            failure.notes,
+            [
+                format!("at byte 3 of the generated source: `A {excerpt}`"),
+                String::from("Typst hints: first"),
+                String::from("Typst hints: second"),
+            ]
+        );
+        assert_eq!(
+            failure.helps,
+            ["this is a defect of sivi or of the theme; report it with the deck and the theme"]
+        );
+        let missing = Diagnostic::typst_failure("failed", &[], &source, None);
+        assert_eq!(missing.notes, vec::Vec::<String>::new());
+        let split = Diagnostic::typst_failure("failed", &[], &source, Some(1));
+        assert_eq!(split.notes, ["at byte 1 of the generated source: ``"]);
+    }
 
     #[test]
     fn the_verdict_counts_global_errors_but_slide_totals_do_not() {

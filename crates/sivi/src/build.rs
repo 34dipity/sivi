@@ -19,9 +19,6 @@ use sivi_typst::raw;
 use sivi_typst::{Asset, Compiled, PdfSettings, SiviWorld, UtcTimestamp, export, measure};
 use std::path::{Path, PathBuf};
 
-/// The most characters of generated source a compile error quotes.
-const EXCERPT_CHARS: usize = 80;
-
 /// Where the PDF goes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Sink {
@@ -72,35 +69,6 @@ struct Composed<'a> {
     theme: &'a LoadedTheme,
     bound: SlideLayouts<'a, 'a>,
     emitted: Emitted,
-}
-
-fn typst_diagnostic(found: &sivi_typst::Diagnostic, source: &str) -> Diagnostic {
-    let mut diagnostic = Diagnostic::new(
-        Code::TypstCompile,
-        format!(
-            "the generated Typst source failed to compile: {}",
-            found.message
-        ),
-    );
-    if let Some(range) = &found.range {
-        let excerpt: String = source
-            .get(range.start..)
-            .unwrap_or("")
-            .chars()
-            .take(EXCERPT_CHARS)
-            .collect();
-        diagnostic = diagnostic.note(format!(
-            "at byte {} of the generated source: `{}`",
-            range.start,
-            excerpt.replace('\n', " ")
-        ));
-    }
-    for hint in &found.hints {
-        diagnostic = diagnostic.note(format!("Typst hints: {hint}"));
-    }
-    diagnostic.help(String::from(
-        "this is a defect of sivi or of the theme; report it with the deck and the theme",
-    ))
 }
 
 /// The warning each code block whose fence names a language the highlighter does not know earns.
@@ -284,9 +252,13 @@ impl Build<'_> {
             let mut fatal = false;
             for failure in &errors {
                 if !rejected.reject(composed.bound.bindings(), &composed.emitted, failure) {
-                    self.outcome
-                        .diagnostics
-                        .push(typst_diagnostic(&failure.diagnostic, source));
+                    let found = &failure.diagnostic;
+                    self.outcome.diagnostics.push(Diagnostic::typst_failure(
+                        &found.message,
+                        &found.hints,
+                        source,
+                        found.range.as_ref().map(|range| range.start),
+                    ));
                     fatal = true;
                 }
             }
