@@ -26,7 +26,7 @@ pub enum Class {
     Defect,
 }
 
-/// What prevented the reader from delivering a complete text file.
+/// What prevented the reader from delivering a complete file.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadFailure {
     Missing,
@@ -183,6 +183,8 @@ pub enum Code {
     Publish,
     /// E0702: the operating system blocked access to a theme file.
     ThemeAccess,
+    /// E0703: the operating system blocked access to an image or font file.
+    ResourceAccess,
     /// E0901: Typst failed to compile the generated source or the layout failed to converge.
     TypstCompile,
     /// E0902: a marker or a box missing or malformed, or an item outside every box.
@@ -221,7 +223,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in the order of the catalog.
-    pub const ALL: [Self; 89] = [
+    pub const ALL: [Self; 90] = [
         Self::Internal,
         Self::NotUtf8,
         Self::UnclosedFrontMatter,
@@ -294,6 +296,7 @@ impl Code {
         Self::FontNotInstalled,
         Self::Publish,
         Self::ThemeAccess,
+        Self::ResourceAccess,
         Self::TypstCompile,
         Self::MarkerMissing,
         Self::OracleDisagreement,
@@ -389,6 +392,7 @@ impl Code {
             Self::FontNotInstalled => "E0610",
             Self::Publish => "E0701",
             Self::ThemeAccess => "E0702",
+            Self::ResourceAccess => "E0703",
             Self::TypstCompile => "E0901",
             Self::MarkerMissing => "E0902",
             Self::OracleDisagreement => "E0903",
@@ -504,7 +508,7 @@ impl Code {
             | Self::BareBackdrop
             | Self::TypstWarning => (Class::Content, Severity::Warning),
             Self::DeckMissing => (Class::Command, Severity::Error),
-            Self::DeckUnreadable | Self::Publish | Self::ThemeAccess => {
+            Self::DeckUnreadable | Self::Publish | Self::ThemeAccess | Self::ResourceAccess => {
                 (Class::Environment, Severity::Error)
             }
             Self::Internal
@@ -608,6 +612,78 @@ impl Diagnostic {
             .help(String::from("name the image relative to the deck, with `/` between directories, and keep it inside the deck's directory"))
     }
 
+    const READ_PERMISSIONS: &str = "check the file and its read permissions";
+
+    #[must_use]
+    pub fn deck_file(problem: ReadFailure, reason: String) -> Self {
+        let (code, help) = match problem {
+            ReadFailure::Missing => (Code::DeckMissing, "check the deck path in the command"),
+            ReadFailure::System => (Code::DeckUnreadable, Self::READ_PERMISSIONS),
+            ReadFailure::TooLarge => (Code::LimitExceeded, "reduce the deck to the byte limit"),
+            ReadFailure::NotUtf8 => (Code::NotUtf8, "save the deck as UTF-8"),
+        };
+        Self::new(code, reason).help(String::from(help))
+    }
+
+    fn resource_access(reason: String) -> Self {
+        Self::new(Code::ResourceAccess, reason).help(String::from(Self::READ_PERMISSIONS))
+    }
+
+    #[must_use]
+    pub fn missing_font(file: &crate::theme::FontFile, path: &str) -> Self {
+        Self::new(
+            Code::FontMissing,
+            alloc::format!(
+                "the font file `{}` of family `{}` is missing at {path}",
+                file.path,
+                file.family,
+            ),
+        )
+        .help(String::from(
+            "put the file beside the theme, or correct its `path`",
+        ))
+    }
+
+    /// Only a missing file calls for the theme or installation advice in `missing`.
+    #[must_use]
+    pub fn font_file(problem: ReadFailure, reason: String, missing: Self) -> Self {
+        match problem {
+            ReadFailure::Missing => missing,
+            ReadFailure::TooLarge => Self::new(Code::LimitExceeded, reason),
+            ReadFailure::NotUtf8 => Self::new(Code::FontUnreadable, reason),
+            ReadFailure::System => Self::resource_access(reason),
+        }
+    }
+
+    #[must_use]
+    pub fn image_file(
+        problem: ReadFailure,
+        source: crate::span::Source,
+        name: &str,
+        path: &str,
+        reason: String,
+    ) -> Self {
+        use crate::span::Source;
+
+        match problem {
+            ReadFailure::Missing => Self::new(
+                Code::ImageMissing,
+                alloc::format!("the image `{name}` is missing at {path}"),
+            )
+            .help(String::from(match source {
+                Source::Deck => "check the path, which is relative to the deck",
+                Source::Theme | Source::ParentTheme(_) => {
+                    "check the path relative to the theme directory"
+                }
+            })),
+            ReadFailure::TooLarge => {
+                Self::new(Code::LimitExceeded, reason).help(String::from("shrink the image"))
+            }
+            ReadFailure::NotUtf8 => Self::new(Code::ImageUnreadable, reason),
+            ReadFailure::System => Self::resource_access(reason),
+        }
+    }
+
     #[must_use]
     pub fn unknown_theme(name: &str, choices: &str) -> Self {
         Self::new(
@@ -629,7 +705,7 @@ impl Diagnostic {
             ),
             ReadFailure::TooLarge => (Code::ThemeFile, "reduce the theme file to the byte limit"),
             ReadFailure::NotUtf8 => (Code::ThemeFile, "save the theme file as UTF-8"),
-            ReadFailure::System => (Code::ThemeAccess, "check the file and its read permissions"),
+            ReadFailure::System => (Code::ThemeAccess, Self::READ_PERMISSIONS),
         };
         Self::new(code, reason).help(String::from(help))
     }

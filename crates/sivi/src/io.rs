@@ -1,5 +1,6 @@
 //! The one owner of file reads in the binary: every read is bounded and reports its path.
 
+use sivi_core::diagnostic::ReadFailure;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -75,6 +76,19 @@ pub enum ReadErrorKind {
     TooLarge,
     /// The file is not UTF-8, which a text read requires.
     NotUtf8,
+}
+
+impl ReadError {
+    pub(crate) fn failure(&self) -> ReadFailure {
+        match &self.kind {
+            ReadErrorKind::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                ReadFailure::Missing
+            }
+            ReadErrorKind::Io(_) => ReadFailure::System,
+            ReadErrorKind::TooLarge => ReadFailure::TooLarge,
+            ReadErrorKind::NotUtf8 => ReadFailure::NotUtf8,
+        }
+    }
 }
 
 impl fmt::Display for ReadError {

@@ -81,6 +81,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0610](#e0610) | error | `FontNotInstalled` | a catalog family the theme sets text in that is not installed |
 | [E0701](#e0701) | error | `Publish` | the system failed to save the PDF |
 | [E0702](#e0702) | error | `ThemeAccess` | the operating system blocked access to a theme file |
+| [E0703](#e0703) | error | `ResourceAccess` | the operating system blocked access to an image or font file |
 | [E0901](#e0901) | error | `TypstCompile` | Typst failed to compile the generated source or the layout failed to converge |
 | [E0902](#e0902) | error | `MarkerMissing` | a marker or a box missing or malformed, or an item outside every box |
 | [E0903](#e0903) | error | `OracleDisagreement` | a frame that differs from its measure or a baseline, shape, or picture outside its box |
@@ -458,6 +459,11 @@ The system failed to save the PDF.
 
 `ThemeAccess`, an error.
 The operating system blocked access to a theme file.
+
+## E0703
+
+`ResourceAccess`, an error.
+The operating system blocked access to an image or font file.
 
 ## E0901
 
