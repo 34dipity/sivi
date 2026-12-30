@@ -3,10 +3,11 @@
 use crate::build::Product;
 use annotate_snippets::{AnnotationKind, Group, Level, Renderer, Snippet};
 use serde_json::{Value, json};
-use sivi_core::diagnostic::{Code, Diagnostic, Severity};
+use sivi_core::diagnostic::{Diagnostic, Severity};
 use sivi_core::report::DIAGNOSTICS_DOC;
-use sivi_core::span::{LineColumn, Span, line_end_offsets};
+use sivi_core::span::{LineColumn, Source, Span, line_end_offsets};
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 /// The format name of the JSON document.
@@ -23,13 +24,14 @@ pub struct Sources<'a> {
     pub theme_text: &'a str,
 }
 
-/// Whether a code's spans point into the theme file rather than the deck.
-#[must_use]
-pub fn in_theme(code: Code) -> bool {
-    let name = code.as_str();
-    name.starts_with("E05")
-        || name.starts_with("W05")
-        || matches!(name, "E0601" | "E0602" | "E0603" | "E0608")
+impl<'a> Sources<'a> {
+    fn get(self, source: Source) -> (&'a str, &'a str) {
+        match source {
+            Source::Deck => (self.deck_path, self.deck_text),
+            Source::Theme => (self.theme_label, self.theme_text),
+            Source::ParentTheme(name) => (name, sivi_theme::builtin(name).unwrap_or_default()),
+        }
+    }
 }
 
 /// The byte offset of a one-based line and byte column in `text`.
@@ -99,27 +101,33 @@ fn slide_note(diagnostic: &Diagnostic) -> Option<String> {
 }
 
 fn group<'a>(diagnostic: &'a Diagnostic, sources: &Sources<'a>) -> Group<'a> {
-    let (path, text) = if in_theme(diagnostic.code) {
-        (sources.theme_label, sources.theme_text)
-    } else {
-        (sources.deck_path, sources.deck_text)
-    };
     let mut group = Group::with_title(
         level(diagnostic.severity())
             .primary_title(diagnostic.message.as_str())
             .id(diagnostic.code.as_str()),
     );
-    if let Some(primary) = &diagnostic.primary {
-        let mut snippet = Snippet::source(text)
-            .path(path)
-            .line_start(1)
-            .fold(true)
-            .annotation(
+    let mut seen = BTreeSet::new();
+    for label in diagnostic.primary.iter().chain(&diagnostic.secondary) {
+        let source = label.span.source;
+        if !seen.insert(source) {
+            continue;
+        }
+        let (path, text) = sources.get(source);
+        let mut snippet = Snippet::source(text).path(path).line_start(1).fold(true);
+        if let Some(primary) = &diagnostic.primary
+            && primary.span.source == source
+        {
+            snippet = snippet.annotation(
                 AnnotationKind::Primary
                     .span(display_range(text, primary.span))
                     .label(primary.text.as_str()),
             );
-        for secondary in &diagnostic.secondary {
+        }
+        for secondary in diagnostic
+            .secondary
+            .iter()
+            .filter(|s| s.span.source == source)
+        {
             snippet = snippet.annotation(
                 AnnotationKind::Context
                     .span(display_range(text, secondary.span))
@@ -188,9 +196,9 @@ fn position(position: LineColumn) -> Value {
     json!({ "line": position.line, "column": position.column })
 }
 
-fn span_value(file: &str, span: Span, text: &str, primary: bool) -> Value {
+fn span_value(sources: &Sources<'_>, span: Span, text: &str, primary: bool) -> Value {
     json!({
-        "file": file,
+        "file": sources.get(span.source).0,
         "start": position(span.start),
         "end": position(span.end),
         "text": text,
@@ -199,17 +207,12 @@ fn span_value(file: &str, span: Span, text: &str, primary: bool) -> Value {
 }
 
 fn diagnostic_value(diagnostic: &Diagnostic, sources: &Sources<'_>) -> Value {
-    let file = if in_theme(diagnostic.code) {
-        sources.theme_label
-    } else {
-        sources.deck_path
-    };
     let mut spans = Vec::new();
     if let Some(primary) = &diagnostic.primary {
-        spans.push(span_value(file, primary.span, &primary.text, true));
+        spans.push(span_value(sources, primary.span, &primary.text, true));
     }
     for secondary in &diagnostic.secondary {
-        spans.push(span_value(file, secondary.span, &secondary.text, false));
+        spans.push(span_value(sources, secondary.span, &secondary.text, false));
     }
     let severity = match diagnostic.severity() {
         Severity::Error => "error",
@@ -259,7 +262,7 @@ pub fn json(
 
 #[cfg(test)]
 mod tests {
-    use super::{Sources, human, in_theme, json, range, summary};
+    use super::{Sources, human, json, range, summary};
     use sivi_core::diagnostic::{Code, Diagnostic, SlideRef};
     use sivi_core::span::{LineColumn, Span};
     use sivi_core::text::Identifier;
@@ -286,15 +289,53 @@ mod tests {
     }
 
     #[test]
-    fn spans_become_byte_ranges_and_theme_codes_point_at_the_theme() {
+    fn spans_become_byte_ranges() {
         assert_eq!(range(DECK, Span::line(3, 5)), 9..14);
         assert_eq!(range(DECK, Span::line(1, 1)), 0..1);
         assert_eq!(range(DECK, Span::line(9, 1)), DECK.len()..DECK.len());
-        assert!(in_theme(Code::RegionOverlap));
-        assert!(in_theme(Code::FontDigest));
-        assert!(in_theme(Code::UnusedFont));
-        assert!(!in_theme(Code::MissingGlyph));
-        assert!(!in_theme(Code::VerticalOverflow));
+    }
+
+    #[test]
+    fn each_location_uses_its_own_source_in_both_formats() {
+        use sivi_core::span::Source;
+
+        let sources = Sources {
+            deck_path: "deck.md",
+            deck_text: DECK,
+            theme_label: "theme.toml",
+            theme_text: "[page]\nwidth = 0\n",
+        };
+        let deck = Span::line(3, 5);
+        let theme = Span::line(2, 5).in_source(Source::Theme);
+        let parent = Span::line(2, 6).in_source(Source::ParentTheme(sivi_theme::PLAIN_NAME));
+        for (a, b, path, other) in [
+            (deck, theme, "deck.md", "theme.toml"),
+            (theme, deck, "theme.toml", "deck.md"),
+        ] {
+            let faults = [Diagnostic::new(Code::ThemeSchema, String::from("conflict"))
+                .at(a, String::from("setting"))
+                .also_at(b, String::from("other setting"))
+                .also_at(parent, String::from("inherited"))];
+            let text = human(&faults, &sources, false);
+            assert!(text.contains(&format!("--> {path}:")));
+            for part in [
+                "deck.md:3:1",
+                "- one",
+                "theme.toml:2:1",
+                "width = 0",
+                "plain:2:1",
+                "schema = 1",
+            ] {
+                assert!(text.contains(part), "{part} missing from {text}");
+            }
+            let value: serde_json::Value =
+                serde_json::from_str(&json(&faults, &sources, None)).unwrap();
+            let spans = &value["diagnostics"][0]["spans"];
+            for (i, file) in [path, other, "plain"].into_iter().enumerate() {
+                assert_eq!(spans[i]["file"], file);
+                assert_eq!(spans[i]["primary"], i == 0);
+            }
+        }
     }
 
     #[test]
