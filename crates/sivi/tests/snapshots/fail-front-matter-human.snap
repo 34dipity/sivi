@@ -2,7 +2,7 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0105]: `theme` is not `plain` or a relative path with a slash, such as `themes/corp`
+error[E0105]: `theme` is not a built-in theme name or a relative directory path with a slash, such as `themes/corp`
  --> ../../fixtures/decks/fail-front-matter/deck.md:2:8
   |
 2 | theme: /abs/theme

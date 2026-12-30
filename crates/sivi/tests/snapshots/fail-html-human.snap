@@ -15,7 +15,7 @@ error[E0221]: a reference link `[ ]` without a definition
    = note: slide 1
    = help: write the link as `[text](https://...)`, or escape the brackets as `\[` and `\]`
 
-error[E0203]: an HTML comment, which carries no directive is not content
+error[E0203]: an HTML comment is not content
  --> ../../fixtures/decks/fail-html/deck.md:6:1
   |
 6 | <!-- _class: lead -->
@@ -71,7 +71,7 @@ error[E0214]: a hard line break is not content
    = note: slide 1
    = help: end the line without a backslash or trailing spaces; the layout decides where lines break
 
-error[E0216]: a thematic break, which is not a slide separator is not content
+error[E0216]: a thematic break is not content
   --> ../../fixtures/decks/fail-html/deck.md:17:1
    |
 17 | ***
