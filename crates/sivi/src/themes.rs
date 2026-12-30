@@ -4,7 +4,7 @@ use crate::args::{Format, Rendering};
 use crate::cli::{INTERNAL_EXIT_CODE, Run, SUCCESS_EXIT_CODE};
 use crate::digest::sha256_hex;
 use crate::fonts::{self, face_error};
-use crate::io::{self, ReadError, ReadErrorKind};
+use crate::io::{self, ReadErrorKind};
 use crate::library;
 use sivi_core::diagnostic::{Code, Diagnostic, ReadFailure, has_error};
 use sivi_core::text::ThemeRef;
@@ -169,35 +169,18 @@ pub fn choose(option: Option<&str>, head: Option<&ThemeRef>, deck_dir: &Path) ->
     }
 }
 
-fn font_read_error(file: &FontFile, path: &Path, error: &ReadError) -> Diagnostic {
-    let missing = matches!(&error.kind, ReadErrorKind::Io(inner) if inner.kind() == std::io::ErrorKind::NotFound);
-    if missing {
-        Diagnostic::new(
-            Code::FontMissing,
-            format!(
-                "the font file `{}` of family `{}` is missing at {}",
-                file.path,
-                file.family,
-                io::path_label(path)
-            ),
-        )
-        .help(String::from(
-            "put the file beside the theme, or correct its `path`",
-        ))
-    } else {
-        Diagnostic::new(
-            Code::FontUnreadable,
-            format!("the font file `{}` cannot be read: {error}", file.path),
-        )
-    }
-}
-
 /// Reads one font file of the theme, checking its digest, its face, and its family.
 fn font(dir: &Path, file: &FontFile, loaded: &mut LoadedTheme) -> Option<Diagnostic> {
     let path = dir.join(&file.path);
     let bytes = match io::read(&path) {
         Ok(bytes) => bytes,
-        Err(error) => return Some(font_read_error(file, &path, &error)),
+        Err(error) => {
+            return Some(Diagnostic::font_file(
+                error.failure(),
+                error.to_string(),
+                Diagnostic::missing_font(file, &io::path_label(&path)),
+            ));
+        }
     };
     let digest = sha256_hex(&[&bytes]);
     if digest != file.sha256.as_str() {
@@ -570,6 +553,36 @@ mod tests {
         )
         .unwrap();
         (root, dir)
+    }
+
+    #[test]
+    fn the_system_can_refuse_a_declared_or_an_installed_font() {
+        let name = "Zen Maru Gothic";
+        let (root, theme) = theme_in(name);
+        let family = sivi_theme::catalog::catalog()
+            .unwrap()
+            .family(name)
+            .unwrap();
+        let installed = crate::library::installed_path(root.path(), family, &family.file[0].name);
+        crate::io::create_dir_all(&installed).unwrap();
+
+        let custom = root.path().join("custom");
+        let declared = custom.join("fonts/JetBrainsMono-Regular.ttf");
+        crate::io::create_dir_all(&declared).unwrap();
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &custom.join(super::THEME_FILE),
+            include_bytes!("../../../fixtures/themes/custom-font/theme.toml"),
+        )
+        .unwrap();
+
+        for (dir, file) in [(custom, declared), (theme, installed)] {
+            let errors = load(&Choice::Dir(dir), Some(root.path())).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code.as_str(), "E0703");
+            assert!(errors[0].message.contains(&crate::io::path_label(&file)));
+            assert!(errors[0].helps[0].contains("read"));
+        }
     }
 
     #[test]

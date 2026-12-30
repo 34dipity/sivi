@@ -618,6 +618,32 @@ impl Diagnostic {
     }
 
     #[must_use]
+    pub fn missing_font(file: &crate::theme::FontFile, path: &str) -> Self {
+        Self::new(
+            Code::FontMissing,
+            alloc::format!(
+                "the font file `{}` of family `{}` is missing at {path}",
+                file.path,
+                file.family,
+            ),
+        )
+        .help(String::from(
+            "put the file beside the theme, or correct its `path`",
+        ))
+    }
+
+    /// Only a missing file calls for the theme or installation advice in `missing`.
+    #[must_use]
+    pub fn font_file(problem: ReadFailure, reason: String, missing: Self) -> Self {
+        match problem {
+            ReadFailure::Missing => missing,
+            ReadFailure::TooLarge => Self::new(Code::LimitExceeded, reason),
+            ReadFailure::NotUtf8 => Self::new(Code::FontUnreadable, reason),
+            ReadFailure::System => Self::resource_access(reason),
+        }
+    }
+
+    #[must_use]
     pub fn image_file(
         problem: ReadFailure,
         source: crate::span::Source,

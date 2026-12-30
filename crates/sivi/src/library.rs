@@ -3,7 +3,7 @@
 use crate::args::{Environment, FontsCommand, Format};
 use crate::cli::{DIAGNOSTIC_EXIT_CODE, Run, SUCCESS_EXIT_CODE, USAGE_EXIT_CODE};
 use crate::digest::sha256_hex;
-use crate::io::{self, ReadErrorKind};
+use crate::io;
 use crate::net::{Fetch, FetchError, Web};
 use crate::publish::{self, Disk, Fs, PublishError};
 use crate::render::{self, Sources};
@@ -153,15 +153,11 @@ pub fn read_installed(family: &Family, fonts_dir: &Path) -> Result<Vec<Vec<u8>>,
         let bytes = match io::read(&path) {
             Ok(bytes) => bytes,
             Err(error) => {
-                let missing = matches!(&error.kind, ReadErrorKind::Io(inner) if inner.kind() == std::io::ErrorKind::NotFound);
-                return Err(Box::new(if missing {
-                    not_installed(family, Some(fonts_dir))
-                } else {
-                    Diagnostic::new(
-                        Code::FontUnreadable,
-                        format!("the installed file `{}` cannot be read: {error}", file.name),
-                    )
-                }));
+                return Err(Box::new(Diagnostic::font_file(
+                    error.failure(),
+                    error.to_string(),
+                    not_installed(family, Some(fonts_dir)),
+                )));
             }
         };
         let digest = sha256_hex(&[&bytes]);
