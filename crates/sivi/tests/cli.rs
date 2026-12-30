@@ -46,6 +46,30 @@ fn a_passing_check_is_silent_and_a_failing_one_names_its_code_on_standard_error(
 }
 
 #[test]
+fn a_failed_pdf_write_reports_an_environment_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("absent/report.pdf");
+    for format in ["human", "json"] {
+        let checked = sivi()
+            .args(["build", &deck("pass-basic"), "--format", format, "-o"])
+            .arg(&path)
+            .assert();
+        let result = checked.get_output();
+        assert_eq!(result.status.code(), Some(4));
+        assert_eq!(sivi::io::entries(dir.path()).unwrap().len(), 0);
+        if format == "json" {
+            assert_eq!(result.stderr, Vec::<u8>::new());
+            let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+            assert_eq!(report["diagnostics"][0]["code"], "E0701");
+            assert_eq!(report["output"], serde_json::Value::Null);
+        } else {
+            assert_eq!(result.stdout, Vec::<u8>::new());
+            assert!(String::from_utf8_lossy(&result.stderr).contains("error[E0701]"));
+        }
+    }
+}
+
+#[test]
 fn an_unreadable_deck_and_a_bad_epoch_are_usage_errors() {
     let missing = sivi()
         .args(["check", &deck("nowhere")])

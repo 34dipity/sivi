@@ -620,6 +620,16 @@ pub fn sort_by_position(diagnostics: &mut [Diagnostic]) {
     });
 }
 
+/// The most urgent remedy, if the build has to stop.
+#[must_use]
+pub fn failure_class(diagnostics: &[Diagnostic], deny_warnings: bool) -> Option<Class> {
+    diagnostics
+        .iter()
+        .filter(|item| deny_warnings || item.severity() == Severity::Error)
+        .map(|item| item.code.class())
+        .max()
+}
+
 /// Whether any diagnostic is an error.
 #[must_use]
 pub fn has_error(diagnostics: &[Diagnostic]) -> bool {
