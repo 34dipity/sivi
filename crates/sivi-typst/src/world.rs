@@ -114,6 +114,11 @@ impl SiviWorld {
         })
     }
 
+    /// Reuse the same files and fonts for a revised layout.
+    pub fn replace_source(&mut self, source: &str) {
+        self.main = Source::new(self.main.id(), source.to_owned());
+    }
+
     /// The generated source the world compiles.
     #[must_use]
     pub const fn source_text(&self) -> &Source {
