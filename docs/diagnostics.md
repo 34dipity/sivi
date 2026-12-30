@@ -19,6 +19,8 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0107](#e0107) | error | `DuplicateSlideId` | two slides share an id |
 | [E0108](#e0108) | error | `NoSlides` | the deck holds no slide |
 | [E0110](#e0110) | error | `LimitExceeded` | an input exceeds its size limit |
+| [E0111](#e0111) | error | `DeckMissing` | the deck path does not exist |
+| [E0112](#e0112) | error | `DeckUnreadable` | the operating system refused to read the deck |
 | [E0201](#e0201) | error | `HtmlBlock` | a raw HTML block |
 | [E0202](#e0202) | error | `HtmlInline` | raw inline HTML |
 | [E0203](#e0203) | error | `HtmlComment` | an HTML comment, which carries no directive |
@@ -142,6 +144,16 @@ The deck holds no slide.
 
 `LimitExceeded`, an error.
 An input exceeds its size limit.
+
+## E0111
+
+`DeckMissing`, an error.
+The deck path does not exist.
+
+## E0112
+
+`DeckUnreadable`, an error.
+The operating system refused to read the deck.
 
 ## E0201
 
