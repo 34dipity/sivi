@@ -6,7 +6,7 @@ use crate::io;
 use crate::publish::{self, Disk};
 use crate::themes::{self, LoadedTheme};
 use sivi_core::bind::{SlideLayouts, bind_for_preview};
-use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
+use sivi_core::diagnostic::{Diagnostic, has_error};
 use sivi_core::emit::Emitted;
 use sivi_core::front_matter::locate_theme_error;
 use sivi_core::ir::{BlockBody, Deck};
@@ -18,9 +18,6 @@ use sivi_typst::compile::compile_with_sources;
 use sivi_typst::raw;
 use sivi_typst::{Asset, Compiled, PdfSettings, SiviWorld, UtcTimestamp, export, measure};
 use std::path::{Path, PathBuf};
-
-/// The most characters of generated source a compile error quotes.
-const EXCERPT_CHARS: usize = 80;
 
 /// Where the PDF goes.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -74,35 +71,6 @@ struct Composed<'a> {
     emitted: Emitted,
 }
 
-fn typst_diagnostic(found: &sivi_typst::Diagnostic, source: &str) -> Diagnostic {
-    let mut diagnostic = Diagnostic::new(
-        Code::TypstCompile,
-        format!(
-            "the generated Typst source failed to compile: {}",
-            found.message
-        ),
-    );
-    if let Some(range) = &found.range {
-        let excerpt: String = source
-            .get(range.start..)
-            .unwrap_or("")
-            .chars()
-            .take(EXCERPT_CHARS)
-            .collect();
-        diagnostic = diagnostic.note(format!(
-            "at byte {} of the generated source: `{}`",
-            range.start,
-            excerpt.replace('\n', " ")
-        ));
-    }
-    for hint in &found.hints {
-        diagnostic = diagnostic.note(format!("Typst hints: {hint}"));
-    }
-    diagnostic.help(String::from(
-        "this is a defect of sivi or of the theme; report it with the deck and the theme",
-    ))
-}
-
 /// The warning each code block whose fence names a language the highlighter does not know earns.
 fn language_warnings(deck: &Deck) -> Vec<Diagnostic> {
     let mut found = Vec::new();
@@ -114,26 +82,12 @@ fn language_warnings(deck: &Deck) -> Vec<Diagnostic> {
             let Some(language) = &code.language else {
                 continue;
             };
-            if raw::knows_language(language) {
-                continue;
-            }
-            found.push(
-                Diagnostic::new(
-                    Code::UnknownLanguage,
-                    format!(
-                        "the language `{language}` is not one the highlighter knows, so the code shows without highlighting"
-                    ),
-                )
-                .at(block.span, String::from("this fence names the language"))
-                .help(String::from(
-                    "name a language Typst highlights, or leave the fence bare",
-                ))
-                .on_slide(SlideRef {
-                    number: slide.number,
-                    id: slide.id.clone(),
-                    master: slide.master.clone(),
-                }),
-            );
+            found.extend(lints::language_warning(
+                slide,
+                block.span,
+                language,
+                raw::knows_language(language),
+            ));
         }
     }
     found
@@ -256,10 +210,9 @@ impl Build<'_> {
         let mut world = match SiviWorld::with_fonts(initial, assets, composed.theme.fonts.clone()) {
             Ok(world) => world,
             Err(error) => {
-                self.outcome.diagnostics.push(Diagnostic::new(
-                    Code::Internal,
-                    format!("the compiler's world cannot be built: {error}"),
-                ));
+                self.outcome
+                    .diagnostics
+                    .push(Diagnostic::compiler_world(&error.to_string()));
                 return None;
             }
         };
@@ -284,9 +237,13 @@ impl Build<'_> {
             let mut fatal = false;
             for failure in &errors {
                 if !rejected.reject(composed.bound.bindings(), &composed.emitted, failure) {
-                    self.outcome
-                        .diagnostics
-                        .push(typst_diagnostic(&failure.diagnostic, source));
+                    let found = &failure.diagnostic;
+                    self.outcome.diagnostics.push(Diagnostic::typst_failure(
+                        &found.message,
+                        &found.hints,
+                        source,
+                        found.range.as_ref().map(|range| range.start),
+                    ));
                     fatal = true;
                 }
             }
@@ -305,15 +262,9 @@ impl Build<'_> {
         let measurement = match measure(&compiled.document, &composed.emitted.expected) {
             Ok(measurement) => measurement,
             Err(error) => {
-                self.outcome.diagnostics.push(
-                    Diagnostic::new(
-                        Code::MarkerMissing,
-                        format!("the layout could not be read back: {error}"),
-                    )
-                    .help(String::from(
-                        "this is a defect of sivi; report it with the deck",
-                    )),
-                );
+                self.outcome
+                    .diagnostics
+                    .push(Diagnostic::read_back(&error.to_string()));
                 return None;
             }
         };
@@ -346,10 +297,9 @@ impl Build<'_> {
         let pdf = match export(&judged.compiled.document, &settings) {
             Ok(pdf) => pdf,
             Err(error) => {
-                self.outcome.diagnostics.push(Diagnostic::new(
-                    Code::PdfExport,
-                    format!("the PDF could not be written: {error}"),
-                ));
+                self.outcome
+                    .diagnostics
+                    .push(Diagnostic::pdf_export(&error.to_string()));
                 return;
             }
         };
@@ -357,15 +307,9 @@ impl Build<'_> {
         match &self.request.sink {
             Sink::File(path) => {
                 if let Err(error) = publish::publish(&mut Disk::default(), path, &pdf) {
-                    self.outcome.diagnostics.push(
-                        Diagnostic::new(
-                            Code::Publish,
-                            format!("the output could not be published: {error}"),
-                        )
-                        .help(String::from(
-                            "check that the directory of the output exists and is writable",
-                        )),
-                    );
+                    self.outcome
+                        .diagnostics
+                        .push(Diagnostic::publication(&error.to_string()));
                     return;
                 }
                 self.outcome.product = Some(Product {

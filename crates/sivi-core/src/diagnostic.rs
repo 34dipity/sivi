@@ -2,11 +2,19 @@
 //!
 //! Every renderer, human or JSON, reads the same values, so the codes stay stable across releases.
 
+mod compiler;
+mod font_library;
+mod fonts;
+mod images;
+
 use crate::span::Span;
 use crate::text::Identifier;
+use crate::ui_rules::Verdict;
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+pub use fonts::FaceError;
 
 /// How serious a diagnostic is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -806,12 +814,154 @@ pub fn has_error(diagnostics: &[Diagnostic]) -> bool {
         .any(|diagnostic| diagnostic.severity() == Severity::Error)
 }
 
+/// How many errors and warnings belong to one slide.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SlideCounts {
+    pub errors: usize,
+    pub warnings: usize,
+}
+
+/// Count only diagnostics that refer to a slide.
+#[must_use]
+pub fn counts_by_slide(diagnostics: &[Diagnostic]) -> BTreeMap<usize, SlideCounts> {
+    let mut totals = BTreeMap::<usize, SlideCounts>::new();
+    for diagnostic in diagnostics {
+        if let Some(at) = &diagnostic.slide {
+            let counts = totals.entry(at.number).or_default();
+            match diagnostic.severity() {
+                Severity::Error => counts.errors = counts.errors.saturating_add(1),
+                Severity::Warning => counts.warnings = counts.warnings.saturating_add(1),
+            }
+        }
+    }
+    totals
+}
+
+/// The terminal build accepts warnings.
+#[must_use]
+pub fn build_verdict(diagnostics: &[Diagnostic]) -> Verdict {
+    if has_error(diagnostics) {
+        Verdict::Failed
+    } else {
+        Verdict::Passed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Code, Diagnostic, Severity, has_error};
     use crate::span::Span;
     use alloc::string::String;
     use alloc::vec;
+
+    #[test]
+    fn only_a_unique_nearby_font_family_is_suggested() {
+        let nearby = Diagnostic::unknown_family("Bank", &["Bark", "Shippori"]);
+        assert_eq!(nearby.code, Code::FamilyUnknown);
+        assert_eq!(nearby.helps, ["the closest family is `Bark`"]);
+        assert_eq!(nearby.notes, vec::Vec::<String>::new());
+        let tied = Diagnostic::unknown_family("Bank", &["Bark", "Band"]).used_in_theme_text();
+        assert!(tied.helps[0].contains("sivi fonts list"));
+        assert_eq!(tied.notes, ["the theme sets text in it"]);
+    }
+
+    #[test]
+    fn a_builtin_font_failure_differs_from_a_missing_theme_file() {
+        let broken = Diagnostic::builtin_font_failure(String::from("bad catalog"));
+        assert_eq!(broken.code, Code::Internal);
+        assert_eq!(broken.message, "bad catalog");
+        let missing = Diagnostic::builtin_font("serif.ttf");
+        assert_eq!(missing.code, Code::FontMissing);
+        assert_eq!(
+            missing.message,
+            "the built-in theme names the font file `serif.ttf`, which it cannot carry"
+        );
+    }
+
+    #[test]
+    fn a_deck_image_points_at_its_first_use_and_names_the_expected_format() {
+        use crate::ir::AssetRef;
+        let slide = super::SlideRef {
+            number: 7,
+            id: None,
+            master: None,
+        };
+        let path = AssetRef::new("images/map.png").unwrap();
+        let mismatch = Diagnostic::image_kind(&path);
+        assert_eq!(mismatch.code, Code::ImageKind);
+        assert_eq!(
+            mismatch.message,
+            "the image `images/map.png` is not a png file"
+        );
+        assert!(mismatch.helps[0].contains("jpeg"));
+        assert_eq!(mismatch.clone().at_deck_image(None), mismatch);
+        let span = Span::line(39, 12);
+        let at = mismatch.at_deck_image(Some((span, slide.clone())));
+        assert_eq!(at.slide, Some(slide));
+        assert_eq!(at.primary.unwrap().span, span);
+        let absent = Diagnostic::builtin_image("photo.jpg");
+        assert_eq!(absent.code, Code::ImageMissing);
+        assert!(absent.message.contains("`photo.jpg`"));
+    }
+
+    #[test]
+    fn a_compile_failure_quotes_characters_at_a_byte_offset_before_the_hints() {
+        use alloc::format;
+        let excerpt = "語".repeat(78);
+        let source = format!("国A\n{excerpt}X");
+        let hints = [String::from("first"), String::from("second")];
+        let failure = Diagnostic::typst_failure("bad call", &hints, &source, Some(3));
+        assert_eq!(failure.code, Code::TypstCompile);
+        assert_eq!(
+            failure.message,
+            "the generated Typst source failed to compile: bad call"
+        );
+        assert_eq!(
+            failure.notes,
+            [
+                format!("at byte 3 of the generated source: `A {excerpt}`"),
+                String::from("Typst hints: first"),
+                String::from("Typst hints: second"),
+            ]
+        );
+        assert_eq!(
+            failure.helps,
+            ["this is a defect of sivi or of the theme; report it with the deck and the theme"]
+        );
+        let missing = Diagnostic::typst_failure("failed", &[], &source, None);
+        assert_eq!(missing.notes, vec::Vec::<String>::new());
+        let split = Diagnostic::typst_failure("failed", &[], &source, Some(1));
+        assert_eq!(split.notes, ["at byte 1 of the generated source: ``"]);
+    }
+
+    #[test]
+    fn the_verdict_counts_global_errors_but_slide_totals_do_not() {
+        use super::{SlideRef, build_verdict, counts_by_slide};
+        use crate::ui_rules::Verdict;
+        let at = |number| SlideRef {
+            number,
+            id: None,
+            master: None,
+        };
+        let warning = Diagnostic::new(Code::EmptySlide, String::new()).on_slide(at(2));
+        let error = Diagnostic::new(Code::UnknownMaster, String::new()).on_slide(at(5));
+        let global = Diagnostic::new(Code::Internal, String::new());
+        assert_eq!(
+            build_verdict(core::slice::from_ref(&warning)),
+            Verdict::Passed
+        );
+        let global_only = [warning.clone(), global];
+        assert_eq!(build_verdict(&global_only), Verdict::Failed);
+        assert_eq!(counts_by_slide(&global_only).len(), 1);
+        let mixed = [warning.clone(), error, warning];
+        assert_eq!(build_verdict(&mixed), Verdict::Failed);
+        let totals = counts_by_slide(&mixed);
+        assert_eq!(totals.len(), 2);
+        let second = totals.get(&2).unwrap();
+        let fifth = totals.get(&5).unwrap();
+        assert_eq!((second.errors, second.warnings), (0, 2));
+        assert_eq!((fifth.errors, fifth.warnings), (1, 0));
+    }
 
     #[test]
     fn source_order_uses_only_the_primary_start_and_keeps_ties() {

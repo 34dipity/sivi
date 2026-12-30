@@ -30,6 +30,28 @@ fn first_east_asian(deck: &Deck) -> Option<(&Slide, &Block)> {
     })
 }
 
+/// Report an unknown code language at the fence.
+#[must_use]
+pub fn language_warning(
+    slide: &Slide,
+    fence: Span,
+    language: &str,
+    known: bool,
+) -> Option<Diagnostic> {
+    if known {
+        return None;
+    }
+    Some(
+        Diagnostic::new(
+            Code::UnknownLanguage,
+            format!("the language `{language}` is not one the highlighter knows, so the code shows without highlighting"),
+        )
+        .at(fence, String::from("this fence names the language"))
+        .help(String::from("name a language Typst highlights, or leave the fence bare"))
+        .on_slide(reference(slide)),
+    )
+}
+
 /// The warnings the head and the script of a deck earn.
 #[must_use]
 pub fn deck_warnings(deck: &Deck) -> Vec<Diagnostic> {
@@ -101,6 +123,23 @@ mod tests {
 
     fn codes(deck: &Deck) -> Vec<Code> {
         deck_warnings(deck).iter().map(|found| found.code).collect()
+    }
+
+    #[test]
+    fn only_an_unknown_code_language_marks_the_fence_and_its_slide() {
+        let slide = Slide::with_blocks(7, Vec::new());
+        let fence = Span::line(16, 9);
+        let warning = |known| super::language_warning(&slide, fence, "lang", known);
+        assert_eq!(warning(true), None);
+        let diagnostic = warning(false).unwrap();
+        assert_eq!(diagnostic.code, Code::UnknownLanguage);
+        assert!(diagnostic.message.contains("`lang`"));
+        assert_eq!(diagnostic.slide, Some(super::reference(&slide)));
+        assert_eq!(diagnostic.primary.map(|label| label.span), Some(fence));
+        assert_eq!(
+            diagnostic.helps,
+            ["name a language Typst highlights, or leave the fence bare"]
+        );
     }
 
     #[test]

@@ -9,10 +9,10 @@ use crate::args::{Environment, FontsCommand, Rendering};
 use crate::build::{self, Judged, Outcome, Sink};
 use crate::cli::{BuildSettings, Run, SUCCESS_EXIT_CODE, USAGE_EXIT_CODE, default_output};
 use crate::library;
-use sivi_core::diagnostic::{Diagnostic, Severity, has_error};
+use sivi_core::diagnostic::{Diagnostic, build_verdict, counts_by_slide};
 use sivi_core::ir::{BlockBody, Deck, plain_text};
 use sivi_core::mosaic::Raster;
-use sivi_core::ui_rules::{Action, Effect, Event, Message, Picker, Screen, State, Verdict, step};
+use sivi_core::ui_rules::{Action, Effect, Event, Message, Picker, Screen, State, step};
 use sivi_typst::render;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -118,6 +118,7 @@ fn slide_rows(deck: Option<&Deck>, diagnostics: &[Diagnostic]) -> Vec<SlideRow> 
     let Some(deck) = deck else {
         return Vec::new();
     };
+    let totals = counts_by_slide(diagnostics);
     deck.slides
         .iter()
         .map(|slide| {
@@ -126,25 +127,13 @@ fn slide_rows(deck: Option<&Deck>, diagnostics: &[Diagnostic]) -> Vec<SlideRow> 
                 .as_ref()
                 .or(deck.head.default_master.as_ref())
                 .map_or_else(String::new, |name| String::from(name.as_str()));
-            let on_slide = diagnostics.iter().filter(|diagnostic| {
-                diagnostic
-                    .slide
-                    .as_ref()
-                    .is_some_and(|at| at.number == slide.number)
-            });
-            let (mut errors, mut warnings): (usize, usize) = (0, 0);
-            for diagnostic in on_slide {
-                match diagnostic.severity() {
-                    Severity::Error => errors = errors.saturating_add(1),
-                    Severity::Warning => warnings = warnings.saturating_add(1),
-                }
-            }
+            let counts = totals.get(&slide.number).copied().unwrap_or_default();
             SlideRow {
                 number: slide.number,
                 master,
                 title: title_of(slide),
-                errors,
-                warnings,
+                errors: counts.errors,
+                warnings: counts.warnings,
             }
         })
         .collect()
@@ -310,11 +299,7 @@ impl App {
         match signal {
             Signal::Changed => self.event(Event::FileChanged),
             Signal::Done(done) => {
-                let verdict = if has_error(&done.outcome.diagnostics) {
-                    Verdict::Failed
-                } else {
-                    Verdict::Passed
-                };
+                let verdict = build_verdict(&done.outcome.diagnostics);
                 self.slides = done.slides;
                 self.machine.slides = self.slides.len();
                 self.outcome = Some(done.outcome);
@@ -860,7 +845,7 @@ path = "bay.svg"
         let (invalid, measured, ..) = for_preview(&request);
         assert!(measured.is_none());
         assert!(invalid.product.is_none());
-        assert!(super::has_error(&invalid.diagnostics));
+        assert!(sivi_core::diagnostic::has_error(&invalid.diagnostics));
     }
 
     #[test]
@@ -885,8 +870,9 @@ path = "bay.svg"
 
     #[test]
     fn a_failed_rebuild_keeps_the_kitty_placement_until_the_screen_clears() {
-        use super::{Action, App, Effect, Event, Key, Message, Protocol, Shown, Verdict, step};
+        use super::{Action, App, Effect, Event, Key, Message, Protocol, Shown, step};
         use ratatui::layout::Rect;
+        use sivi_core::ui_rules::Verdict;
 
         let dir = tempfile::tempdir().unwrap();
         let deck = dir.path().join("deck.md");

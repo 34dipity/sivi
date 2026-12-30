@@ -1,21 +1,16 @@
 //! Faces and line heights for the theme check.
 
-use sivi_core::diagnostic::{Code, Diagnostic};
+use sivi_core::diagnostic::Diagnostic;
 use sivi_core::length::Length;
-use sivi_core::theme::{FontStack, Mark, StyleName, TextStyle, Theme, Thousandths};
-use sivi_core::theme_rules::samples_fit;
+use sivi_core::theme::{FontStack, Mark, StyleName, TextStyle, Theme};
 use sivi_theme::faces::{self, Face, FaceError};
 use sivi_typst::fonts::{BUNDLED, LoadedFonts};
 use std::collections::HashSet;
 
-/// Why a font file could not be read as a face, for a person.
+/// The reason a font reader rejected a face.
 #[must_use]
 pub const fn face_error(error: FaceError) -> &'static str {
-    match error {
-        FaceError::Unreadable => "not a font file",
-        FaceError::NoFamily => "a font file that names no family",
-        FaceError::Weight => "a font file whose weight lies outside 100 to 900",
-    }
+    error.reason()
 }
 
 /// The faces of the bundled fonts.
@@ -26,10 +21,7 @@ pub const fn face_error(error: FaceError) -> &'static str {
 pub fn bundled_faces() -> Result<Vec<Face>, String> {
     BUNDLED
         .iter()
-        .map(|font| {
-            faces::face(font.bytes)
-                .map_err(|error| format!("the bundled font {} is {}", font.file, face_error(error)))
-        })
+        .map(|font| faces::face(font.bytes).map_err(|error| error.bundled_file(font.file)))
         .collect()
 }
 
@@ -101,29 +93,7 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
                 }
             }
         }
-        if !samples_fit(pitch, &samples) {
-            let description = if families.is_empty() {
-                String::from("no family provides a sample")
-            } else {
-                let names = families.into_iter().collect::<Vec<_>>().join(", ");
-                format!("the sample uses {names}")
-            };
-            errors.push(
-                Diagnostic::new(
-                    Code::LineHeightBelowFace,
-                    format!("the line pitch of `{name}` is too small"),
-                )
-                .note(String::from(
-                    "the pitch must fit one em, the ÉÅÇgj国 sample across the font families, and any solid inline background",
-                ))
-                .note(description)
-                .help(String::from(if samples_fit(Thousandths::ONE, &samples) {
-                    "set `line_height` to at least 1 in the theme"
-                } else {
-                    "raise `line_height` in the theme"
-                })),
-            );
-        }
+        errors.extend(Diagnostic::line_pitch(&name, pitch, &samples, &families));
     };
     let background = solid_box(&theme.inline);
     for (name, style) in &theme.text {
@@ -168,7 +138,7 @@ mod tests {
         let check = |style: &InlineStyles, bounds, height| {
             let mut sample = vec![bounds];
             sample.extend(super::solid_box(style));
-            super::samples_fit(Thousandths(height), &sample)
+            sivi_core::theme_rules::samples_fit(Thousandths(height), &sample)
         };
         assert!(check(&styles, (-200, 800, 1000), 1000));
         let marks: [fn(&mut InlineStyles) -> &mut Mark; 5] = [

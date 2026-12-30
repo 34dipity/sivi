@@ -2,7 +2,7 @@
 
 use crate::io;
 use sivi_core::bind::BoundSlide;
-use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
+use sivi_core::diagnostic::{Diagnostic, SlideRef, has_error};
 use sivi_core::emit::{AssetOrigin, AssetUse};
 use sivi_core::ir::{AssetRef, BlockBody, Deck, Slide};
 use sivi_core::protocol::SlideIndex;
@@ -73,12 +73,7 @@ fn site<'a>(
 }
 
 fn located(diagnostic: Diagnostic, site: Option<(Span, SlideRef)>) -> Box<Diagnostic> {
-    Box::new(match site {
-        Some((span, slide)) => diagnostic
-            .at(span, String::from("this image names the file"))
-            .on_slide(slide),
-        None => diagnostic,
-    })
+    Box::new(diagnostic.at_deck_image(site))
 }
 
 fn read_error(error: &io::ReadError, name: &str, source: Source) -> Diagnostic {
@@ -96,37 +91,18 @@ fn deck_image(
     let bytes = io::read(&path)
         .map_err(|error| located(read_error(&error, name, Source::Deck), site.clone()))?;
     if !kind_matches(reference.extension(), &bytes) {
-        return Err(located(
-            Diagnostic::new(
-                Code::ImageKind,
-                format!(
-                    "the image `{}` is not a {} file",
-                    reference.as_str(),
-                    reference.extension()
-                ),
-            )
-            .help(String::from(
-                "name the file by the kind it holds: png, jpg, jpeg, or svg",
-            )),
-            site,
-        ));
+        return Err(located(Diagnostic::image_kind(reference), site));
     }
     Ok(bytes)
 }
 
 fn theme_image(theme_dir: Option<&Path>, path: &str) -> Result<Vec<u8>, Box<Diagnostic>> {
     let Some(dir) = theme_dir else {
-        return Err(Box::new(Diagnostic::new(
-            Code::ImageMissing,
-            format!("the built-in theme names the image `{path}`, which it cannot carry"),
-        )));
+        return Err(Box::new(Diagnostic::builtin_image(path)));
     };
     let full = dir.join(path);
-    io::read(&full).map_err(|error| {
-        Box::new(
-            read_error(&error, path, Source::Theme).note(String::from("the theme names the image")),
-        )
-    })
+    io::read(&full)
+        .map_err(|error| Box::new(read_error(&error, path, Source::Theme).at_theme_image(None)))
 }
 
 fn load_one<'a>(
@@ -199,32 +175,22 @@ impl Placed {
                 .filter(|other| SiviWorld::same_file(&used.path, &other.path))
                 .map(|other| other.origin.clone()),
         );
-        let (name, location) = match &used.origin {
-            AssetOrigin::Deck(path) => (
-                path.as_str(),
-                site(slides.iter().map(BoundSlide::source), path),
-            ),
-            AssetOrigin::Theme(path) => (path.as_str(), None),
-        };
-        let mut diagnostic = Diagnostic::new(
-            Code::ImageUnreadable,
-            format!("cannot decode the image `{name}`"),
-        )
-        .note(error.message.trim().to_owned())
-        .help(String::from("repair the image or replace the file"));
-        if let AssetOrigin::Theme(file) = &used.origin {
-            diagnostic = diagnostic.note(String::from("the theme names the image"));
-            if let Some(slide) = slides.iter().find(|slide| {
-                slide
-                    .master()
-                    .decor
-                    .iter()
-                    .any(|item| matches!(item, Decor::Image { path, .. } if path == file))
-            }) {
-                diagnostic = diagnostic.on_slide(reference(slide.source()));
+        let diagnostic = match &used.origin {
+            AssetOrigin::Deck(path) => Diagnostic::image_decode(path.as_str(), &error.message)
+                .at_deck_image(site(slides.iter().map(BoundSlide::source), path)),
+            AssetOrigin::Theme(file) => {
+                let slide = slides.iter().find(|slide| {
+                    slide
+                        .master()
+                        .decor
+                        .iter()
+                        .any(|item| matches!(item, Decor::Image { path, .. } if path == file))
+                });
+                Diagnostic::image_decode(file, &error.message)
+                    .at_theme_image(slide.map(|found| reference(found.source())))
             }
-        }
-        self.diagnostics.push(*located(diagnostic, location));
+        };
+        self.diagnostics.push(diagnostic);
         true
     }
 

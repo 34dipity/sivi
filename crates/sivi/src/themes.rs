@@ -3,10 +3,10 @@
 use crate::args::{Format, Rendering};
 use crate::cli::{INTERNAL_EXIT_CODE, Run, SUCCESS_EXIT_CODE};
 use crate::digest::sha256_hex;
-use crate::fonts::{self, face_error};
+use crate::fonts;
 use crate::io;
 use crate::library;
-use sivi_core::diagnostic::{Code, Diagnostic, has_error};
+use sivi_core::diagnostic::{Diagnostic, has_error};
 use sivi_core::text::ThemeRef;
 use sivi_core::theme::{FamilyName, FontFile, Theme};
 use sivi_theme::faces::{self, Face};
@@ -183,43 +183,15 @@ fn font(dir: &Path, file: &FontFile, loaded: &mut LoadedTheme) -> Option<Diagnos
         }
     };
     let digest = sha256_hex(&[&bytes]);
-    if digest != file.sha256.as_str() {
-        return Some(
-            Diagnostic::new(
-                Code::FontDigest,
-                format!(
-                    "the font file `{}` does not match the `sha256` the theme declares",
-                    file.path
-                ),
-            )
-            .note(format!("the file's digest is {digest}"))
-            .help(String::from(
-                "write the digest of the file you ship, as `shasum -a 256` prints it",
-            )),
-        );
+    if let Some(error) = Diagnostic::declared_digest(file, &digest) {
+        return Some(error);
     }
     let face = match faces::face(&bytes) {
         Ok(face) => face,
-        Err(error) => {
-            return Some(Diagnostic::new(
-                Code::FontUnreadable,
-                format!("the font file `{}` is {}", file.path, face_error(error)),
-            ));
-        }
+        Err(error) => return Some(error.declared_file(&file.path)),
     };
-    if face.family != file.family {
-        return Some(
-            Diagnostic::new(
-                Code::FamilyMismatch,
-                format!(
-                    "the font file `{}` names the family `{}`, not `{}`",
-                    file.path, face.family, file.family
-                ),
-            )
-            .help(String::from(
-                "set `family` to the name the file carries, which the theme's styles then use",
-            )),
-        );
+    if let Some(error) = Diagnostic::declared_family(file, &face.family) {
+        return Some(error);
     }
     loaded.faces.push(face);
     loaded.fonts.push(bytes);
@@ -262,7 +234,7 @@ fn catalog_fonts(loaded: &mut LoadedTheme, fonts_dir: Option<&Path>) -> CatalogF
         Err(message) => {
             found
                 .diagnostics
-                .push(Diagnostic::new(Code::Internal, message));
+                .push(Diagnostic::builtin_font_failure(message));
             return found;
         }
     };
@@ -280,8 +252,7 @@ fn catalog_fonts(loaded: &mut LoadedTheme, fonts_dir: Option<&Path>) -> CatalogF
         }
         let Some(entry) = catalog.family(family.as_str()) else {
             found.diagnostics.push(
-                library::unknown_family(family.as_str(), catalog, &bundled)
-                    .note(String::from("the theme sets text in it")),
+                library::unknown_family(family.as_str(), catalog, &bundled).used_in_theme_text(),
             );
             found.absent.push(family);
             continue;
@@ -299,14 +270,7 @@ fn catalog_fonts(loaded: &mut LoadedTheme, fonts_dir: Option<&Path>) -> CatalogF
                             loaded.faces.push(face);
                             loaded.fonts.push(bytes);
                         }
-                        Err(error) => found.diagnostics.push(Diagnostic::new(
-                            Code::FontUnreadable,
-                            format!(
-                                "an installed file of `{}` is {}",
-                                entry.name,
-                                face_error(error)
-                            ),
-                        )),
+                        Err(error) => found.diagnostics.push(error.installed_file(&entry.name)),
                     }
                 }
             }
@@ -360,7 +324,7 @@ pub fn inspect(
     let parsed = sivi_theme::parse(&text).and_then(|theme| {
         fonts::bundled_faces()
             .map(|faces| (theme, faces))
-            .map_err(|message| vec![Diagnostic::new(Code::Internal, message)])
+            .map_err(|message| vec![Diagnostic::builtin_font_failure(message)])
     });
     let (theme, faces) = match parsed {
         Ok(pair) => pair,
@@ -384,13 +348,7 @@ pub fn inspect(
     let files = loaded.theme.fonts.clone();
     for file in &files {
         let Some(theme_dir) = loaded.dir.clone() else {
-            diagnostics.push(Diagnostic::new(
-                Code::FontMissing,
-                format!(
-                    "the built-in theme names the font file `{}`, which it cannot carry",
-                    file.path
-                ),
-            ));
+            diagnostics.push(Diagnostic::builtin_font(&file.path));
             continue;
         };
         if let Some(diagnostic) = font(&theme_dir, file, &mut loaded) {

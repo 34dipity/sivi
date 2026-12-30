@@ -248,6 +248,84 @@ fn members(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+#[derive(Default)]
+struct Constructors {
+    lines: Vec<usize>,
+}
+
+fn test_item(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        attr.path().is_ident("test")
+            || (attr.path().is_ident("cfg")
+                && attr.parse_args::<syn::Ident>().is_ok_and(|id| id == "test"))
+    })
+}
+
+impl Visit<'_> for Constructors {
+    fn visit_item_mod(&mut self, module: &syn::ItemMod) {
+        if !test_item(&module.attrs) {
+            syn::visit::visit_item_mod(self, module);
+        }
+    }
+
+    fn visit_item_fn(&mut self, function: &syn::ItemFn) {
+        if !test_item(&function.attrs) {
+            syn::visit::visit_item_fn(self, function);
+        }
+    }
+
+    fn visit_path(&mut self, path: &syn::Path) {
+        let mut parts = path.segments.iter().rev();
+        if let (Some(method), Some(ty)) = (parts.next(), parts.next())
+            && method.ident == "new"
+            && ty.ident == "Diagnostic"
+        {
+            self.lines.push(ty.ident.span().start().line);
+        }
+        syn::visit::visit_path(self, path);
+    }
+
+    fn visit_expr_struct(&mut self, value: &syn::ExprStruct) {
+        if let Some(ty) = value.path.segments.last()
+            && ty.ident == "Diagnostic"
+        {
+            self.lines.push(ty.ident.span().start().line);
+        }
+        syn::visit::visit_expr_struct(self, value);
+    }
+
+    fn visit_macro(&mut self, mac: &syn::Macro) {
+        type Arguments = syn::punctuated::Punctuated<syn::Expr, syn::Token![,]>;
+        type Repeat = syn::punctuated::Punctuated<syn::Expr, syn::Token![;]>;
+        if let Ok(expressions) = mac.parse_body_with(Arguments::parse_terminated) {
+            for expression in expressions {
+                self.visit_expr(&expression);
+            }
+        } else if let Ok(expressions) = mac.parse_body_with(Repeat::parse_terminated) {
+            for expression in expressions {
+                self.visit_expr(&expression);
+            }
+        }
+    }
+}
+
+fn diagnostic_findings(root: &Path, findings: &mut Vec<String>) -> Result<()> {
+    for path in fs::files_with_suffix(&root.join("crates/sivi/src"), ".rs")? {
+        let mut constructors = Constructors::default();
+        let file = syn::parse_file(&fs::read_to_string(&path)?)?;
+        if !test_item(&file.attrs) {
+            constructors.visit_file(&file);
+        }
+        for line in constructors.lines {
+            findings.push(format!(
+                "{}:{line}: construct diagnostics in the core",
+                portable(path.strip_prefix(root)?)
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn core_findings(root: &Path, findings: &mut Vec<String>) -> Result<()> {
     let core = root.join(CORE);
     let manifest = fs::read_to_string(&core.join("Cargo.toml"))?;
@@ -380,6 +458,7 @@ pub fn findings(root: &Path) -> Result<Vec<String>> {
     rule_findings(root, &mut findings)?;
     step_findings(root, &mut findings)?;
     edge_findings(root, &mut findings)?;
+    diagnostic_findings(root, &mut findings)?;
     Ok(findings)
 }
 
@@ -508,6 +587,61 @@ mod tests {
         assert_eq!(found.probes, ["proofs::rejects_a_false_claim"]);
         assert!(super::is_probe("proofs::rejects_a_false_claim"));
         assert!(!super::is_probe("proofs::fits"));
+    }
+
+    #[test]
+    fn the_shell_can_create_a_diagnostic_only_in_a_test() {
+        let root = tempfile::tempdir().unwrap();
+        clean_checkout(root.path());
+        let baseline = findings(root.path()).unwrap();
+        let path = root.path().join("crates/sivi/src/lib.rs");
+        let fixtures = r#"
+#[cfg(test)]
+mod tests { fn example() { Diagnostic::new(code, reason); } }
+#[test]
+fn example() { Diagnostic::new(code, reason); }
+fn check() {
+    let text = "Diagnostic::new";
+    Diagnostic::typst_warning(message, hints);
+}
+"#;
+        fs::write(&path, fixtures.as_bytes()).unwrap();
+        assert_eq!(findings(root.path()).unwrap(), baseline);
+        let mut expected = baseline;
+        expected.push(String::from(
+            "crates/sivi/src/lib.rs:1: construct diagnostics in the core",
+        ));
+        for body in [
+            "Diagnostic::new(code, reason)",
+            "crate::diagnostic::Diagnostic::new(code, reason)",
+            "vec![Diagnostic::new(code, reason)]",
+            "vec![Diagnostic::new(code, reason); 2]",
+            "Diagnostic { code, message, ..base }",
+        ] {
+            let source = format!("fn check() {{ {body}; }}");
+            fs::write(&path, source.as_bytes()).unwrap();
+            assert_eq!(findings(root.path()).unwrap(), expected, "{body}");
+        }
+    }
+
+    #[test]
+    fn the_terminal_leaves_the_verdict_and_severity_to_the_core() {
+        use syn::visit::Visit;
+        struct Decisions;
+        impl Visit<'_> for Decisions {
+            fn visit_path(&mut self, path: &syn::Path) {
+                if let Some(ty) = path.segments.iter().rev().nth(1) {
+                    assert!(ty.ident != "Verdict" && ty.ident != "Severity");
+                }
+                syn::visit::visit_path(self, path);
+            }
+        }
+        let source = include_str!("../../crates/sivi/src/ui/app.rs");
+        for item in syn::parse_file(source).unwrap().items {
+            if !matches!(&item, syn::Item::Mod(module) if module.ident == "tests") {
+                Decisions.visit_item(&item);
+            }
+        }
     }
 
     #[test]
