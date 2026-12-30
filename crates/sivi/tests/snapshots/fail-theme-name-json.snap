@@ -1,0 +1,5 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::json(&outcome.diagnostics, &sources, outcome.product.as_ref())"
+---
+{"deck":"../../fixtures/decks/fail-theme-name/deck.md","diagnostics":[{"code":"E0514","doc":"docs/diagnostics.md#e0514","helps":["the built-in themes are `plain`, `blank`, `editorial`, `studio`","for a custom theme, name a directory with `theme.toml`"],"message":"no built-in theme is named `absent`","notes":[],"severity":"error","slide":null,"spans":[{"end":{"column":13,"line":2},"file":"../../fixtures/decks/fail-theme-name/deck.md","primary":true,"start":{"column":8,"line":2},"text":"the deck selects the theme here"}]}],"format":"sivi.diagnostics","output":null,"version":1}
