@@ -151,7 +151,7 @@ pub enum Code {
     FamilyUnknown,
     /// E0610: a catalog family the theme sets text in that is not installed.
     FontNotInstalled,
-    /// E0901: the generated Typst source failed to compile.
+    /// E0901: Typst failed to compile the generated source or the layout failed to converge.
     TypstCompile,
     /// E0902: a marker or a box missing or malformed, or an item outside every box.
     MarkerMissing,
@@ -185,11 +185,13 @@ pub enum Code {
     VividPaper,
     /// W0505: a slot over a backdrop whose image has no scrim, so its text may read poorly on the image.
     BareBackdrop,
+    /// W0901: Typst produced a document with a warning.
+    TypstWarning,
 }
 
 impl Code {
     /// Every code, in the order of the catalog.
-    pub const ALL: [Self; 82] = [
+    pub const ALL: [Self; 83] = [
         Self::Internal,
         Self::NotUtf8,
         Self::UnclosedFrontMatter,
@@ -272,6 +274,7 @@ impl Code {
         Self::ManyHues,
         Self::VividPaper,
         Self::BareBackdrop,
+        Self::TypstWarning,
     ];
 
     /// The stable code, such as `E0401`.
@@ -360,6 +363,7 @@ impl Code {
             Self::ManyHues => "W0503",
             Self::VividPaper => "W0504",
             Self::BareBackdrop => "W0505",
+            Self::TypstWarning => "W0901",
         }
     }
 
@@ -438,6 +442,21 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    /// Typst 0.15.1 identifies unstable layout by a summary followed by detailed warnings.
+    #[must_use]
+    pub fn typst_warning(message: &str, hints: &[String]) -> Self {
+        const UNSTABLE_LAYOUT: &str = "document did not converge within five attempts";
+        let mut diagnostic = if message == UNSTABLE_LAYOUT {
+            Self::new(Code::TypstCompile, String::from(message)).help(String::from(
+                "report the layout failure with the deck and theme",
+            ))
+        } else {
+            Self::new(Code::TypstWarning, String::from(message))
+        };
+        diagnostic.notes.extend_from_slice(hints);
+        diagnostic
+    }
+
     /// A diagnostic with its code and message and nothing else yet.
     #[must_use]
     pub const fn new(code: Code, message: String) -> Self {

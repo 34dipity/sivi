@@ -252,7 +252,9 @@ impl Build<'_> {
                         compiled
                             .warnings
                             .iter()
-                            .map(|warning| typst_diagnostic(warning, source))
+                            .map(|warning| {
+                                Diagnostic::typst_warning(&warning.message, &warning.hints)
+                            })
                             .collect(),
                     )?;
                     return Some((compiled, ident));
