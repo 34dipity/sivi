@@ -885,13 +885,15 @@ path = "bay.svg"
 
     #[test]
     fn a_failed_rebuild_keeps_the_kitty_placement_until_the_screen_clears() {
-        use super::{App, Done, Key, Outcome, Protocol, Shown};
+        use super::{Action, App, Effect, Event, Key, Message, Protocol, Shown, Verdict, step};
         use ratatui::layout::Rect;
 
         let dir = tempfile::tempdir().unwrap();
         let deck = dir.path().join("deck.md");
         let env = Environment::default();
         let settings = BuildSettings::read(&env).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        build_in_thread(deck.clone(), None, settings.clone(), sender);
         let mut app = App::new(deck, &env, Protocol::Kitty, settings);
         let frame = Rect::new(0, 0, 100, 60);
         let shown = Shown {
@@ -902,14 +904,12 @@ path = "bay.svg"
         app.shown = Some(shown);
         app.kept = Some(frame);
         app.sent.insert(shown.page);
-        app.signal(Signal::Done(Box::new(Done {
-            outcome: Outcome {
-                failure: Some(String::from("could not read the deck")),
-                ..Outcome::default()
-            },
-            judged: None,
-            slides: Vec::new(),
-        })));
+        app.machine.last = Some(Verdict::Passed);
+        app.signal(receiver.recv().unwrap());
+        assert_eq!(app.machine.last, Some(Verdict::Failed));
+        assert!(app.judged.is_none());
+        let request = step(app.machine, Event::Key(Action::OpenPdf));
+        assert_eq!(request.effect, Some(Effect::Note(Message::NothingToOpen)));
         assert_eq!(app.shown, Some(shown));
         assert_eq!(app.kept, Some(frame));
         assert_eq!(app.sent.len(), 0);
