@@ -74,7 +74,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0608](#e0608) | error | `FamilyMismatch` | a font whose family name differs from the theme's |
 | [E0609](#e0609) | error | `FamilyUnknown` | a font family that is neither bundled, declared by the theme, nor in the catalog |
 | [E0610](#e0610) | error | `FontNotInstalled` | a catalog family the theme sets text in that is not installed |
-| [E0901](#e0901) | error | `TypstCompile` | the generated Typst source failed to compile |
+| [E0901](#e0901) | error | `TypstCompile` | Typst failed to compile the generated source or the layout failed to converge |
 | [E0902](#e0902) | error | `MarkerMissing` | a marker or a box missing or malformed, or an item outside every box |
 | [E0903](#e0903) | error | `OracleDisagreement` | a frame that differs from its measure or a baseline, shape, or picture outside its box |
 | [E0904](#e0904) | error | `PdfExport` | the PDF export failed |
@@ -91,6 +91,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [W0503](#w0503) | warning | `ManyHues` | more than three hue families among the theme's colors |
 | [W0504](#w0504) | warning | `VividPaper` | a paper whose chroma tints every slide |
 | [W0505](#w0505) | warning | `BareBackdrop` | a slot over a backdrop whose image has no scrim, so its text may read poorly on the image |
+| [W0901](#w0901) | warning | `TypstWarning` | Typst produced a document with a warning |
 
 ## E0001
 
@@ -420,7 +421,7 @@ A catalog family the theme sets text in that is not installed.
 ## E0901
 
 `TypstCompile`, an error.
-The generated Typst source failed to compile.
+Typst failed to compile the generated source or the layout failed to converge.
 
 ## E0902
 
@@ -501,3 +502,8 @@ A paper whose chroma tints every slide.
 
 `BareBackdrop`, a warning.
 A slot over a backdrop whose image has no scrim, so its text may read poorly on the image.
+
+## W0901
+
+`TypstWarning`, a warning.
+Typst produced a document with a warning.

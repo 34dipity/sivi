@@ -140,6 +140,17 @@ Only ink outside the sample can trigger an error at the top or bottom of a slot.
 `World::today` returns `None`, so a theme that asks for the date fails to compile.
 The font book holds only the bundled fonts and the theme's font files.
 
+## Compiler warnings
+
+Typst 0.15.1 reports unstable layout with the summary `document did not converge within five attempts`.
+The compiler returns a document in that case, but the positions can change on another pass.
+The [diagnostic catalog](../../crates/sivi-core/src/diagnostic.rs) assigns `E0901` to the summary and `W0901` to the details and other compiler warnings.
+
+The [command tests](../../crates/sivi/tests/cli.rs) check both paths.
+`only_the_convergence_summary_earns_the_internal_exit_status` makes a label appear on one pass and disappear on the following pass.
+`a_typst_warning_keeps_the_page_and_its_compiler_hints` checks an SVG with a `foreignObject` element.
+The page remains available, and `--deny-warnings` changes the exit status from 0 to 1.
+
 ## Known limits of the pinned Typst
 
 Typst uses ICU4X to break lines according to Unicode Standard Annex #14.
