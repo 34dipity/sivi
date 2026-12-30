@@ -1,7 +1,8 @@
 # The deck format
 
-A deck is one UTF-8 file, `deck.md`, of at most four mebibytes and at most one thousand slides.
-It holds content only; every look comes from the theme.
+Write the deck in a single UTF-8 file named `deck.md`.
+A deck holds up to 1,000 slides and four mebibytes of text.
+The deck supplies the content and the theme sets the appearance.
 
 ## Grammar
 
@@ -25,24 +26,34 @@ Line and column numbers start at one.
 JSON diagnostics count columns in bytes.
 The terminal counts characters.
 
-A line that is exactly `---` with optional trailing blanks is a fence.
-A line with up to three leading spaces and three or more backticks or tildes opens a fenced code block, and a fence inside it is content.
+A line containing only `---` and optional trailing blanks forms a fence.
+Three or more backticks or tildes after up to three spaces open a fenced code block.
+Inside the block, `---` counts as content.
 A `---` that follows a text line without a blank line reports `E0204`, since CommonMark would read a heading underline.
 A deck whose first line is `---` opens its head there, and the head holds only `key: value` lines until its closing fence.
-A slide starts with front matter when `key: value` lines follow the head's fence or a separator and a fence closes them; lines that start with a slide key and never close report `E0102`.
-Front matter lines are replaced by spaces of the same width before the slide is parsed, so every position the parser reports is a position of the deck.
+Slide front matter starts after the head's closing fence or a separator.
+A fence closes the `key: value` lines.
+A slide key without a closing fence triggers `E0102`.
+The scanner replaces front matter with spaces of equal width so the parser reports positions in the original deck.
 
 ## Keys
 
-| Where | Key | Value |
-| --- | --- | --- |
-| head | `theme` | a built-in theme, `plain`, `blank`, `editorial`, or `studio`, or a relative path with a slash to a theme directory |
-| head | `default_master` | an identifier: a lowercase letter, then up to thirty-one lowercase letters, digits, or dashes |
-| head | `title`, `author` | one to two hundred characters |
-| head | `date` | `YYYY-MM-DD` |
-| head | `lang` | `[a-z]{2,3}(-[A-Z]{2})?`; `ja`, `zh`, and `ko` lay text out as East Asian |
-| slide | `master` | an identifier; required unless the head sets `default_master` |
-| slide | `id` | an identifier, unique in the deck, which `[text](#id)` links reach |
+The deck head sets the theme and metadata.
+For `theme`, use `plain`, `blank`, `editorial`, `studio`, or a relative directory path with a slash.
+An unknown name triggers [E0514](../diagnostics.md#e0514).
+A directory without `theme.toml` triggers [E0515](../diagnostics.md#e0515).
+Both errors point to the selected value.
+A [command-line override](cli.md) replaces the deck's choice and leaves its range out of the error.
+
+Set `title` and `author` to strings of 1 to 200 characters each.
+Write `date` as `YYYY-MM-DD`.
+Use `[a-z]{2,3}(-[A-Z]{2})?` for `lang`.
+The primary tags `ja`, `zh`, and `ko` select East Asian layout.
+
+Give each slide a `master` unless the head sets `default_master`.
+Both keys take an identifier.
+Start with a lowercase letter and add up to 31 lowercase letters, digits, or dashes.
+A slide can also set `id` to a unique identifier for links such as `[text](#id)`.
 
 An unknown key or a key in the wrong place reports `E0104`, a value outside its grammar `E0105`, a repeated key `E0106`, and a repeated slide id `E0107`.
 
@@ -69,26 +80,55 @@ A theme can display the deck date on a slide.
 
 ## Content
 
-| Markdown | Reading | Refusal |
-| --- | --- | --- |
-| `#` | the slide's title, as the first block only | `E0307` for a misplaced title or a missing title slot |
-| `##` | labels the next section | `E0305` when the master has no more sections |
-| `###` and deeper, `===` or `---` underlines, empty headings or items | refused | `E0205`, `E0204`, `E0220` |
-| paragraph | inlines; a soft break is a space, or nothing between East Asian characters | |
-| `*em*` `**strong**` `` `code` `` `~~gone~~` `==mark==` | inline marks the theme styles; `==mark==` takes the theme's `mark` | |
-| `[text](dest)` | `https:`, `http:`, `mailto:`, or `#slide-id` | `E0210`, `E0308` for an unknown id |
-| `[text][ref]` without a definition | refused | `E0221` |
-| a backslash or two spaces at a line end | refused | `E0214` |
-| `-` and `1.` lists | items of one paragraph and an optional nested list; nesting to the slot's depth | `E0218`, `E0306` |
-| `- [ ]` | refused | `E0207` |
-| `![alt](path)` | alone in its paragraph; a relative path beside the deck ending in `.png`, `.jpg`, `.jpeg`, or `.svg` | `E0212`; `W0105` without alt |
-| fenced code | the first word of the info string names the language; `notes` makes speaker notes | `E0215` for a second notes block; `E0402` when a line is too wide |
-| indented code | refused | `E0209` |
-| GFM table | a header row and rows with as many cells | `E0219` |
-| `>` | one paragraph | `E0213` |
-| footnotes, math | refused | `E0206`, `E0208` |
-| raw HTML, inline HTML, comments | refused | `E0201`, `E0202`, `E0203` |
-| `***`, `___`, `- - -` | refused: not a separator | `E0216` |
+### Headings and paragraphs
+
+Place a `#` title first and choose a master with a title slot to avoid `E0307`.
+Each `##` labels a section.
+An extra section triggers `E0305`.
+Headings with three or more hashes trigger `E0205`.
+An `===` or `---` underline triggers `E0204`.
+An empty heading or list item triggers `E0220`.
+
+A soft break adds a space except between East Asian characters.
+A hard break with a backslash or two trailing spaces triggers `E0214`.
+The theme styles `*em*`, `**strong**`, `` `code` ``, `~~gone~~`, and `==mark==`.
+Use the theme's `mark` style for `==mark==`.
+
+A link such as `[text](dest)` accepts `https:`, `http:`, `mailto:`, or `#slide-id`.
+An unsupported scheme triggers `E0210` and an unknown slide ID triggers `E0308`.
+A reference like `[text][ref]` without a definition triggers `E0221`.
+
+### Images
+
+Place `![alt](path)` alone in a paragraph.
+Use a relative path inside the deck directory, such as `figures/map.png`.
+Inline images and paths outside the directory trigger `E0212`.
+Include a base name and a lowercase `.png`, `.jpg`, `.jpeg`, or `.svg` extension to avoid [E0222](../diagnostics.md#e0222).
+Missing alternative text triggers `W0105`.
+
+### Lists, tables, and quotations
+
+Start list items with `-` or `1.`.
+Each item takes one paragraph and an optional nested list.
+Other item content triggers `E0218` and nesting beyond the slot's limit triggers `E0306`.
+Task list markers such as `- [ ]` trigger `E0207`.
+
+In a GitHub Flavored Markdown table, match the header's cell count in each row to avoid `E0219`.
+A block quote beginning with `>` needs one paragraph to avoid `E0213`.
+
+### Code and notes
+
+The first word of a code fence's info string names the language.
+Use `notes` for speaker notes.
+A second notes block triggers `E0215`.
+A code line wider than its slot triggers `E0402`.
+Indented code triggers `E0209`.
+
+### Unsupported content
+
+Footnotes trigger `E0206` and math triggers `E0208`.
+HTML blocks trigger `E0201`, inline HTML triggers `E0202`, and comments trigger `E0203`.
+Thematic breaks such as `***`, `___`, and `- - -` trigger `E0216`.
 
 ## Placing content in sections
 
