@@ -66,6 +66,8 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0511](#e0511) | error | `LineHeightBelowFace` | a line pitch shorter than one em or the sample height |
 | [E0512](#e0512) | error | `CodeThemeUnknown` | a code theme the carried schemes lack |
 | [E0513](#e0513) | error | `LowContrast` | a text color that reads below four and a half to one on the paper |
+| [E0514](#e0514) | error | `UnknownTheme` | a built-in theme name that sivi cannot find |
+| [E0515](#e0515) | error | `ThemeFile` | a missing theme file or one outside the size or encoding limits |
 | [E0601](#e0601) | error | `FontMissing` | a font file the theme names is missing |
 | [E0602](#e0602) | error | `FontDigest` | a font file whose digest differs from the theme's |
 | [E0603](#e0603) | error | `FontUnreadable` | a font file that cannot be read as a font |
@@ -77,6 +79,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0609](#e0609) | error | `FamilyUnknown` | a font family that is neither bundled, declared by the theme, nor in the catalog |
 | [E0610](#e0610) | error | `FontNotInstalled` | a catalog family the theme sets text in that is not installed |
 | [E0701](#e0701) | error | `Publish` | the system failed to save the PDF |
+| [E0702](#e0702) | error | `ThemeAccess` | the operating system blocked access to a theme file |
 | [E0901](#e0901) | error | `TypstCompile` | Typst failed to compile the generated source or the layout failed to converge |
 | [E0902](#e0902) | error | `MarkerMissing` | a marker or a box missing or malformed, or an item outside every box |
 | [E0903](#e0903) | error | `OracleDisagreement` | a frame that differs from its measure or a baseline, shape, or picture outside its box |
@@ -380,6 +383,16 @@ A code theme the carried schemes lack.
 `LowContrast`, an error.
 A text color that reads below four and a half to one on the paper.
 
+## E0514
+
+`UnknownTheme`, an error.
+A built-in theme name that sivi cannot find.
+
+## E0515
+
+`ThemeFile`, an error.
+A missing theme file or one outside the size or encoding limits.
+
 ## E0601
 
 `FontMissing`, an error.
@@ -434,6 +447,11 @@ A catalog family the theme sets text in that is not installed.
 
 `Publish`, an error.
 The system failed to save the PDF.
+
+## E0702
+
+`ThemeAccess`, an error.
+The operating system blocked access to a theme file.
 
 ## E0901
 
