@@ -2,8 +2,12 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0501]: the theme file cannot be read: cannot read ../../fixtures/decks/fail-theme-missing/themes/nowhere/theme.toml: file or directory not found
- |
- = help: name a directory that holds `theme.toml`, or a built-in theme
+error[E0515]: cannot read ../../fixtures/decks/fail-theme-missing/themes/nowhere/theme.toml: file or directory not found
+ --> ../../fixtures/decks/fail-theme-missing/deck.md:2:8
+  |
+2 | theme: themes/nowhere
+  |        ^^^^^^^^^^^^^^ the deck selects the theme here
+  |
+  = help: name a directory that holds `theme.toml`, or a built-in theme
 
 error: aborting due to 1 errors

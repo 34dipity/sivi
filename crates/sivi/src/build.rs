@@ -8,6 +8,7 @@ use crate::themes::{self, LoadedTheme};
 use sivi_core::bind::{SlideLayouts, bind_for_preview};
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
 use sivi_core::emit::Emitted;
+use sivi_core::front_matter::locate_theme_error;
 use sivi_core::ir::{BlockBody, Deck};
 use sivi_core::lints;
 use sivi_core::measure::Measurement;
@@ -209,7 +210,16 @@ impl Build<'_> {
             Err(failure) => {
                 self.outcome.theme_text = failure.text;
                 self.outcome.theme_label = failure.label;
-                self.outcome.diagnostics.extend(failure.diagnostics);
+                let selected = deck
+                    .head
+                    .theme_span
+                    .filter(|_| self.request.theme.is_none());
+                self.outcome.diagnostics.extend(
+                    failure
+                        .diagnostics
+                        .into_iter()
+                        .map(|error| locate_theme_error(error, selected)),
+                );
                 return None;
             }
         };

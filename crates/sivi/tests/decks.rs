@@ -443,6 +443,52 @@ fn unknown_default_and_slide_masters_point_to_distinct_settings() {
 }
 
 #[test]
+fn a_theme_lookup_points_only_to_the_selected_deck_value() {
+    use sivi_core::span::{LineColumn, Span};
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let missing = dir.path().join("absent");
+    let check = |theme| {
+        run(&Request {
+            deck: &deck,
+            theme,
+            sink: Sink::Nothing,
+            timestamp: None,
+            fonts_dir: None,
+        })
+    };
+    for (theme, code) in [
+        ("absent", Code::UnknownTheme),
+        ("themes/absent", Code::ThemeFile),
+    ] {
+        let source = format!(
+            "---\r\nlang: en\r\ntheme:   {theme}  \r\ntitle: Range\r\ndefault_master: blank\r\n---\r\nBody.\r\n"
+        );
+        sivi::publish::publish(
+            &mut sivi::publish::Disk::default(),
+            &deck,
+            source.as_bytes(),
+        )
+        .unwrap();
+        let found = check(None).diagnostics;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, code);
+        assert_eq!(
+            found[0].primary.as_ref().map(|label| label.span),
+            Some(Span::new(
+                LineColumn::new(3, 10),
+                LineColumn::new(3, 9 + theme.len()),
+            ))
+        );
+        let overridden = check(missing.to_str()).diagnostics;
+        assert_eq!(overridden.len(), 1);
+        assert_eq!(overridden[0].code, Code::ThemeFile);
+        assert!(overridden[0].primary.is_none());
+        assert_eq!(check(Some("plain")).diagnostics, Vec::new());
+    }
+}
+
+#[test]
 fn an_impossible_date_reports_its_value_once_and_preserves_the_pdf() {
     let dir = tempfile::tempdir().unwrap();
     let deck = dir.path().join("deck.md");

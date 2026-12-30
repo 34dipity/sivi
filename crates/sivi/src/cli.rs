@@ -333,7 +333,7 @@ mod tests {
             let (severity, status) = match name.as_bytes() {
                 b"E0001" | [b'E', b'0', b'9', _, _] => (Severity::Error, 3),
                 b"E0111" => (Severity::Error, 2),
-                b"E0112" | b"E0701" => (Severity::Error, 4),
+                b"E0112" | b"E0701" | b"E0702" => (Severity::Error, 4),
                 [b'E', b'0', b'1'..=b'6', _, _] => (Severity::Error, 1),
                 [b'W', b'0', b'1' | b'5' | b'9', _, _] => (Severity::Warning, 0),
                 _ => panic!("unclassified code {name}"),

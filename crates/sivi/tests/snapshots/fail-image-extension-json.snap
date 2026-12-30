@@ -1,0 +1,5 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::json(&outcome.diagnostics, &sources, outcome.product.as_ref())"
+---
+{"deck":"../../fixtures/decks/fail-image-extension/deck.md","diagnostics":[{"code":"E0222","doc":"docs/diagnostics.md#e0222","helps":["use a file name with one of the lowercase extensions `.png`, `.jpg`, `.jpeg`, `.svg`"],"message":"the image needs a name with a supported extension","notes":[],"severity":"error","slide":{"id":null,"master":null,"number":1},"spans":[{"end":{"column":26,"line":7},"file":"../../fixtures/decks/fail-image-extension/deck.md","primary":true,"start":{"column":1,"line":7},"text":"`drawing.bmp` is the image path"}]}],"format":"sivi.diagnostics","output":null,"version":1}

@@ -1,0 +1,14 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::human(&outcome.diagnostics, &sources, false)"
+---
+error[E0222]: the image needs a name with a supported extension
+ --> ../../fixtures/decks/fail-image-extension/deck.md:7:1
+  |
+7 | ![Floor plan](drawing.bmp)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `drawing.bmp` is the image path
+  |
+  = note: slide 1
+  = help: use a file name with one of the lowercase extensions `.png`, `.jpg`, `.jpeg`, `.svg`
+
+error: aborting due to 1 errors

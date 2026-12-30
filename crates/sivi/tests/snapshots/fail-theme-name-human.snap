@@ -1,0 +1,14 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::human(&outcome.diagnostics, &sources, false)"
+---
+error[E0514]: no built-in theme is named `absent`
+ --> ../../fixtures/decks/fail-theme-name/deck.md:2:8
+  |
+2 | theme: absent
+  |        ^^^^^^ the deck selects the theme here
+  |
+  = help: the built-in themes are `plain`, `blank`, `editorial`, `studio`
+  = help: for a custom theme, name a directory with `theme.toml`
+
+error: aborting due to 1 errors
