@@ -1,4 +1,4 @@
-//! Compiling the generated source into pages, with every Typst diagnostic mapped to a byte range of that source.
+//! Compile a deck and keep offsets into other files separate from ranges in the generated source.
 
 use crate::world::SiviWorld;
 use std::fmt;
@@ -23,7 +23,7 @@ pub struct Diagnostic {
     pub hints: Vec<String>,
 }
 
-/// Why the generated source did not compile, which is a sivi defect or a theme defect, never a deck defect.
+/// Why Typst could not compile the deck.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CompileError {
     Typst(Vec<Diagnostic>),
@@ -48,7 +48,10 @@ impl std::error::Error for CompileError {}
 fn diagnostic(world: &SiviWorld, source: &SourceDiagnostic) -> Diagnostic {
     Diagnostic {
         message: source.message.to_string(),
-        range: world.range(source.span),
+        range: match source.span.id() {
+            Some(id) if id == world.source_text().id() => world.range(source.span),
+            _ => None,
+        },
         hints: source.hints.iter().map(|hint| hint.v.to_string()).collect(),
     }
 }
@@ -59,6 +62,30 @@ fn diagnostic(world: &SiviWorld, source: &SourceDiagnostic) -> Diagnostic {
 ///
 /// Returns every error Typst reported when the source does not compile.
 pub fn compile(world: &SiviWorld) -> Result<Compiled, CompileError> {
+    compile_with_sources(world).map_err(|failures| {
+        CompileError::Typst(
+            failures
+                .into_iter()
+                .map(|failure| failure.diagnostic)
+                .collect(),
+        )
+    })
+}
+
+/// A compiler error and the file it concerns.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Failure {
+    pub diagnostic: Diagnostic,
+    /// The virtual path when the error belongs to a file outside the generated source.
+    pub external_path: Option<String>,
+}
+
+/// Compile the deck and preserve the source of each error.
+///
+/// # Errors
+///
+/// Returns every error, including the virtual path of any external file it concerns.
+pub fn compile_with_sources(world: &SiviWorld) -> Result<Compiled, Vec<Failure>> {
     let Warned { output, warnings } = typst::compile::<PagedDocument>(world);
     let warnings = warnings
         .iter()
@@ -66,11 +93,16 @@ pub fn compile(world: &SiviWorld) -> Result<Compiled, CompileError> {
         .collect();
     match output {
         Ok(document) => Ok(Compiled { document, warnings }),
-        Err(errors) => Err(CompileError::Typst(
-            errors
-                .iter()
-                .map(|error| diagnostic(world, error))
-                .collect(),
-        )),
+        Err(errors) => Err(errors
+            .iter()
+            .map(|error| Failure {
+                diagnostic: diagnostic(world, error),
+                external_path: error
+                    .span
+                    .id()
+                    .filter(|id| *id != world.source_text().id())
+                    .map(|id| id.vpath().get_without_slash().to_owned()),
+            })
+            .collect()),
     }
 }

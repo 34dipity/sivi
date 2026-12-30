@@ -417,6 +417,31 @@ fn theme_files_add_faces_in_order_after_the_bundled_fonts() {
 }
 
 #[test]
+fn an_svg_offset_cannot_point_into_the_generated_source() {
+    let source = "#unbound";
+    let Err(CompileError::Typst(local)) = build(source) else {
+        panic!("expected an unbound name to fail");
+    };
+    assert_eq!(local.len(), 1);
+    assert_eq!(source.get(local[0].range.clone().unwrap()), Some("unbound"));
+
+    let world = SiviWorld::new(
+        r#"#image("deck/shore.svg")"#,
+        vec![Asset {
+            path: String::from("deck/shore.svg"),
+            bytes: br#"<svg xmlns="http://www.w3.org/2000/svg">"#.to_vec(),
+        }],
+        Vec::new(),
+    )
+    .unwrap();
+    let Err(CompileError::Typst(errors)) = compile(&world) else {
+        panic!("expected an unfinished SVG to fail");
+    };
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].range, None);
+}
+
+#[test]
 fn a_family_outside_the_bundle_is_a_warning_the_adapter_surfaces() {
     let source = format!(
         "{PAGE}#set text(font: \"Nonexistent Family\")\n{}",
