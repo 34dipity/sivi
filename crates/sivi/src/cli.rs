@@ -202,9 +202,9 @@ fn deck_run(deck: &Path, sink: Sink, theme: Option<&str>, setting: Setting<'_>) 
 fn theme_run(theme: &str, setting: Setting<'_>) -> Run {
     let choice = themes::choose(Some(theme), None, Path::new("."));
     let fonts_dir = library::fonts_dir(setting.environment);
-    let (label, text, diagnostics) = match themes::load(&choice, fonts_dir.as_deref()) {
+    let (label, text, diagnostics) = match themes::inspect(&choice, fonts_dir.as_deref()) {
         Ok((loaded, warnings)) => (loaded.label, loaded.text, warnings),
-        Err(diagnostics) => (String::from(theme), String::new(), diagnostics),
+        Err(failure) => (failure.label, failure.text, failure.diagnostics),
     };
     let outcome = Outcome {
         deck_text: String::new(),

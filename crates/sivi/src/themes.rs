@@ -361,10 +361,50 @@ pub fn load(
     choice: &Choice,
     fonts_dir: Option<&Path>,
 ) -> Result<(LoadedTheme, Vec<Diagnostic>), Vec<Diagnostic>> {
-    let (text, label, dir) = text_of(choice)?;
-    let theme = sivi_theme::parse(&text)?;
-    let faces =
-        fonts::bundled_faces().map_err(|message| vec![Diagnostic::new(Code::Internal, message)])?;
+    inspect(choice, fonts_dir).map_err(|failure| failure.diagnostics)
+}
+
+/// The text and location of a rejected theme, including errors found after parsing.
+#[derive(Debug)]
+pub struct RejectedTheme {
+    pub text: String,
+    pub label: String,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Read and validate a theme while keeping the source for diagnostic excerpts.
+///
+/// # Errors
+///
+/// A read failure keeps the requested name and leaves the text empty.
+/// A validation failure keeps the exact text that the parser saw.
+pub fn inspect(
+    choice: &Choice,
+    fonts_dir: Option<&Path>,
+) -> Result<(LoadedTheme, Vec<Diagnostic>), RejectedTheme> {
+    let (text, label, dir) = text_of(choice).map_err(|diagnostics| RejectedTheme {
+        text: String::new(),
+        label: match choice {
+            Choice::Builtin(name) => name.clone(),
+            Choice::Dir(path) => io::path_label(path),
+        },
+        diagnostics,
+    })?;
+    let parsed = sivi_theme::parse(&text).and_then(|theme| {
+        fonts::bundled_faces()
+            .map(|faces| (theme, faces))
+            .map_err(|message| vec![Diagnostic::new(Code::Internal, message)])
+    });
+    let (theme, faces) = match parsed {
+        Ok(pair) => pair,
+        Err(diagnostics) => {
+            return Err(RejectedTheme {
+                text,
+                label,
+                diagnostics,
+            });
+        }
+    };
     let mut loaded = LoadedTheme {
         theme,
         text,
@@ -400,7 +440,11 @@ pub fn load(
     diagnostics.extend(fonts::tight_lines(&loaded.theme, &loaded.fonts));
     diagnostics.extend(sivi_theme::design::lints(&loaded.theme));
     if has_error(&diagnostics) {
-        Err(diagnostics)
+        Err(RejectedTheme {
+            text: loaded.text,
+            label: loaded.label,
+            diagnostics,
+        })
     } else {
         Ok((loaded, diagnostics))
     }

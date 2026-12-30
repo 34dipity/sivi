@@ -190,8 +190,15 @@ impl Build<'_> {
             deck.head.theme.as_ref(),
             self.deck_dir(),
         );
-        let (loaded, warnings) =
-            self.take(themes::load(&choice, self.request.fonts_dir.as_deref()))?;
+        let (loaded, warnings) = match themes::inspect(&choice, self.request.fonts_dir.as_deref()) {
+            Ok(checked) => checked,
+            Err(failure) => {
+                self.outcome.theme_text = failure.text;
+                self.outcome.theme_label = failure.label;
+                self.outcome.diagnostics.extend(failure.diagnostics);
+                return None;
+            }
+        };
         self.outcome.diagnostics.extend(warnings);
         self.outcome.theme_text.clone_from(&loaded.text);
         self.outcome.theme_label.clone_from(&loaded.label);
