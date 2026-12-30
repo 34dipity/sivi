@@ -417,6 +417,52 @@ fn theme_files_add_faces_in_order_after_the_bundled_fonts() {
 }
 
 #[test]
+fn an_svg_offset_cannot_point_into_the_generated_source() {
+    let source = "#unbound";
+    let Err(CompileError::Typst(local)) = build(source) else {
+        panic!("expected an unbound name to fail");
+    };
+    assert_eq!(local.len(), 1);
+    assert_eq!(source.get(local[0].range.clone().unwrap()), Some("unbound"));
+
+    let world = SiviWorld::new(
+        r#"#image("deck/shore.svg")"#,
+        vec![Asset {
+            path: String::from("deck/shore.svg"),
+            bytes: br#"<svg xmlns="http://www.w3.org/2000/svg">"#.to_vec(),
+        }],
+        Vec::new(),
+    )
+    .unwrap();
+    let Err(CompileError::Typst(errors)) = compile(&world) else {
+        panic!("expected an unfinished SVG to fail");
+    };
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].range, None);
+}
+
+#[test]
+fn changing_the_source_keeps_the_image_and_its_path() {
+    use sivi_typst::compile::compile_with_sources;
+    let mut world = SiviWorld::new(
+        "#unbound",
+        vec![Asset {
+            path: String::from("theme/lake.svg"),
+            bytes: br#"<svg xmlns="http://www.w3.org/2000/svg">"#.to_vec(),
+        }],
+        Vec::new(),
+    )
+    .unwrap();
+    let errors = compile_with_sources(&world).unwrap_err();
+    assert_eq!(errors[0].external_path, None);
+    assert!(errors[0].diagnostic.range.is_some());
+    world.replace_source(r#"#image("theme/lake.svg")"#);
+    let failures = compile_with_sources(&world).unwrap_err();
+    assert_eq!(failures[0].external_path.as_deref(), Some("theme/lake.svg"));
+    assert_eq!(failures[0].diagnostic.range, None);
+}
+
+#[test]
 fn a_family_outside_the_bundle_is_a_warning_the_adapter_surfaces() {
     let source = format!(
         "{PAGE}#set text(font: \"Nonexistent Family\")\n{}",

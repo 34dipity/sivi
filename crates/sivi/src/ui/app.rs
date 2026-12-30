@@ -598,12 +598,43 @@ mod tests {
     use crate::args::{Arguments, Command, Environment, Rendering};
     use crate::cli::{SUCCESS_EXIT_CODE, run};
     use crate::publish::{Disk, publish};
+    use sivi_core::diagnostic::Code;
     use std::path::PathBuf;
     use std::sync::mpsc;
 
     #[test]
     fn the_preview_skips_every_use_of_the_failed_image_only() {
-        use sivi_core::diagnostic::Code;
+        check_preview_images(&[
+            (Some(Code::ImageMissing), false, &[1, 3]),
+            (Some(Code::ImageKind), false, &[0, 2]),
+            (None, false, &[0, 1, 2, 3]),
+        ]);
+    }
+
+    #[test]
+    fn decoding_distinguishes_the_deck_image_from_the_theme_image() {
+        check_preview_images(&[
+            (Some(Code::ImageUnreadable), true, &[1, 3]),
+            (Some(Code::ImageUnreadable), false, &[0, 2]),
+        ]);
+    }
+
+    fn check_image_diagnostic(
+        diagnostics: &[sivi_core::diagnostic::Diagnostic],
+        fault: Option<Code>,
+        broken_logo: bool,
+    ) {
+        let codes: Vec<_> = diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, fault.into_iter().collect::<Vec<_>>());
+        if fault == Some(Code::ImageUnreadable) {
+            let error = &diagnostics[0];
+            let first = if broken_logo { 1 } else { 2 };
+            assert_eq!(error.slide.as_ref().map(|s| s.number), Some(first));
+            assert_eq!(error.primary.is_none(), broken_logo);
+        }
+    }
+
+    fn check_preview_images(cases: &[(Option<Code>, bool, &[u32])]) {
         let decor = r#"
 [[masters.blank.decor]]
 kind = "image"
@@ -618,11 +649,8 @@ path = "bay.svg"
         let source = format!("{head}\n{pages}\n");
         let water = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="15" height="20"/></svg>"#;
         let sky = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="10"/></svg>"#;
-        for (fault, kept) in [
-            (Some(Code::ImageMissing), vec![1, 3]),
-            (Some(Code::ImageKind), vec![0, 2]),
-            (None, vec![0, 1, 2, 3]),
-        ] {
+        let broken: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg">"#;
+        for &(fault, broken_logo, kept) in cases {
             let slides = tempfile::tempdir().unwrap();
             let styles = tempfile::tempdir().unwrap();
             let deck = slides.path().join("deck.md");
@@ -635,10 +663,12 @@ path = "bay.svg"
             let photo = slides.path().join("bay.svg");
             let logo = styles.path().join("bay.svg");
             if fault != Some(Code::ImageMissing) {
-                publish(&mut disk, &logo, sky).unwrap();
+                publish(&mut disk, &logo, if broken_logo { broken } else { sky }).unwrap();
             }
             let payload: &[u8] = if fault == Some(Code::ImageKind) {
                 b"invalid"
+            } else if fault == Some(Code::ImageUnreadable) && !broken_logo {
+                broken
             } else {
                 water
             };
@@ -652,9 +682,8 @@ path = "bay.svg"
             };
             assert_eq!(done.outcome.failure, None);
             assert_eq!(done.slides.len(), 4);
+            check_image_diagnostic(&done.outcome.diagnostics, fault, broken_logo);
             let judged = done.judged.unwrap();
-            let codes: Vec<_> = done.outcome.diagnostics.iter().map(|d| d.code).collect();
-            assert_eq!(codes, fault.into_iter().collect::<Vec<_>>());
             assert_eq!(done.outcome.product.is_some(), fault.is_none());
             let saved = crate::io::read(&output).unwrap();
             if fault.is_some() {
@@ -680,8 +709,6 @@ path = "bay.svg"
 
     #[test]
     fn the_preview_keeps_the_rows_and_pages_between_failures() {
-        use sivi_core::diagnostic::Code;
-
         let dir = tempfile::tempdir().unwrap();
         let deck = dir.path().join("deck.md");
         let output = default_output(&deck);
@@ -752,7 +779,7 @@ path = "bay.svg"
             done.outcome
                 .diagnostics
                 .iter()
-                .any(|diagnostic| diagnostic.code == sivi_core::diagnostic::Code::VerticalOverflow)
+                .any(|diagnostic| diagnostic.code == Code::VerticalOverflow)
         );
         assert_eq!(done.slides.len(), 1);
         assert!(done.slides[0].errors > 0);
@@ -804,7 +831,6 @@ path = "bay.svg"
     #[test]
     fn only_the_preview_sees_a_measured_page_that_failed_layout() {
         use crate::build::{Sink, for_preview, judge};
-        use sivi_core::diagnostic::Code;
 
         let dir = tempfile::tempdir().unwrap();
         let deck = dir.path().join("deck.md");
@@ -840,7 +866,6 @@ path = "bay.svg"
     #[test]
     fn the_preview_keeps_a_valid_slide_between_unreadable_and_unbound_slides() {
         use crate::build::{Sink, for_preview, judge};
-        use sivi_core::diagnostic::Code;
 
         let dir = tempfile::tempdir().unwrap();
         let deck = dir.path().join("deck.md");

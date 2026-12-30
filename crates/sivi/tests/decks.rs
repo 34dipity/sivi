@@ -146,6 +146,20 @@ fn check_deck(dir: &Path) -> sivi::build::Outcome {
 }
 
 #[test]
+fn the_decoder_reports_a_truncated_png_at_its_first_use() {
+    let source = "---\ndefault_master: blank\ntitle: Tide\nlang: en\n---\n![Shore](bay.png)\n";
+    let dir = themed_deck(source, sivi_theme::PLAIN).unwrap();
+    let path = dir.path().join("bay.png");
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &path, b"\x89PNG\r\n\x1a\n").unwrap();
+    let result = check_deck(dir.path());
+    assert_eq!(result.diagnostics.len(), 1);
+    let error = &result.diagnostics[0];
+    assert_eq!(error.code, Code::ImageUnreadable);
+    assert_eq!(error.primary.as_ref().unwrap().span.start.line, 6);
+}
+
+#[test]
 fn a_letter_must_cross_the_sample_and_the_slot_on_the_same_side() {
     let source = "---\ndefault_master: title\ntitle: Ink\nlang: ja\n---\n# ḑ\n\n---\n# Ç\n\n---\n# Ǻ\n\n---\n# Å\n\n---\n# ÉÅÇgj国\n";
     for (align, expected) in [
@@ -1094,6 +1108,99 @@ fn only_slides_with_a_usable_theme_and_master_reach_layout() {
             assert_eq!(error.primary.as_ref().unwrap().span.start.line, 10);
         }
     }
+}
+
+#[test]
+fn equivalent_paths_report_one_decoding_error_at_the_first_use() {
+    let formats: [(&str, &[u8]); 2] = [
+        ("svg", br#"<svg xmlns="http://www.w3.org/2000/svg">"#),
+        ("png", b"\x89PNG\r\n\x1a\n"),
+    ];
+    for (extension, bytes) in formats {
+        for (first, second) in [("images//", "images/"), ("images/", "images///")] {
+            let name = format!("bay.{extension}");
+            let deck = format!(
+                "---\ndefault_master: figure\ntitle: Fog\nlang: en\n---\n\
+                 id: shore\n---\n# Shore\n\n![Bay]({first}{name})\n\n\
+                 ---\nid: inlet\n---\n# Inlet\n\n![Bay]({second}{name})\n\n\
+                 ---\nmaster: code\n---\n# Tide\n\n~~~\n{}~~~\n",
+                "wave\n".repeat(16)
+            );
+            let dir = themed_deck(&deck, sivi_theme::PLAIN).unwrap();
+            let images = dir.path().join("images");
+            sivi::io::create_dir_all(&images).unwrap();
+            let mut disk = sivi::publish::Disk::default();
+            sivi::publish::publish(&mut disk, &images.join(name), bytes).unwrap();
+            let result = check_deck(dir.path());
+            let codes: Vec<_> = result.diagnostics.iter().map(|d| d.code).collect();
+            assert_eq!(codes, [Code::ImageUnreadable, Code::VerticalOverflow]);
+            let error = &result.diagnostics[0];
+            assert!(error.message.contains(&format!("{first}bay.{extension}")));
+            assert_eq!(error.slide.as_ref().unwrap().number, 1);
+            assert_eq!(error.primary.as_ref().unwrap().span.start.line, 10);
+            assert_eq!(result.diagnostics[1].slide.as_ref().unwrap().number, 3);
+        }
+    }
+}
+
+#[test]
+fn a_broken_image_does_not_hide_other_broken_images_or_overflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let pdf = dir.path().join("deck.pdf");
+    let mut disk = sivi::publish::Disk::default();
+    let linked = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20">
+        <image href="unknown.svg" x="0" y="0" width="6" height="6"/>
+        </svg>"#;
+    let files: [(&str, &[u8]); 4] = [
+        ("lake.png", b"\x89PNG\r\n\x1a\n"),
+        ("bay.jpg", b"\xff\xd8\xff"),
+        ("sand.svg", br#"<svg xmlns="http://www.w3.org/2000/svg">"#),
+        ("chart.svg", linked),
+    ];
+    for (name, bytes) in files {
+        sivi::publish::publish(&mut disk, &dir.path().join(name), bytes).unwrap();
+    }
+    sivi::publish::publish(&mut disk, &pdf, b"saved deck").unwrap();
+    let pictures = files
+        .into_iter()
+        .chain([files[0]])
+        .map(|(name, _)| format!("master: figure\n---\n# Shore\n\n![Shore]({name})"))
+        .collect::<Vec<_>>()
+        .join("\n\n---\n");
+    let lines = "Wave\n".repeat(16);
+    let source = format!(
+        "---\ntitle: Coast\nlang: en\n---\n{pictures}\n\n---\nmaster: code\n---\n# Current\n\n~~~\n{lines}~~~\n"
+    );
+    sivi::publish::publish(&mut disk, &deck, source.as_bytes()).unwrap();
+    let outcome = run(&Request {
+        deck: &deck,
+        theme: Some("plain"),
+        sink: Sink::File(pdf.clone()),
+        timestamp: None,
+        fonts_dir: None,
+    });
+    assert_eq!(outcome.failure, None);
+    assert!(outcome.product.is_none());
+    assert_eq!(sivi::io::read(&pdf).unwrap(), b"saved deck");
+    assert_eq!(outcome.diagnostics.len(), 5);
+    for ((name, _), (slide, line)) in files.into_iter().zip([(1, 9), (2, 16), (3, 23), (4, 30)]) {
+        let error = outcome
+            .diagnostics
+            .iter()
+            .find(|d| d.message.contains(name))
+            .unwrap();
+        assert_eq!(error.code, Code::ImageUnreadable);
+        assert_eq!(error.slide.as_ref().unwrap().number, slide);
+        assert_eq!(error.primary.as_ref().unwrap().span.start.line, line);
+        assert_eq!(error.helps, ["repair the image or replace the file"]);
+    }
+    let spill = outcome
+        .diagnostics
+        .iter()
+        .find(|d| d.code == Code::VerticalOverflow)
+        .unwrap();
+    assert_eq!(spill.slide.as_ref().unwrap().number, 6);
 }
 
 #[test]

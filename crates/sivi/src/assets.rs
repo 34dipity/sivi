@@ -8,7 +8,7 @@ use sivi_core::ir::{AssetRef, BlockBody, Deck, Slide};
 use sivi_core::protocol::SlideIndex;
 use sivi_core::span::Span;
 use sivi_core::theme::Decor;
-use sivi_typst::Asset;
+use sivi_typst::{Asset, SiviWorld};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
@@ -45,6 +45,14 @@ pub fn kind_matches(extension: &str, bytes: &[u8]) -> bool {
     }
 }
 
+fn reference(slide: &Slide) -> SlideRef {
+    SlideRef {
+        number: slide.number,
+        id: slide.id.clone(),
+        master: slide.master.clone(),
+    }
+}
+
 /// The first image block that names `path`, for the span and slide of its diagnostics.
 fn site<'a>(
     mut slides: impl Iterator<Item = &'a Slide>,
@@ -52,14 +60,7 @@ fn site<'a>(
 ) -> Option<(Span, SlideRef)> {
     slides.find_map(|slide| {
         slide.blocks.iter().find_map(|block| match &block.body {
-            BlockBody::Image(image) if image.path == *path => Some((
-                block.span,
-                SlideRef {
-                    number: slide.number,
-                    id: slide.id.clone(),
-                    master: slide.master.clone(),
-                },
-            )),
+            BlockBody::Image(image) if image.path == *path => Some((block.span, reference(slide))),
             BlockBody::Image(_)
             | BlockBody::Heading(_)
             | BlockBody::Paragraph(_)
@@ -179,6 +180,69 @@ pub(crate) struct Placed {
 }
 
 impl Placed {
+    pub(crate) fn reject(
+        &mut self,
+        slides: &[BoundSlide<'_, '_>],
+        emitted: &sivi_core::emit::Emitted,
+        failure: &sivi_typst::compile::Failure,
+    ) -> bool {
+        let error = &failure.diagnostic;
+        let call = error
+            .range
+            .as_ref()
+            .and_then(|range| emitted.source.as_str().get(range.start..))
+            .and_then(|text| text.strip_prefix("image("));
+        let Some(used) = emitted.assets.iter().find(|used| {
+            if let Some(path) = &failure.external_path {
+                return SiviWorld::same_file(path, &used.path);
+            }
+            call.is_some_and(|args| {
+                let path = sivi_core::escape_rules::string_literal(&used.path);
+                args.strip_prefix(path.as_str())
+                    .is_some_and(|rest| rest.starts_with(','))
+            })
+        }) else {
+            return false;
+        };
+        if !self.failed.insert(used.origin.clone()) {
+            return true;
+        }
+        self.failed.extend(
+            emitted
+                .assets
+                .iter()
+                .filter(|other| SiviWorld::same_file(&used.path, &other.path))
+                .map(|other| other.origin.clone()),
+        );
+        let (name, location) = match &used.origin {
+            AssetOrigin::Deck(path) => (
+                path.as_str(),
+                site(slides.iter().map(BoundSlide::source), path),
+            ),
+            AssetOrigin::Theme(path) => (path.as_str(), None),
+        };
+        let mut diagnostic = Diagnostic::new(
+            Code::ImageUnreadable,
+            format!("cannot decode the image `{name}`"),
+        )
+        .note(error.message.trim().to_owned())
+        .help(String::from("repair the image or replace the file"));
+        if let AssetOrigin::Theme(file) = &used.origin {
+            diagnostic = diagnostic.note(String::from("the theme names the image"));
+            if let Some(slide) = slides.iter().find(|slide| {
+                slide
+                    .master()
+                    .decor
+                    .iter()
+                    .any(|item| matches!(item, Decor::Image { path, .. } if path == file))
+            }) {
+                diagnostic = diagnostic.on_slide(reference(slide.source()));
+            }
+        }
+        self.diagnostics.push(*located(diagnostic, location));
+        true
+    }
+
     pub(crate) fn affected(&self, slides: &[BoundSlide<'_, '_>]) -> BTreeSet<SlideIndex> {
         let mut deck = HashSet::new();
         let mut theme = HashSet::new();
