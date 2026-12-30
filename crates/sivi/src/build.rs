@@ -457,15 +457,17 @@ fn finish(request: &Request<'_>, retain: Retain) -> (Outcome, Option<Judged>, Op
         request,
         outcome: Outcome::default(),
     };
-    let draft = build.read().and_then(|bytes| build.parse(&bytes));
-    let judged = draft.as_ref().and_then(|input| build.judge(input));
+    let mut draft = build.read().and_then(|bytes| build.parse(&bytes));
+    let mut judged = draft.as_ref().and_then(|input| build.judge(input));
     if let Some(found) = judged
         .as_ref()
         .and_then(|pages| accepted::select(pages, &build.outcome))
     {
         build.produce(found);
     } else if matches!(retain, Retain::Accepted) {
-        return (build.outcome, None, None);
+        judged = None;
+        draft = None;
     }
+    sivi_core::diagnostic::sort_by_position(&mut build.outcome.diagnostics);
     (build.outcome, judged, draft)
 }

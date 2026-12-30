@@ -1254,7 +1254,8 @@ fn a_missing_image_keeps_other_slides_in_the_layout_check() {
             Code::VerticalOverflow,
         ];
         for ((code, number), line) in codes.into_iter().zip(numbers).zip(lines) {
-            let fault = outcome.diagnostics.iter().find(|d| d.code == code).unwrap();
+            let fault = &outcome.diagnostics[number - 1];
+            assert_eq!(fault.code, code);
             assert_eq!(fault.slide.as_ref().unwrap().number, number);
             assert_eq!(fault.primary.as_ref().unwrap().span.start.line, line);
         }
