@@ -46,13 +46,74 @@ fn a_passing_check_is_silent_and_a_failing_one_names_its_code_on_standard_error(
 }
 
 #[test]
-fn an_unreadable_deck_and_a_bad_epoch_are_usage_errors() {
+fn a_failed_pdf_write_reports_an_environment_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("absent/report.pdf");
+    for format in ["human", "json"] {
+        let checked = sivi()
+            .args(["build", &deck("pass-basic"), "--format", format, "-o"])
+            .arg(&path)
+            .assert();
+        let result = checked.get_output();
+        assert_eq!(result.status.code(), Some(4));
+        assert_eq!(sivi::io::entries(dir.path()).unwrap().len(), 0);
+        if format == "json" {
+            assert_eq!(result.stderr, Vec::<u8>::new());
+            let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+            assert_eq!(report["diagnostics"][0]["code"], "E0701");
+            assert_eq!(report["output"], serde_json::Value::Null);
+        } else {
+            assert_eq!(result.stdout, Vec::<u8>::new());
+            assert!(String::from_utf8_lossy(&result.stderr).contains("error[E0701]"));
+        }
+    }
+}
+
+#[test]
+fn a_deck_read_failure_names_the_path_and_keeps_the_previous_pdf() {
+    let dir = tempfile::tempdir().unwrap();
+    let absent = dir.path().join("missing.md");
+    let previous = dir.path().join("saved.pdf");
+    let large = dir.path().join("large.md");
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &previous, b"earlier PDF").unwrap();
+    let over = usize::try_from(sivi::io::MAX_READ).unwrap() + 1;
+    sivi::publish::publish(&mut disk, &large, &vec![b'x'; over]).unwrap();
+    for (deck, code, status) in [
+        (absent.as_path(), "E0111", USAGE),
+        (dir.path(), "E0112", 4),
+        (large.as_path(), "E0110", DIAGNOSTIC),
+    ] {
+        let checked = sivi()
+            .args(["build", "--format", "json"])
+            .arg(deck)
+            .arg("-o")
+            .arg(&previous)
+            .assert();
+        let output = checked.get_output();
+        assert_eq!(output.status.code(), Some(status));
+        assert_eq!(output.stderr, Vec::<u8>::new());
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let path = sivi::io::path_label(deck);
+        assert_eq!(report["deck"], path);
+        assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1);
+        let problem = &report["diagnostics"][0];
+        assert_eq!(problem["code"], code);
+        assert!(problem["message"].as_str().unwrap().contains(&path));
+        assert_eq!(report["output"], serde_json::Value::Null);
+        assert_eq!(sivi::io::read(&previous).unwrap(), b"earlier PDF");
+    }
+}
+
+#[test]
+fn a_missing_deck_and_a_bad_epoch_are_usage_errors() {
     let missing = sivi()
         .args(["check", &deck("nowhere")])
         .assert()
         .code(USAGE);
     let stderr = String::from_utf8_lossy(&missing.get_output().stderr);
-    assert!(stderr.starts_with("error: cannot read"), "{stderr}");
+    assert!(stderr.contains("error[E0111]"), "{stderr}");
+    assert!(stderr.contains("nowhere/deck.md"), "{stderr}");
     let epoch = sivi()
         .env("SOURCE_DATE_EPOCH", "soon")
         .args(["check", &deck("pass-basic")])

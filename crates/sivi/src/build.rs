@@ -62,7 +62,7 @@ pub struct Outcome {
     pub theme_label: String,
     pub diagnostics: Vec<Diagnostic>,
     pub product: Option<Product>,
-    /// Why the deck could not even be read, which is a usage error and never a diagnostic.
+    /// The read error for callers that display it separately from the diagnostics.
     pub failure: Option<String>,
 }
 
@@ -162,7 +162,21 @@ impl Build<'_> {
         match io::read(self.request.deck) {
             Ok(bytes) => Some(bytes),
             Err(error) => {
-                self.outcome.failure = Some(error.to_string());
+                let code = match &error.kind {
+                    io::ReadErrorKind::Io(source)
+                        if source.kind() == std::io::ErrorKind::NotFound =>
+                    {
+                        Code::DeckMissing
+                    }
+                    io::ReadErrorKind::Io(_) => Code::DeckUnreadable,
+                    io::ReadErrorKind::TooLarge => Code::LimitExceeded,
+                    io::ReadErrorKind::NotUtf8 => Code::NotUtf8,
+                };
+                let message = error.to_string();
+                self.outcome.failure = Some(message.clone());
+                self.outcome
+                    .diagnostics
+                    .push(Diagnostic::new(code, message));
                 None
             }
         }

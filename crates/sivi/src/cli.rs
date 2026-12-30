@@ -9,18 +9,20 @@ use crate::render::{self, Sources};
 use crate::themes;
 use crate::ui;
 use sivi_core::calendar;
-use sivi_core::diagnostic::{Code, Diagnostic, Severity, has_error};
+use sivi_core::diagnostic::{Class, Code, Diagnostic, failure_class};
 use sivi_typst::UtcTimestamp;
 use std::path::{Path, PathBuf};
 
-/// The exit status of a run without an error diagnostic.
+/// The exit status of a successful run.
 pub const SUCCESS_EXIT_CODE: u8 = 0;
-/// The exit status of a run that reported an error, or a warning under `--deny-warnings`.
+/// The exit status for a content error or a warning under `--deny-warnings`.
 pub const DIAGNOSTIC_EXIT_CODE: u8 = 1;
-/// The exit status of a usage error or an input that could not be read, which `clap` also reports.
+/// The exit status for a command error, including a missing deck.
 pub const USAGE_EXIT_CODE: u8 = 2;
 /// The exit status of a defect of sivi or of its adapters.
 pub const INTERNAL_EXIT_CODE: u8 = 3;
+/// The exit status for an environment error.
+pub const ENVIRONMENT_EXIT_CODE: u8 = 4;
 
 /// The extension of the default output beside the deck.
 const PDF_EXTENSION: &str = "pdf";
@@ -52,29 +54,21 @@ struct Setting<'a> {
     environment: &'a Environment,
 }
 
-/// Whether a code names a defect of sivi rather than of the deck or the theme.
+/// Whether a code names a defect of sivi.
 #[must_use]
 pub fn is_internal(code: Code) -> bool {
-    code == Code::Internal || code.as_str().starts_with("E09")
+    code.class() == Class::Defect
 }
 
 /// The exit status a list of diagnostics earns.
 #[must_use]
 pub fn exit_code(diagnostics: &[Diagnostic], deny_warnings: bool) -> u8 {
-    if diagnostics
-        .iter()
-        .any(|diagnostic| is_internal(diagnostic.code))
-    {
-        INTERNAL_EXIT_CODE
-    } else if has_error(diagnostics)
-        || (deny_warnings
-            && diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic.severity() == Severity::Warning))
-    {
-        DIAGNOSTIC_EXIT_CODE
-    } else {
-        SUCCESS_EXIT_CODE
+    match failure_class(diagnostics, deny_warnings) {
+        None => SUCCESS_EXIT_CODE,
+        Some(Class::Content) => DIAGNOSTIC_EXIT_CODE,
+        Some(Class::Command) => USAGE_EXIT_CODE,
+        Some(Class::Environment) => ENVIRONMENT_EXIT_CODE,
+        Some(Class::Defect) => INTERNAL_EXIT_CODE,
     }
 }
 
@@ -193,9 +187,6 @@ fn deck_run(deck: &Path, sink: Sink, theme: Option<&str>, setting: Setting<'_>) 
         Err(run) => return run,
     };
     let outcome = build::run(&request);
-    if let Some(failure) = &outcome.failure {
-        return Run::usage(failure);
-    }
     rendered(&outcome, deck, setting)
 }
 
@@ -325,7 +316,53 @@ mod tests {
     }
 
     #[test]
-    fn the_timestamp_comes_from_the_epoch_variable_alone() {
+    fn the_exit_status_covers_every_code_and_both_warning_policies() {
+        use sivi_core::diagnostic::Severity;
+        use std::collections::BTreeSet;
+
+        let mut seen = BTreeSet::new();
+        let mut classes = Vec::new();
+        for code in Code::ALL {
+            let name = code.as_str();
+            assert!(seen.insert(name));
+            assert!(name.bytes().skip(1).all(|byte| byte.is_ascii_digit()));
+            assert!(!matches!(
+                name,
+                "E0109" | "E0211" | "E0405" | "W0102" | "E0905"
+            ));
+            let (severity, status) = match name.as_bytes() {
+                b"E0001" | [b'E', b'0', b'9', _, _] => (Severity::Error, 3),
+                b"E0111" => (Severity::Error, 2),
+                b"E0112" | b"E0701" => (Severity::Error, 4),
+                [b'E', b'0', b'1'..=b'6', _, _] => (Severity::Error, 1),
+                [b'W', b'0', b'1' | b'5' | b'9', _, _] => (Severity::Warning, 0),
+                _ => panic!("unclassified code {name}"),
+            };
+            classes.push((code, status));
+            assert_eq!(code.severity(), severity, "{name}");
+            assert_eq!(super::is_internal(code), status == 3, "{name}");
+            assert_eq!(exit_code(&[diagnostic(code)], false), status, "{name}");
+            assert_eq!(
+                exit_code(&[diagnostic(code)], true),
+                status.max(1),
+                "{name}"
+            );
+        }
+        for &(first, a) in &classes {
+            for &(second, b) in &classes {
+                let expected = [3, 4, 2, 1, 0]
+                    .into_iter()
+                    .find(|&n| n == a || n == b)
+                    .unwrap();
+                let pair = [diagnostic(first), diagnostic(second)];
+                assert_eq!(exit_code(&pair, false), expected);
+                assert_eq!(exit_code(&pair, true), expected.max(1));
+            }
+        }
+    }
+
+    #[test]
+    fn the_timestamp_from_the_epoch_variable_alone() {
         assert_eq!(timestamp(&Environment::default()), Ok(None));
         let fixed = Environment {
             source_date_epoch: Some(String::from("951782400")),

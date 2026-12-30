@@ -19,6 +19,8 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0107](#e0107) | error | `DuplicateSlideId` | two slides share an id |
 | [E0108](#e0108) | error | `NoSlides` | the deck holds no slide |
 | [E0110](#e0110) | error | `LimitExceeded` | an input exceeds its size limit |
+| [E0111](#e0111) | error | `DeckMissing` | the deck path does not exist |
+| [E0112](#e0112) | error | `DeckUnreadable` | the operating system refused to read the deck |
 | [E0201](#e0201) | error | `HtmlBlock` | a raw HTML block |
 | [E0202](#e0202) | error | `HtmlInline` | raw inline HTML |
 | [E0203](#e0203) | error | `HtmlComment` | an HTML comment, which carries no directive |
@@ -74,11 +76,11 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0608](#e0608) | error | `FamilyMismatch` | a font whose family name differs from the theme's |
 | [E0609](#e0609) | error | `FamilyUnknown` | a font family that is neither bundled, declared by the theme, nor in the catalog |
 | [E0610](#e0610) | error | `FontNotInstalled` | a catalog family the theme sets text in that is not installed |
+| [E0701](#e0701) | error | `Publish` | the system failed to save the PDF |
 | [E0901](#e0901) | error | `TypstCompile` | Typst failed to compile the generated source or the layout failed to converge |
 | [E0902](#e0902) | error | `MarkerMissing` | a marker or a box missing or malformed, or an item outside every box |
 | [E0903](#e0903) | error | `OracleDisagreement` | a frame that differs from its measure or a baseline, shape, or picture outside its box |
 | [E0904](#e0904) | error | `PdfExport` | the PDF export failed |
-| [E0905](#e0905) | error | `Publish` | the output could not be published |
 | [W0101](#w0101) | warning | `EmptySlide` | a slide with no content |
 | [W0103](#w0103) | warning | `LowResolution` | an image below one hundred forty-four pixels per inch |
 | [W0104](#w0104) | warning | `UnknownLanguage` | a code language the highlighter does not know |
@@ -142,6 +144,16 @@ The deck holds no slide.
 
 `LimitExceeded`, an error.
 An input exceeds its size limit.
+
+## E0111
+
+`DeckMissing`, an error.
+The deck path does not exist.
+
+## E0112
+
+`DeckUnreadable`, an error.
+The operating system refused to read the deck.
 
 ## E0201
 
@@ -418,6 +430,11 @@ A font family that is neither bundled, declared by the theme, nor in the catalog
 `FontNotInstalled`, an error.
 A catalog family the theme sets text in that is not installed.
 
+## E0701
+
+`Publish`, an error.
+The system failed to save the PDF.
+
 ## E0901
 
 `TypstCompile`, an error.
@@ -437,11 +454,6 @@ A frame that differs from its measure or a baseline, shape, or picture outside i
 
 `PdfExport`, an error.
 The PDF export failed.
-
-## E0905
-
-`Publish`, an error.
-The output could not be published.
 
 ## W0101
 

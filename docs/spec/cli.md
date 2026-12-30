@@ -1,7 +1,7 @@
 # The command line
 
-`sivi` compiles one deck to one PDF, or says why it cannot.
-Every decision it reports is a diagnostic of the [catalog](../diagnostics.md).
+`sivi` compiles one Markdown deck into a PDF.
+When a check fails, the [catalog](../diagnostics.md) explains each code.
 
 ## Commands
 
@@ -18,22 +18,32 @@ sivi code-themes [--variant dark|light] [--format human|json] [--color auto|alwa
 sivi palette [<SEED|NAME>] [--mode light|dark] [--harmony mono|analogous|complementary|split|triadic] [--format human|json] [--color auto|always|never]
 ```
 
-`build` reads the deck, binds every slide to a master of its theme, lays the deck out through Typst, reads the layout back, and writes the PDF when no error was reported.
-Without `-o` the PDF goes beside the deck as `<DECK>.pdf` with the `.md` replaced; `-o -` writes it to standard output.
-`check` runs the same pipeline through the layout verdicts and writes nothing.
-`theme check` validates a theme: a built-in theme by name, or a directory holding `theme.toml` and the files it names.
-`theme list` prints the built-in themes, `plain`, `blank`, `editorial`, and `studio`, each with one line on its character and the names of its masters, which `docs/themes.md` describes.
-`ui` opens the terminal interface over a deck, or over the one `.md` file of the working directory, as `docs/ui.md` describes: it builds the deck, shows its slides with a preview and their diagnostics, rebuilds on every change when asked, and lets a person pick a theme, a font, a palette, or a code theme.
-`--theme` replaces the deck's `theme:`; a built-in name or a directory.
-`fonts list` shows every family of the font catalog with its state on this host: bundled in the binary, installed in the library, or available.
-`fonts install` fetches the files of each named family from google/fonts at the commit the catalog pins, refuses any file whose digest differs, and places them in the library.
-`fonts dir` prints the library, the directory installed fonts live in.
-`code-themes` lists every base16 scheme the binary carries, which a theme names under `[code] theme` by slug, with its variant, name, and author, and with the palette as swatches on a color terminal.
-`palette` grows the ten colors of a theme from a seed color or a carried palette name and prints them as the `[palette]` and `[colors]` tables of a theme, with swatches on standard error when it is a color terminal; without a seed it lists the carried palettes.
+`build` selects a theme, lays out the slides with Typst, and checks the result before writing a PDF.
+By default it replaces the deck's `.md` extension with `.pdf`.
+Choose another path with `-o` or send the PDF to standard output with `-o -`.
+`check` performs the same layout checks without writing a PDF.
+
+`theme check` accepts a built-in name or a directory with `theme.toml` and its assets.
+`theme list` describes the [built-in themes](../themes.md) and lists the masters of each.
+`--theme` overrides the deck's `theme:` setting for a build or check.
+
+`ui` opens the [terminal interface](../ui.md) for the specified deck.
+Without a path it looks for exactly one `.md` file in the working directory.
+Use the interface to preview slides, inspect diagnostics, watch for changes, or select themes, fonts, and palettes.
+
+`fonts list` shows which fonts sivi bundles, which fonts the library contains, and which fonts you can install.
+`fonts install` fetches the selected families from the pinned commit of google/fonts and checks each digest before installation.
+`fonts dir` prints the library path.
+
+`code-themes` lists the Base16 schemes available in `[code]`, with their identifiers, variants, names, and credits.
+`palette` prints the ten colors of a seed or named palette as the `[palette]` and `[colors]` tables of a theme.
+Omit the seed to list the available palettes.
+Both commands can show swatches in terminals that support color.
 
 ## Streams
 
-Standard output carries only the PDF bytes under `-o -` or the JSON document under `--format json`; the two cannot be combined.
+`-o -` and `--format json` both require standard output.
+Choose one per command.
 For human output, sivi writes each diagnostic and the lines from its source to standard error.
 Each span names the deck, the selected theme or a built-in parent theme.
 Both the terminal and JSON show diagnostics in [source order](../adr/spans-identify-their-source.md).
@@ -41,55 +51,67 @@ Deck locations come first, then the selected theme and its parents.
 Within each source the primary span sets the order by line and byte column.
 Ties keep their original order.
 Diagnostics without a primary span come last in their original order.
-`--color` decides styling: `auto` styles when standard error is a terminal and `NO_COLOR` is unset.
+`--color auto` enables styling when standard error is a terminal and `NO_COLOR` is empty or unset.
 
 ## Exit status
 
-| Status | Meaning |
-| --- | --- |
-| 0 | No error was reported; warnings may have been |
-| 1 | An error was reported, or a warning under `--deny-warnings` |
-| 2 | A usage error, or the deck could not be read |
-| 3 | A diagnostic names a defect of sivi or of its adapters: `E0001` or any `E09xx` |
+Use the [exit status](../adr/exit-status-names-who-acts.md) to choose a remedy for `build`, `check`, or `theme check`.
+
+Status `0` means the command succeeded.
+Status `1` means the deck or theme needs a change.
+Examples include a deck over 32 MiB or a warning under `--deny-warnings`.
+
+Status `2` means the command needs a change.
+Check the arguments and the deck path.
+Status `3` identifies a compiler defect, such as a layout that fails to converge.
+Status `4` means the operating system refused to read the deck or save the PDF.
+Check file permissions, directory paths, and free space.
+
+A compiler defect takes priority over an environment error.
+An environment error takes priority over a content error.
+A missing deck ends the build before any content checks.
+Use `--format json` to read the path and reason even if sivi fails to open the deck.
+A missing file gives `E0111`, an operating system read failure gives `E0112`, and a failed write gives `E0701`.
 
 ## Environment
 
-| Variable | Effect |
-| --- | --- |
-| `SOURCE_DATE_EPOCH` | Seconds since the Unix epoch that become the PDF creation date; without it the PDF carries no date |
-| `NO_COLOR` | Disables styling when set to anything but the empty string |
-| `SIVI_HOME` | The data directory, under which `fonts/` is the library of installed fonts |
-| `XDG_DATA_HOME`, `HOME` | Without `SIVI_HOME`, the library lives under `/sivi` or `/.local/share/sivi` |
-| `LOCALAPPDATA` | On Windows, without `SIVI_HOME`, the library lives under `%LOCALAPPDATA%\sivi` |
+Set `SIVI_HOME` to choose the data directory.
+The font library lives in its `fonts` subdirectory.
+Without `SIVI_HOME`, Windows uses `%LOCALAPPDATA%\sivi`.
+Other systems use `$XDG_DATA_HOME/sivi`, falling back to `$HOME/.local/share/sivi`.
+Empty values count as unset.
 
 The [build timestamp](https://reproducible-builds.org/specs/source-date-epoch/) counts whole seconds from `1970-01-01T00:00:00Z`.
 Use a value from `0` through `253402300799`, the last second of `9999` in UTC.
 An invalid value stops `build`, `check`, or `ui` with exit status `2`.
 The [date on a slide](deck-format.md#keys) comes from the deck.
 
-sivi reads no other variable, no clock, and no font of the host, and only `fonts install` reaches the network.
+Without `SOURCE_DATE_EPOCH`, sivi omits the PDF creation date.
+Only `fonts install` uses the network.
 The PDF bytes depend on the deck, the theme and its files, the images, the bundled and installed fonts, `SOURCE_DATE_EPOCH`, and the sivi version alone.
 
 ## The JSON document
 
-`--format json` writes one document, described by [`docs/schema/diagnostics-1.json`](../schema/diagnostics-1.json).
+For builds and checks, `--format json` writes one document, described by [`docs/schema/diagnostics-1.json`](../schema/diagnostics-1.json).
+
+Run `sivi check --format json fixtures/decks/fail-overflow-body/deck.md` from the repository root to reproduce the example.
 
 ```json
 {
   "format": "sivi.diagnostics",
   "version": 1,
-  "deck": "deck.md",
+  "deck": "fixtures/decks/fail-overflow-body/deck.md",
   "diagnostics": [
     {
       "code": "E0401",
       "severity": "error",
-      "message": "content bound to slot `body` is 82.800pt taller than its region",
-      "slide": { "number": 7, "id": "revenue", "master": "bullets" },
+      "message": "content bound to slot `body` is 508.800pt taller than its region",
+      "slide": { "number": 1, "id": null, "master": "bullets" },
       "spans": [
-        { "file": "deck.md", "start": { "line": 27, "column": 1 }, "end": { "line": 38, "column": 29 }, "text": "content bound to `body` starts here", "primary": true }
+        { "file": "fixtures/decks/fail-overflow-body/deck.md", "start": { "line": 9, "column": 1 }, "end": { "line": 16, "column": 135 }, "text": "content bound to `body` starts here", "primary": true }
       ],
-      "notes": ["region 840.000pt × 324.000pt at (60.000pt, 156.000pt); content needs 406.800pt"],
-      "helps": ["remove 3 lines"],
+      "notes": ["region 840.000pt × 324.000pt at (60.000pt, 156.000pt); content needs 832.800pt", "3 of 8 list items fit", "sivi never shrinks or splits content; see docs/diagnostics.md#e0401"],
+      "helps": ["shorten the first block, which alone overflows the region", "shorten the content or split the slide"],
       "doc": "docs/diagnostics.md#e0401"
     }
   ],
@@ -97,6 +119,7 @@ The PDF bytes depend on the deck, the theme and its files, the images, the bundl
 }
 ```
 
-`output` holds the published path, the page count, and the SHA-256 of the PDF after a successful build; a check reports the page count alone.
+`output` holds the published path, the page count, and the SHA-256 of the PDF after a successful build.
+A check reports the page count alone.
 Every length is in points with three decimals, as the human rendering prints it.
 Columns count bytes from one, as the human rendering does.
