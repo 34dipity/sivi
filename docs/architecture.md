@@ -33,6 +33,15 @@ If the [image loader](../crates/sivi/src/assets.rs) can't read a deck image, the
 The build drops every binding that needs the failed image and emits only a page marker for each affected slide.
 A deck image and a theme decoration can share a relative path without sharing a file.
 The compiler keeps the files that opened because an SVG on another slide can still refer to them.
+
+The [compiler](../crates/sivi-typst/src/compile.rs) keeps offsets in the generated source separate from offsets in image files.
+If the decoder rejects a file, the build matches its virtual path or the path in the generated `image` call to one of the emitted images.
+It reports `E0606` once per image on the first bound slide that uses it.
+The diagnostic points to the image block for a deck image and identifies a decoration as part of the theme.
+The build reuses the files and fonts to measure the remaining slides.
+Each retry must remove at least one binding.
+An error outside the known images still stops compilation with `E0901`.
+
 The [layout report](../crates/sivi-core/src/report.rs) looks up each binding by its original position.
 Only a deck with every slide bound can produce a `BoundDeck`.
 

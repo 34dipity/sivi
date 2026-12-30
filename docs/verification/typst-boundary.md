@@ -62,6 +62,10 @@ The test compares keyword and function colors and checks the surrounding fill fo
 
 ## Images, shapes, and rules
 
+`an_svg_offset_cannot_point_into_the_generated_source` compares an unknown name in the generated source with a syntax error inside an SVG.
+Only the unknown name has a range in the generated source.
+`changing_the_source_keeps_the_image_and_its_path` replaces the source and checks that the compiler still reports the path of the damaged SVG.
+
 The [title test](../../crates/sivi/tests/geometry.rs) wraps two runs of inline code.
 In plain, both backgrounds measure 48 pt, with 9.6 pt between them.
 A second title has a marker over each run and in its subtitle.
