@@ -83,7 +83,7 @@ pub enum Code {
     IndentedCode,
     /// E0210: a link whose destination is not a web, mail, or slide address.
     LinkScheme,
-    /// E0212: an image that is not alone in its paragraph or whose path leaves the deck.
+    /// E0212: an image shares a paragraph or has an invalid relative path.
     ImagePlacement,
     /// E0213: a block quote holding more than one paragraph.
     QuoteContent,
@@ -103,6 +103,8 @@ pub enum Code {
     EmptyBlock,
     /// E0221: a reference link without a definition.
     UnresolvedReference,
+    /// E0222: an image needs a file name with a supported lowercase extension.
+    ImageExtension,
     /// E0301: a slide without a master and a deck without a default.
     MasterMissing,
     /// E0302: a master the theme does not define.
@@ -219,7 +221,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in the order of the catalog.
-    pub const ALL: [Self; 88] = [
+    pub const ALL: [Self; 89] = [
         Self::Internal,
         Self::NotUtf8,
         Self::UnclosedFrontMatter,
@@ -252,6 +254,7 @@ impl Code {
         Self::TableCells,
         Self::EmptyBlock,
         Self::UnresolvedReference,
+        Self::ImageExtension,
         Self::MasterMissing,
         Self::UnknownMaster,
         Self::NoSlotForBlock,
@@ -346,6 +349,7 @@ impl Code {
             Self::TableCells => "E0219",
             Self::EmptyBlock => "E0220",
             Self::UnresolvedReference => "E0221",
+            Self::ImageExtension => "E0222",
             Self::MasterMissing => "E0301",
             Self::UnknownMaster => "E0302",
             Self::NoSlotForBlock => "E0303",
@@ -448,6 +452,7 @@ impl Code {
             | Self::TableCells
             | Self::EmptyBlock
             | Self::UnresolvedReference
+            | Self::ImageExtension
             | Self::MasterMissing
             | Self::UnknownMaster
             | Self::NoSlotForBlock
@@ -535,6 +540,7 @@ impl Code {
                 | Self::TableCells
                 | Self::EmptyBlock
                 | Self::UnresolvedReference
+                | Self::ImageExtension
         )
     }
 }
@@ -576,6 +582,32 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    #[must_use]
+    pub fn image_path(url: &str, fault: crate::ir::InvalidAsset, span: Span) -> Self {
+        use crate::ir::{IMAGE_EXTENSIONS, InvalidAsset};
+        let reason = match fault {
+            InvalidAsset::Empty => "the path is empty",
+            InvalidAsset::Absolute => "the path is absolute",
+            InvalidAsset::Backslash => "the path holds a backslash",
+            InvalidAsset::DotSegment => "the path holds a `.` or `..` segment",
+            InvalidAsset::Colon => "the path holds a colon, as a scheme or a drive would",
+            InvalidAsset::Extension => {
+                return Self::new(
+                    Code::ImageExtension,
+                    String::from("the image needs a name with a supported extension"),
+                )
+                .at(span, alloc::format!("`{url}` is the image path"))
+                .help(alloc::format!(
+                    "use a file name with one of the lowercase extensions `.{}`",
+                    IMAGE_EXTENSIONS.join("`, `.")
+                ));
+            }
+        };
+        Self::new(Code::ImagePlacement, alloc::format!("an image path that does not stay beside the deck: {reason}"))
+            .at(span, alloc::format!("`{url}` is this path"))
+            .help(String::from("name the image relative to the deck, with `/` between directories, and keep it inside the deck's directory"))
+    }
+
     #[must_use]
     pub fn unknown_theme(name: &str, choices: &str) -> Self {
         Self::new(

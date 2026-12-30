@@ -11,8 +11,8 @@ use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::front_matter::SlideMeta;
 use sivi_core::ir::{
     Alignment, AssetRef, Block, BlockBody, CodeBlock, Heading, HeadingLevel, Image, Inline,
-    InvalidAsset, InvalidLink, LinkDest, List, ListItem, ListKind, Notes, Paragraph, PlainText,
-    Slide, Table, TableRow, plain_text,
+    InvalidLink, LinkDest, List, ListItem, ListKind, Notes, Paragraph, PlainText, Slide, Table,
+    TableRow, plain_text,
 };
 use sivi_core::span::{LineColumn, Span};
 use sivi_core::subset_rules::{Admission, NodeKind, admit};
@@ -396,28 +396,9 @@ impl<'a> Converter<'a> {
                     span,
                 });
             }
-            Err(why) => {
-                let reason = match why {
-                    InvalidAsset::Empty => "the path is empty",
-                    InvalidAsset::Absolute => "the path is absolute",
-                    InvalidAsset::Backslash => "the path holds a backslash",
-                    InvalidAsset::DotSegment => "the path holds a `.` or `..` segment",
-                    InvalidAsset::Colon => "the path holds a colon, as a scheme or a drive would",
-                    InvalidAsset::Extension => {
-                        "the path does not end in `.png`, `.jpg`, `.jpeg`, or `.svg`"
-                    }
-                };
-                self.diagnostics.push(
-                    Diagnostic::new(
-                        Code::ImagePlacement,
-                        format!("an image path that does not stay beside the deck: {reason}"),
-                    )
-                    .at(span, format!("`{url}` is this path"))
-                    .help(String::from(
-                        "name the image relative to the deck, with `/` between directories, and keep it inside the deck's directory",
-                    )),
-                );
-            }
+            Err(why) => self
+                .diagnostics
+                .push(Diagnostic::image_path(url, why, span)),
         }
     }
 
@@ -936,6 +917,30 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn a_bad_image_extension_gets_format_advice_without_a_path_warning() {
+        for path in ["asset.gif", "images/asset.PNG", "asset", ".png"] {
+            let input = format!("![view]({path})\n");
+            let found = slide(&input);
+            assert_eq!(found.diagnostics.len(), 1);
+            let error = &found.diagnostics[0];
+            assert_eq!(error.code.as_str(), "E0222");
+            assert!(error.code.is_rejection());
+            assert_eq!(
+                error.primary.as_ref().unwrap().span,
+                Span::new(LineColumn::new(10, 1), LineColumn::new(10, input.len() - 1))
+            );
+            assert_eq!(error.helps.len(), 1);
+            for suffix in sivi_core::ir::IMAGE_EXTENSIONS {
+                assert!(error.helps[0].contains(&format!("`.{suffix}`")));
+            }
+            assert!(!error.message.contains("beside the deck"));
+        }
+        for input in ["![x](../asset.bmp)\n", "See ![x](asset.gif)\n"] {
+            assert_eq!(codes(&slide(input)), vec![Code::ImagePlacement]);
+        }
     }
 
     #[test]
