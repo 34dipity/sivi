@@ -138,7 +138,10 @@ fn assign(
 ) -> Result<(), InvalidText> {
     let value = entry.value.as_str();
     match key {
-        Key::Theme => head.theme = Some(ThemeRef::new(value)?),
+        Key::Theme => {
+            head.theme_span = Some(entry.value_span);
+            head.theme = Some(ThemeRef::new(value)?);
+        }
         Key::DefaultMaster => {
             head.default_master_span = Some(entry.value_span);
             head.default_master = Some(Identifier::new(value)?);
@@ -164,6 +167,19 @@ fn assign(
 pub struct Fields<T> {
     pub value: T,
     pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Only a failure to find or read the selected theme belongs at the deck's choice.
+#[must_use]
+pub fn locate_theme_error(error: Diagnostic, selected: Option<Span>) -> Diagnostic {
+    match (selected, error.code) {
+        (Some(span), Code::UnknownTheme | Code::ThemeFile | Code::ThemeAccess)
+            if error.primary.is_none() =>
+        {
+            error.at(span, String::from("the deck selects the theme here"))
+        }
+        _ => error,
+    }
 }
 
 /// Reads the deck head so later checks can still use each valid field.

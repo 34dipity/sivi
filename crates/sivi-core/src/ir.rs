@@ -16,6 +16,8 @@ pub struct Deck {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Head {
     pub theme: Option<ThemeRef>,
+    /// The range of the first `theme` value in the deck.
+    pub theme_span: Option<Span>,
     pub default_master: Option<Identifier>,
     /// The first `default_master` value in the source, even if the name is invalid.
     pub default_master_span: Option<Span>,
