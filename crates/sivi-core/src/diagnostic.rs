@@ -43,10 +43,28 @@ pub enum ReadFailure {
     System,
 }
 
-/// Every diagnostic the compiler can report, with its stable code.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
-pub enum Code {
+macro_rules! diagnostic_codes {
+    ($(#[doc = $line:literal] $name:ident,)+) => {
+        /// Every diagnostic the compiler can report, with its stable code.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+        #[cfg_attr(kani, derive(kani::Arbitrary))]
+        pub enum Code {
+            $(#[doc = $line] $name,)+
+        }
+
+        impl Code {
+            /// The code and the explanation from the catalog.
+            #[must_use]
+            pub const fn description(self) -> &'static str {
+                match self {
+                    $(Self::$name => $line.trim_ascii(),)+
+                }
+            }
+        }
+    };
+}
+
+diagnostic_codes! {
     /// E0001: an internal failure.
     Internal,
     /// E0101: the deck is not UTF-8.
@@ -65,7 +83,7 @@ pub enum Code {
     DuplicateSlideId,
     /// E0108: the deck holds no slide.
     NoSlides,
-    /// E0110: an input exceeds its size limit.
+    /// E0110: an input exceeds a byte limit or a count limit.
     LimitExceeded,
     /// E0111: the deck path does not exist.
     DeckMissing,
@@ -93,7 +111,7 @@ pub enum Code {
     LinkScheme,
     /// E0212: an image shares a paragraph or has an invalid relative path.
     ImagePlacement,
-    /// E0213: a block quote holding more than one paragraph.
+    /// E0213: a block quote with no blocks, multiple blocks, or one block other than a paragraph.
     QuoteContent,
     /// E0214: a hard line break.
     HardBreak,
@@ -139,7 +157,7 @@ pub enum Code {
     DecorOverflow,
     /// E0501: a theme file that is not TOML.
     ThemeToml,
-    /// E0502: a theme with an unknown schema or key.
+    /// E0502: a theme with an unsupported schema version, an unknown or missing key, or an invalid field type.
     ThemeSchema,
     /// E0503: a theme value outside its grammar.
     ThemeValue,
@@ -149,7 +167,7 @@ pub enum Code {
     RegionOverlap,
     /// E0506: a text size below the theme's minimum.
     BelowMinimumSize,
-    /// E0507: a reference to a color, text style, or font the theme does not define.
+    /// E0507: a reference to an undefined color or text style.
     UndefinedReference,
     /// E0508: slot bindings that contradict each other.
     BindingConflict,
@@ -161,7 +179,7 @@ pub enum Code {
     LineHeightBelowFace,
     /// E0512: a code theme the carried schemes lack.
     CodeThemeUnknown,
-    /// E0513: a text color that reads below four and a half to one on the paper.
+    /// E0513: text contrast below 4.5 to 1 on paper or over a scrim on a mid-gray image.
     LowContrast,
     /// E0514: a built-in theme name that sivi cannot find.
     UnknownTheme,
@@ -215,8 +233,6 @@ pub enum Code {
     CjkWithoutLang,
     /// W0108: a deck without a language.
     NoLang,
-    /// W0501: a font the theme loads and never uses.
-    UnusedFont,
     /// W0502: a fallback family without the exact weight a style sets.
     FallbackWeight,
     /// W0503: more than three hue families among the theme's colors.
@@ -231,7 +247,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in the order of the catalog.
-    pub const ALL: [Self; 90] = [
+    pub const ALL: [Self; 89] = [
         Self::Internal,
         Self::NotUtf8,
         Self::UnclosedFrontMatter,
@@ -316,7 +332,6 @@ impl Code {
         Self::NoTitle,
         Self::CjkWithoutLang,
         Self::NoLang,
-        Self::UnusedFont,
         Self::FallbackWeight,
         Self::ManyHues,
         Self::VividPaper,
@@ -412,7 +427,6 @@ impl Code {
             Self::NoTitle => "W0106",
             Self::CjkWithoutLang => "W0107",
             Self::NoLang => "W0108",
-            Self::UnusedFont => "W0501",
             Self::FallbackWeight => "W0502",
             Self::ManyHues => "W0503",
             Self::VividPaper => "W0504",
@@ -509,7 +523,6 @@ impl Code {
             | Self::NoTitle
             | Self::CjkWithoutLang
             | Self::NoLang
-            | Self::UnusedFont
             | Self::FallbackWeight
             | Self::ManyHues
             | Self::VividPaper

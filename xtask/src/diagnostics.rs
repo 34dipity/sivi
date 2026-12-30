@@ -32,22 +32,24 @@ pub struct Entry {
 
 /// The documentation line of each variant of the enum, by variant name and in order.
 fn documented(source: &str) -> Result<Vec<(String, String)>> {
+    type Variants = syn::punctuated::Punctuated<syn::Variant, syn::Token![,]>;
     let file = syn::parse_file(source).context("parse the diagnostic source")?;
-    let item = file
+    let variants = file
         .items
         .iter()
         .find_map(|item| {
-            if let syn::Item::Enum(item) = item
-                && item.ident == ENUM
+            if let syn::Item::Macro(item) = item
+                && item.mac.path.is_ident("diagnostic_codes")
             {
-                Some(item)
+                Some(&item.mac)
             } else {
                 None
             }
         })
-        .with_context(|| format!("{SOURCE} defines the enum {ENUM}"))?;
+        .with_context(|| format!("{SOURCE} defines the enum {ENUM}"))?
+        .parse_body_with(Variants::parse_terminated)?;
     let mut found = Vec::new();
-    for variant in &item.variants {
+    for variant in variants {
         let mut lines = Vec::new();
         for attribute in &variant.attrs {
             if !attribute.path().is_ident("doc") {
@@ -103,6 +105,10 @@ pub fn entries(root: &Path) -> Result<Vec<Entry>> {
                 code.as_str()
             );
         };
+        ensure!(
+            code.description() == line,
+            "the description of {name} differs from its documentation"
+        );
         entries.push(Entry {
             code: *code,
             name,
@@ -199,6 +205,37 @@ mod tests {
     use sivi_core::diagnostic::Code;
 
     #[test]
+    fn active_entries_describe_the_failures_that_reach_each_code() {
+        let root = crate::root().unwrap();
+        let found = entries(&root).unwrap();
+        assert!(found.iter().all(|entry| entry.code.as_str() != "W0501"));
+        let meaning = |code| {
+            let entry = found.iter().find(|entry| entry.code == code).unwrap();
+            entry.meaning.as_str()
+        };
+        assert_eq!(
+            meaning(Code::LimitExceeded),
+            "an input exceeds a byte limit or a count limit."
+        );
+        assert_eq!(
+            meaning(Code::QuoteContent),
+            "a block quote with no blocks, multiple blocks, or one block other than a paragraph."
+        );
+        assert_eq!(
+            meaning(Code::ThemeSchema),
+            "a theme with an unsupported schema version, an unknown or missing key, or an invalid field type."
+        );
+        assert_eq!(
+            meaning(Code::UndefinedReference),
+            "a reference to an undefined color or text style."
+        );
+        assert_eq!(
+            meaning(Code::LowContrast),
+            "text contrast below 4.5 to 1 on paper or over a scrim on a mid-gray image."
+        );
+    }
+
+    #[test]
     fn the_source_documents_every_code_in_the_order_of_the_list() {
         let root = crate::root().unwrap();
         let found = entries(&root).unwrap();
@@ -237,9 +274,10 @@ mod tests {
 
     #[test]
     fn a_variant_without_a_line_or_with_the_wrong_code_is_refused() {
-        let bare = "pub enum Code { /// E0001: a defect.\n Internal, Other }";
+        let bare = "diagnostic_codes! { /// E0001: a defect.\n Internal, Other, }";
         assert!(documented(bare).unwrap_err().to_string().contains("Other"));
-        let listed = documented("pub enum Code { /// E0401: taller.\n VerticalOverflow }").unwrap();
+        let listed =
+            documented("diagnostic_codes! { /// E0401: taller.\n VerticalOverflow, }").unwrap();
         assert_eq!(
             listed,
             vec![(
@@ -247,6 +285,14 @@ mod tests {
                 String::from("E0401: taller.")
             )]
         );
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(super::SOURCE);
+        let text = include_str!("../../crates/sivi-core/src/diagnostic.rs");
+        let wrong = text.replacen("E0001:", "E0101:", 1);
+        super::fs::write(&path, wrong.as_bytes()).unwrap();
+        let error = entries(dir.path()).unwrap_err().to_string();
+        assert!(error.contains("must start with `E0001: `"), "{error}");
     }
 
     #[test]

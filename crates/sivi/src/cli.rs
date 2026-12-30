@@ -208,10 +208,27 @@ fn theme_run(theme: &str, setting: Setting<'_>) -> Run {
     rendered(&outcome, Path::new(theme), setting)
 }
 
+fn explain(name: &str) -> Run {
+    use sivi_core::diagnostic::Severity;
+
+    let Some(code) = Code::ALL.into_iter().find(|code| code.as_str() == name) else {
+        return Run::usage("choose an active diagnostic code such as E0401");
+    };
+    let severity = match code.severity() {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+    };
+    Run {
+        stdout: format!("{severity} {}\n", code.description()).into_bytes(),
+        ..Run::default()
+    }
+}
+
 /// Runs the command the arguments name.
 #[must_use]
 pub fn run(arguments: Arguments, environment: &Environment) -> Run {
     match arguments.command {
+        Command::Explain { code } => explain(&code),
         Command::Build {
             deck,
             output,

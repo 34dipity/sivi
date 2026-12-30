@@ -23,6 +23,63 @@ fn deck(name: &str) -> String {
 }
 
 #[test]
+fn explain_matches_each_active_entry_and_rejects_every_retired_code() {
+    use sivi_core::diagnostic::{Code, Severity};
+
+    let working = tempfile::tempdir().unwrap();
+    let catalog = include_str!("../../../docs/diagnostics.md");
+    for code in Code::ALL {
+        let name = code.as_str();
+        let severity = match code.severity() {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        let key = format!(
+            "| [{name}](#{}) | {severity} | `{code:?}` | ",
+            name.to_ascii_lowercase()
+        );
+        let meaning = catalog
+            .lines()
+            .find_map(|line| line.strip_prefix(&key))
+            .and_then(|rest| rest.strip_suffix(" |"))
+            .unwrap();
+        let result = sivi()
+            .current_dir(working.path())
+            .args(["explain", name])
+            .assert();
+        let output = result.get_output();
+        assert_eq!(output.status.code(), Some(SUCCESS), "{name}");
+        assert!(output.stderr.is_empty(), "{name}");
+        let expected = format!("{severity} {name}: {meaning}.\n");
+        assert_eq!(output.stdout, expected.as_bytes(), "{name}");
+    }
+
+    for name in [
+        None,
+        Some("E0109"),
+        Some("E0211"),
+        Some("E0405"),
+        Some("E0905"),
+        Some("W0102"),
+        Some("W0501"),
+        Some("e0401"),
+        Some("E9999"),
+        Some("\x1b[2J"),
+    ] {
+        let result = sivi()
+            .current_dir(working.path())
+            .arg("explain")
+            .args(name)
+            .assert()
+            .code(USAGE);
+        let output = result.get_output();
+        assert!(output.stdout.is_empty(), "{name:?}");
+        assert!(!output.stderr.is_empty(), "{name:?}");
+        assert!(!output.stderr.contains(&b'\x1b'), "{name:?}");
+    }
+}
+
+#[test]
 fn a_passing_check_is_silent_and_a_failing_one_names_its_code_on_standard_error() {
     let passed = sivi()
         .args(["check", &deck("pass-basic")])

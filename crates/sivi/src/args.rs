@@ -39,6 +39,11 @@ pub enum Command {
         #[command(flatten)]
         rendering: Rendering,
     },
+    /// Prints the severity and meaning of a diagnostic code.
+    Explain {
+        /// An active code, such as E0401 or W0103.
+        code: String,
+    },
     /// Theme commands.
     Theme {
         #[command(subcommand)]
