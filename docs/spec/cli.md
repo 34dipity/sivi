@@ -8,6 +8,7 @@ When a check fails, the [catalog](../diagnostics.md) explains each code.
 ```text
 sivi build <DECK> [-o <OUT.pdf> | -o -] [--theme <NAME|DIR>] [--format human|json] [--deny-warnings] [--color auto|always|never]
 sivi check <DECK> [--theme <NAME|DIR>] [--format human|json] [--deny-warnings] [--color auto|always|never]
+sivi explain <CODE>
 sivi theme check <NAME|DIR> [--format human|json] [--deny-warnings] [--color auto|always|never]
 sivi theme list [--format human|json]
 sivi ui [<DECK>]
@@ -22,6 +23,11 @@ sivi palette [<SEED|NAME>] [--mode light|dark] [--harmony mono|analogous|complem
 By default it replaces the deck's `.md` extension with `.pdf`.
 Choose another path with `-o` or send the PDF to standard output with `-o -`.
 `check` performs the same layout checks without writing a PDF.
+
+Use `sivi explain E0401` to look up a diagnostic in the [catalog](../diagnostics.md) without opening a deck.
+Enter the uppercase code, including any leading zeros.
+The command writes the severity, code, and meaning to standard output and exits with status `0`, even for an error code.
+A missing, unknown, or retired code gives status `2` with a message on standard error and no standard output.
 
 `theme check` accepts a built-in name or a directory with `theme.toml` and its assets.
 `theme list` describes the [built-in themes](../themes.md) and lists the masters of each.
