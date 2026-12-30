@@ -7,7 +7,7 @@ use crate::io;
 use crate::net::{Fetch, FetchError, Web};
 use crate::publish::{self, Disk, Fs, PublishError};
 use crate::render::{self, Sources};
-use sivi_core::diagnostic::{Code, Diagnostic};
+use sivi_core::diagnostic::Diagnostic;
 use sivi_core::home_rules::{self, HomeFacts};
 use sivi_theme::catalog::{self, Catalog, Family};
 use std::path::{Path, PathBuf};
@@ -84,11 +84,6 @@ pub fn megabytes(bytes: u64) -> String {
     format!("{}.{} MB", tenths / TENTHS, tenths % TENTHS)
 }
 
-/// The command that installs `family`, as the help lines quote it.
-fn install_command(family: &Family) -> String {
-    format!("sivi fonts install \"{}\"", family.name)
-}
-
 /// The diagnostic of a family the theme sets text in that is neither bundled, declared, nor in the catalog.
 #[must_use]
 pub fn unknown_family(name: &str, catalog: &Catalog, bundled: &[String]) -> Diagnostic {
@@ -102,36 +97,13 @@ pub fn unknown_family(name: &str, catalog: &Catalog, bundled: &[String]) -> Diag
 /// The diagnostic of a catalog family the theme needs that the library does not hold.
 #[must_use]
 pub fn not_installed(family: &Family, fonts_dir: Option<&Path>) -> Diagnostic {
-    let diagnostic = Diagnostic::new(
-        Code::FontNotInstalled,
-        format!("the family `{}` is not installed", family.name),
-    )
-    .note(format!(
-        "`{}` is {} from Google Fonts under {}",
+    Diagnostic::font_not_installed(
+        &family.name,
         family.listing(),
-        megabytes(family.bytes()),
-        family.license
-    ));
-    match fonts_dir {
-        Some(_) => diagnostic.help(format!("run `{}`", install_command(family))),
-        None => diagnostic.help(format!(
-            "set SIVI_HOME to a directory for installed fonts, then run `{}`",
-            install_command(family)
-        )),
-    }
-}
-
-/// The diagnostic of an installed file whose bytes differ from the catalog's digest.
-fn stale(family: &Family, file: &str, actual: &str) -> Diagnostic {
-    Diagnostic::new(
-        Code::FontDigest,
-        format!(
-            "the installed file `{file}` of `{}` does not match the digest the catalog pins",
-            family.name
-        ),
+        &megabytes(family.bytes()),
+        &family.license,
+        fonts_dir.is_some(),
     )
-    .note(format!("the file's digest is {actual}"))
-    .help(format!("run `{}` again", install_command(family)))
 }
 
 /// The bytes of every file of an installed family, each checked against the catalog.
@@ -154,8 +126,10 @@ pub fn read_installed(family: &Family, fonts_dir: &Path) -> Result<Vec<Vec<u8>>,
             }
         };
         let digest = sha256_hex(&[&bytes]);
-        if digest != file.sha256 {
-            return Err(Box::new(stale(family, &file.name, &digest)));
+        if let Some(problem) =
+            Diagnostic::installed_digest(&family.name, &file.name, &file.sha256, &digest)
+        {
+            return Err(Box::new(problem));
         }
         files.push(bytes);
     }
