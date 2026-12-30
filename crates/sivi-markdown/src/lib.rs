@@ -61,10 +61,10 @@ pub struct Inspected {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-fn limit_exceeded(what: &str, size: usize, limit: usize) -> Diagnostic {
+fn limit_exceeded(size: usize, limit: usize, unit: &str) -> Diagnostic {
     Diagnostic::new(
         Code::LimitExceeded,
-        format!("{what} holds {size}, beyond the limit of {limit}"),
+        format!("the deck holds {size} {unit}, beyond the limit of {limit} {unit}"),
     )
     .help(String::from("split the deck, or move content out of it"))
 }
@@ -147,7 +147,7 @@ pub fn parse(input: &[u8]) -> Parsed {
 pub fn inspect(input: &[u8]) -> Inspected {
     let mut diagnostics = Vec::new();
     if input.len() > DECK_LIMIT {
-        diagnostics.push(limit_exceeded("the deck", input.len(), DECK_LIMIT));
+        diagnostics.push(limit_exceeded(input.len(), DECK_LIMIT, "bytes"));
         return Inspected {
             draft: None,
             diagnostics,
@@ -173,10 +173,7 @@ fn inspect_text(text: &str) -> Inspected {
     diagnostics.extend(head.diagnostics);
     let invalid_default = keys.default_master && head.value.default_master.is_none();
     if scan.slides.len() > SLIDE_LIMIT {
-        diagnostics.push(
-            limit_exceeded("the deck", scan.slides.len(), SLIDE_LIMIT)
-                .note(String::from("the limit counts slides")),
-        );
+        diagnostics.push(limit_exceeded(scan.slides.len(), SLIDE_LIMIT, "slides"));
     }
     if scan.slides.is_empty() {
         diagnostics.push(
@@ -252,6 +249,28 @@ mod tests {
 
     fn codes(parsed: &Parsed) -> Vec<Code> {
         parsed.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn an_invalid_theme_and_unsupported_blocks_name_the_accepted_forms() {
+        let source = b"---\ntheme: /absolute\n---\n<!-- comment -->\n\n***\n";
+        let parsed = parse(source);
+        let messages: Vec<_> = parsed
+            .diagnostics
+            .iter()
+            .map(|d| (d.code, d.message.as_str()))
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                (
+                    Code::InvalidValue,
+                    "`theme` is not a built-in theme name or a relative directory path with a slash, such as `themes/corp`"
+                ),
+                (Code::HtmlComment, "an HTML comment is not content"),
+                (Code::ThematicBreak, "a thematic break is not content"),
+            ]
+        );
     }
 
     #[test]
@@ -406,8 +425,6 @@ mod tests {
                 .map(|label| label.span.start.line),
             Some(2)
         );
-        let big = vec![b'a'; DECK_LIMIT.saturating_add(1)];
-        assert_eq!(codes(&parse(&big)), vec![Code::LimitExceeded]);
         let empty = parse(b"# A\n\n---\n\n---\n# B\n");
         assert_eq!(codes(&empty), vec![Code::EmptySlide]);
         assert!(empty.deck.is_some());
@@ -490,6 +507,17 @@ mod tests {
     }
 
     #[test]
+    fn exceeding_the_byte_limit_reports_both_sizes_in_bytes() {
+        let big = vec![b'a'; DECK_LIMIT.saturating_add(1)];
+        let parsed = parse(&big);
+        assert_eq!(codes(&parsed), vec![Code::LimitExceeded]);
+        assert_eq!(
+            parsed.diagnostics[0].message,
+            "the deck holds 4194305 bytes, beyond the limit of 4194304 bytes"
+        );
+    }
+
+    #[test]
     #[cfg_attr(miri, ignore = "a deck at the byte limit parses in minutes under Miri")]
     fn a_deck_at_its_byte_limit_still_parses() {
         assert_eq!(DECK_LIMIT, FOUR_MEBIBYTES);
@@ -508,5 +536,11 @@ mod tests {
         assert!(super::inspect(extra.as_bytes()).draft.is_none());
         let beyond = parse(extra.as_bytes());
         assert_eq!(codes(&beyond), vec![Code::LimitExceeded]);
+        let error = &beyond.diagnostics[0];
+        assert_eq!(
+            error.message,
+            "the deck holds 1001 slides, beyond the limit of 1000 slides"
+        );
+        assert_eq!(error.notes, Vec::<String>::new());
     }
 }

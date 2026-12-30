@@ -180,7 +180,7 @@ const REFUSALS: [(Code, &str, &str); 12] = [
     ),
     (
         Code::HtmlComment,
-        "an HTML comment, which carries no directive",
+        "an HTML comment",
         "name the master in the slide's front matter, as `master: <name>` right after the `---` that starts the slide",
     ),
     (
@@ -220,7 +220,7 @@ const REFUSALS: [(Code, &str, &str); 12] = [
     ),
     (
         Code::ThematicBreak,
-        "a thematic break, which is not a slide separator",
+        "a thematic break",
         "separate slides with `---` at the start of its own line, after a blank line",
     ),
     (

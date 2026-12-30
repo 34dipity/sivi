@@ -100,7 +100,9 @@ fn duplicate_key(entry: &Entry, key: Key, first: Span) -> Diagnostic {
 
 const fn grammar(key: Key) -> &'static str {
     match key {
-        Key::Theme => "`plain` or a relative path with a slash, such as `themes/corp`",
+        Key::Theme => {
+            "a built-in theme name or a relative directory path with a slash, such as `themes/corp`"
+        }
         Key::DefaultMaster | Key::Master | Key::Id => {
             "a lowercase letter, then up to thirty-one lowercase letters, digits, or dashes"
         }
