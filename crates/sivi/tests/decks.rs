@@ -1111,6 +1111,66 @@ fn only_slides_with_a_usable_theme_and_master_reach_layout() {
 }
 
 #[test]
+fn a_broken_image_does_not_hide_other_broken_images_or_overflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let deck = dir.path().join("deck.md");
+    let pdf = dir.path().join("deck.pdf");
+    let mut disk = sivi::publish::Disk::default();
+    let linked = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20">
+        <image href="unknown.svg" x="0" y="0" width="6" height="6"/>
+        </svg>"#;
+    let files: [(&str, &[u8]); 4] = [
+        ("lake.png", b"\x89PNG\r\n\x1a\n"),
+        ("bay.jpg", b"\xff\xd8\xff"),
+        ("sand.svg", br#"<svg xmlns="http://www.w3.org/2000/svg">"#),
+        ("chart.svg", linked),
+    ];
+    for (name, bytes) in files {
+        sivi::publish::publish(&mut disk, &dir.path().join(name), bytes).unwrap();
+    }
+    sivi::publish::publish(&mut disk, &pdf, b"saved deck").unwrap();
+    let pictures = files
+        .into_iter()
+        .chain([files[0]])
+        .map(|(name, _)| format!("master: figure\n---\n# Shore\n\n![Shore]({name})"))
+        .collect::<Vec<_>>()
+        .join("\n\n---\n");
+    let lines = "Wave\n".repeat(16);
+    let source = format!(
+        "---\ntitle: Coast\nlang: en\n---\n{pictures}\n\n---\nmaster: code\n---\n# Current\n\n~~~\n{lines}~~~\n"
+    );
+    sivi::publish::publish(&mut disk, &deck, source.as_bytes()).unwrap();
+    let outcome = run(&Request {
+        deck: &deck,
+        theme: Some("plain"),
+        sink: Sink::File(pdf.clone()),
+        timestamp: None,
+        fonts_dir: None,
+    });
+    assert_eq!(outcome.failure, None);
+    assert!(outcome.product.is_none());
+    assert_eq!(sivi::io::read(&pdf).unwrap(), b"saved deck");
+    assert_eq!(outcome.diagnostics.len(), 5);
+    for ((name, _), (slide, line)) in files.into_iter().zip([(1, 9), (2, 16), (3, 23), (4, 30)]) {
+        let error = outcome
+            .diagnostics
+            .iter()
+            .find(|d| d.message.contains(name))
+            .unwrap();
+        assert_eq!(error.code, Code::ImageUnreadable);
+        assert_eq!(error.slide.as_ref().unwrap().number, slide);
+        assert_eq!(error.primary.as_ref().unwrap().span.start.line, line);
+        assert_eq!(error.helps, ["repair the image or replace the file"]);
+    }
+    let spill = outcome
+        .diagnostics
+        .iter()
+        .find(|d| d.code == Code::VerticalOverflow)
+        .unwrap();
+    assert_eq!(spill.slide.as_ref().unwrap().number, 6);
+}
+
+#[test]
 fn a_missing_image_keeps_other_slides_in_the_layout_check() {
     let dir = tempfile::tempdir().unwrap();
     let deck = dir.path().join("deck.md");
