@@ -45,6 +45,14 @@ pub fn kind_matches(extension: &str, bytes: &[u8]) -> bool {
     }
 }
 
+fn reference(slide: &Slide) -> SlideRef {
+    SlideRef {
+        number: slide.number,
+        id: slide.id.clone(),
+        master: slide.master.clone(),
+    }
+}
+
 /// The first image block that names `path`, for the span and slide of its diagnostics.
 fn site<'a>(
     mut slides: impl Iterator<Item = &'a Slide>,
@@ -52,14 +60,7 @@ fn site<'a>(
 ) -> Option<(Span, SlideRef)> {
     slides.find_map(|slide| {
         slide.blocks.iter().find_map(|block| match &block.body {
-            BlockBody::Image(image) if image.path == *path => Some((
-                block.span,
-                SlideRef {
-                    number: slide.number,
-                    id: slide.id.clone(),
-                    master: slide.master.clone(),
-                },
-            )),
+            BlockBody::Image(image) if image.path == *path => Some((block.span, reference(slide))),
             BlockBody::Image(_)
             | BlockBody::Heading(_)
             | BlockBody::Paragraph(_)
@@ -219,8 +220,17 @@ impl Placed {
         )
         .note(error.message.trim().to_owned())
         .help(String::from("repair the image or replace the file"));
-        if matches!(used.origin, AssetOrigin::Theme(_)) {
+        if let AssetOrigin::Theme(file) = &used.origin {
             diagnostic = diagnostic.note(String::from("the theme names the image"));
+            if let Some(slide) = slides.iter().find(|slide| {
+                slide
+                    .master()
+                    .decor
+                    .iter()
+                    .any(|item| matches!(item, Decor::Image { path, .. } if path == file))
+            }) {
+                diagnostic = diagnostic.on_slide(reference(slide.source()));
+            }
         }
         self.diagnostics.push(*located(diagnostic, location));
         true
