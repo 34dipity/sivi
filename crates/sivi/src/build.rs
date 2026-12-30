@@ -6,7 +6,7 @@ use crate::io;
 use crate::publish::{self, Disk};
 use crate::themes::{self, LoadedTheme};
 use sivi_core::bind::{SlideLayouts, bind_for_preview};
-use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
+use sivi_core::diagnostic::{Code, Diagnostic, has_error};
 use sivi_core::emit::Emitted;
 use sivi_core::front_matter::locate_theme_error;
 use sivi_core::ir::{BlockBody, Deck};
@@ -82,26 +82,12 @@ fn language_warnings(deck: &Deck) -> Vec<Diagnostic> {
             let Some(language) = &code.language else {
                 continue;
             };
-            if raw::knows_language(language) {
-                continue;
-            }
-            found.push(
-                Diagnostic::new(
-                    Code::UnknownLanguage,
-                    format!(
-                        "the language `{language}` is not one the highlighter knows, so the code shows without highlighting"
-                    ),
-                )
-                .at(block.span, String::from("this fence names the language"))
-                .help(String::from(
-                    "name a language Typst highlights, or leave the fence bare",
-                ))
-                .on_slide(SlideRef {
-                    number: slide.number,
-                    id: slide.id.clone(),
-                    master: slide.master.clone(),
-                }),
-            );
+            found.extend(lints::language_warning(
+                slide,
+                block.span,
+                language,
+                raw::knows_language(language),
+            ));
         }
     }
     found
