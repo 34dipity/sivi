@@ -612,9 +612,21 @@ impl Diagnostic {
             .help(String::from("name the image relative to the deck, with `/` between directories, and keep it inside the deck's directory"))
     }
 
+    const READ_PERMISSIONS: &str = "check the file and its read permissions";
+
+    #[must_use]
+    pub fn deck_file(problem: ReadFailure, reason: String) -> Self {
+        let (code, help) = match problem {
+            ReadFailure::Missing => (Code::DeckMissing, "check the deck path in the command"),
+            ReadFailure::System => (Code::DeckUnreadable, Self::READ_PERMISSIONS),
+            ReadFailure::TooLarge => (Code::LimitExceeded, "reduce the deck to the byte limit"),
+            ReadFailure::NotUtf8 => (Code::NotUtf8, "save the deck as UTF-8"),
+        };
+        Self::new(code, reason).help(String::from(help))
+    }
+
     fn resource_access(reason: String) -> Self {
-        Self::new(Code::ResourceAccess, reason)
-            .help(String::from("check the file and its read permissions"))
+        Self::new(Code::ResourceAccess, reason).help(String::from(Self::READ_PERMISSIONS))
     }
 
     #[must_use]
@@ -693,7 +705,7 @@ impl Diagnostic {
             ),
             ReadFailure::TooLarge => (Code::ThemeFile, "reduce the theme file to the byte limit"),
             ReadFailure::NotUtf8 => (Code::ThemeFile, "save the theme file as UTF-8"),
-            ReadFailure::System => (Code::ThemeAccess, "check the file and its read permissions"),
+            ReadFailure::System => (Code::ThemeAccess, Self::READ_PERMISSIONS),
         };
         Self::new(code, reason).help(String::from(help))
     }

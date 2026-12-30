@@ -163,21 +163,9 @@ impl Build<'_> {
         match io::read(self.request.deck) {
             Ok(bytes) => Some(bytes),
             Err(error) => {
-                let code = match &error.kind {
-                    io::ReadErrorKind::Io(source)
-                        if source.kind() == std::io::ErrorKind::NotFound =>
-                    {
-                        Code::DeckMissing
-                    }
-                    io::ReadErrorKind::Io(_) => Code::DeckUnreadable,
-                    io::ReadErrorKind::TooLarge => Code::LimitExceeded,
-                    io::ReadErrorKind::NotUtf8 => Code::NotUtf8,
-                };
-                let message = error.to_string();
-                self.outcome.failure = Some(message.clone());
-                self.outcome
-                    .diagnostics
-                    .push(Diagnostic::new(code, message));
+                let diagnostic = Diagnostic::deck_file(error.failure(), error.to_string());
+                self.outcome.failure = Some(diagnostic.message.clone());
+                self.outcome.diagnostics.push(diagnostic);
                 None
             }
         }
@@ -494,4 +482,36 @@ fn finish(request: &Request<'_>, retain: Retain) -> (Outcome, Option<Judged>, Op
     }
     sivi_core::diagnostic::sort_by_position(&mut build.outcome.diagnostics);
     (build.outcome, judged, draft)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Request, Sink, run};
+    use sivi_core::diagnostic::Code;
+
+    #[test]
+    fn an_unreadable_deck_names_the_file_and_the_remedy() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.md");
+        for (deck, code, advice) in [
+            (dir.path(), Code::DeckUnreadable, "read permissions"),
+            (missing.as_path(), Code::DeckMissing, "deck path"),
+        ] {
+            let outcome = run(&Request {
+                deck,
+                sink: Sink::Nothing,
+                theme: None,
+                timestamp: None,
+                fonts_dir: None,
+            });
+            assert_eq!(outcome.diagnostics.len(), 1);
+            let error = &outcome.diagnostics[0];
+            assert_eq!(error.code, code);
+            assert_eq!(Some(&error.message), outcome.failure.as_ref());
+            assert!(error.message.contains(&crate::io::path_label(deck)));
+            assert_eq!(error.helps.len(), 1);
+            assert!(error.helps[0].contains(advice));
+            assert_eq!(outcome.product, None);
+        }
+    }
 }

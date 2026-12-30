@@ -4,9 +4,9 @@ use crate::args::{Format, Rendering};
 use crate::cli::{INTERNAL_EXIT_CODE, Run, SUCCESS_EXIT_CODE};
 use crate::digest::sha256_hex;
 use crate::fonts::{self, face_error};
-use crate::io::{self, ReadErrorKind};
+use crate::io;
 use crate::library;
-use sivi_core::diagnostic::{Code, Diagnostic, ReadFailure, has_error};
+use sivi_core::diagnostic::{Code, Diagnostic, has_error};
 use sivi_core::text::ThemeRef;
 use sivi_core::theme::{FamilyName, FontFile, Theme};
 use sivi_theme::faces::{self, Face};
@@ -236,19 +236,10 @@ fn text_of(choice: &Choice) -> Result<(String, String, Option<PathBuf>), Vec<Dia
             let path = dir.join(THEME_FILE);
             match io::read_to_string(&path) {
                 Ok(text) => Ok((text, io::path_label(&path), Some(dir.clone()))),
-                Err(error) => {
-                    let problem = match &error.kind {
-                        ReadErrorKind::Io(inner)
-                            if inner.kind() == std::io::ErrorKind::NotFound =>
-                        {
-                            ReadFailure::Missing
-                        }
-                        ReadErrorKind::Io(_) => ReadFailure::System,
-                        ReadErrorKind::TooLarge => ReadFailure::TooLarge,
-                        ReadErrorKind::NotUtf8 => ReadFailure::NotUtf8,
-                    };
-                    Err(vec![Diagnostic::theme_file(problem, error.to_string())])
-                }
+                Err(error) => Err(vec![Diagnostic::theme_file(
+                    error.failure(),
+                    error.to_string(),
+                )]),
             }
         }
     }
