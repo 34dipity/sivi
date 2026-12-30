@@ -50,6 +50,10 @@ pub enum Code {
     NoSlides,
     /// E0110: an input exceeds its size limit.
     LimitExceeded,
+    /// E0111: the deck path does not exist.
+    DeckMissing,
+    /// E0112: the operating system refused to read the deck.
+    DeckUnreadable,
     /// E0201: a raw HTML block.
     HtmlBlock,
     /// E0202: raw inline HTML.
@@ -200,7 +204,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in the order of the catalog.
-    pub const ALL: [Self; 83] = [
+    pub const ALL: [Self; 85] = [
         Self::Internal,
         Self::NotUtf8,
         Self::UnclosedFrontMatter,
@@ -211,6 +215,8 @@ impl Code {
         Self::DuplicateSlideId,
         Self::NoSlides,
         Self::LimitExceeded,
+        Self::DeckMissing,
+        Self::DeckUnreadable,
         Self::HtmlBlock,
         Self::HtmlInline,
         Self::HtmlComment,
@@ -300,6 +306,8 @@ impl Code {
             Self::DuplicateSlideId => "E0107",
             Self::NoSlides => "E0108",
             Self::LimitExceeded => "E0110",
+            Self::DeckMissing => "E0111",
+            Self::DeckUnreadable => "E0112",
             Self::HtmlBlock => "E0201",
             Self::HtmlInline => "E0202",
             Self::HtmlComment => "E0203",
@@ -467,7 +475,8 @@ impl Code {
             | Self::VividPaper
             | Self::BareBackdrop
             | Self::TypstWarning => (Class::Content, Severity::Warning),
-            Self::Publish => (Class::Environment, Severity::Error),
+            Self::DeckMissing => (Class::Command, Severity::Error),
+            Self::DeckUnreadable | Self::Publish => (Class::Environment, Severity::Error),
             Self::Internal
             | Self::TypstCompile
             | Self::MarkerMissing

@@ -187,9 +187,6 @@ fn deck_run(deck: &Path, sink: Sink, theme: Option<&str>, setting: Setting<'_>) 
         Err(run) => return run,
     };
     let outcome = build::run(&request);
-    if let Some(failure) = &outcome.failure {
-        return Run::usage(failure);
-    }
     rendered(&outcome, deck, setting)
 }
 
@@ -324,6 +321,7 @@ mod tests {
         use std::collections::BTreeSet;
 
         let mut seen = BTreeSet::new();
+        let mut classes = Vec::new();
         for code in Code::ALL {
             let name = code.as_str();
             assert!(seen.insert(name));
@@ -334,11 +332,13 @@ mod tests {
             ));
             let (severity, status) = match name.as_bytes() {
                 b"E0001" | [b'E', b'0', b'9', _, _] => (Severity::Error, 3),
-                b"E0701" => (Severity::Error, 4),
+                b"E0111" => (Severity::Error, 2),
+                b"E0112" | b"E0701" => (Severity::Error, 4),
                 [b'E', b'0', b'1'..=b'6', _, _] => (Severity::Error, 1),
                 [b'W', b'0', b'1' | b'5' | b'9', _, _] => (Severity::Warning, 0),
                 _ => panic!("unclassified code {name}"),
             };
+            classes.push((code, status));
             assert_eq!(code.severity(), severity, "{name}");
             assert_eq!(super::is_internal(code), status == 3, "{name}");
             assert_eq!(exit_code(&[diagnostic(code)], false), status, "{name}");
@@ -348,18 +348,15 @@ mod tests {
                 "{name}"
             );
         }
-        let priority = [
-            Code::EmptySlide,
-            Code::VerticalOverflow,
-            Code::Publish,
-            Code::Internal,
-        ];
-        for (left, a) in priority.into_iter().enumerate() {
-            for (right, b) in priority.into_iter().enumerate() {
-                assert_eq!(
-                    exit_code(&[diagnostic(a), diagnostic(b)], false),
-                    [0, 1, 4, 3][left.max(right)]
-                );
+        for &(first, a) in &classes {
+            for &(second, b) in &classes {
+                let expected = [3, 4, 2, 1, 0]
+                    .into_iter()
+                    .find(|&n| n == a || n == b)
+                    .unwrap();
+                let pair = [diagnostic(first), diagnostic(second)];
+                assert_eq!(exit_code(&pair, false), expected);
+                assert_eq!(exit_code(&pair, true), expected.max(1));
             }
         }
     }

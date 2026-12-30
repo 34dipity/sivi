@@ -70,13 +70,50 @@ fn a_failed_pdf_write_reports_an_environment_error() {
 }
 
 #[test]
-fn an_unreadable_deck_and_a_bad_epoch_are_usage_errors() {
+fn a_deck_read_failure_names_the_path_and_keeps_the_previous_pdf() {
+    let dir = tempfile::tempdir().unwrap();
+    let absent = dir.path().join("missing.md");
+    let previous = dir.path().join("saved.pdf");
+    let large = dir.path().join("large.md");
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &previous, b"earlier PDF").unwrap();
+    let over = usize::try_from(sivi::io::MAX_READ).unwrap() + 1;
+    sivi::publish::publish(&mut disk, &large, &vec![b'x'; over]).unwrap();
+    for (deck, code, status) in [
+        (absent.as_path(), "E0111", USAGE),
+        (dir.path(), "E0112", 4),
+        (large.as_path(), "E0110", DIAGNOSTIC),
+    ] {
+        let checked = sivi()
+            .args(["build", "--format", "json"])
+            .arg(deck)
+            .arg("-o")
+            .arg(&previous)
+            .assert();
+        let output = checked.get_output();
+        assert_eq!(output.status.code(), Some(status));
+        assert_eq!(output.stderr, Vec::<u8>::new());
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let path = sivi::io::path_label(deck);
+        assert_eq!(report["deck"], path);
+        assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1);
+        let problem = &report["diagnostics"][0];
+        assert_eq!(problem["code"], code);
+        assert!(problem["message"].as_str().unwrap().contains(&path));
+        assert_eq!(report["output"], serde_json::Value::Null);
+        assert_eq!(sivi::io::read(&previous).unwrap(), b"earlier PDF");
+    }
+}
+
+#[test]
+fn a_missing_deck_and_a_bad_epoch_are_usage_errors() {
     let missing = sivi()
         .args(["check", &deck("nowhere")])
         .assert()
         .code(USAGE);
     let stderr = String::from_utf8_lossy(&missing.get_output().stderr);
-    assert!(stderr.starts_with("error: cannot read"), "{stderr}");
+    assert!(stderr.contains("error[E0111]"), "{stderr}");
+    assert!(stderr.contains("nowhere/deck.md"), "{stderr}");
     let epoch = sivi()
         .env("SOURCE_DATE_EPOCH", "soon")
         .args(["check", &deck("pass-basic")])
