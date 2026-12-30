@@ -2,6 +2,19 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
+error[E0221]: a reference link `[ ]` without a definition
+  --> ../../fixtures/decks/fail-html/deck.md:4:1
+   |
+ 4 | / # Raw
+ 5 | |
+ 6 | | <!-- _class: lead -->
+...  |
+19 | | ### Deep
+   | |________^ somewhere on this slide
+   |
+   = note: slide 1
+   = help: write the link as `[text](https://...)`, or escape the brackets as `\[` and `\]`
+
 error[E0203]: an HTML comment, which carries no directive is not content
  --> ../../fixtures/decks/fail-html/deck.md:6:1
   |
@@ -75,18 +88,5 @@ error[E0205]: a heading below level two is not content
    |
    = note: slide 1
    = help: a slide holds `#` for its title and `##` for a section; split deeper structure into slides
-
-error[E0221]: a reference link `[ ]` without a definition
-  --> ../../fixtures/decks/fail-html/deck.md:4:1
-   |
- 4 | / # Raw
- 5 | |
- 6 | | <!-- _class: lead -->
-...  |
-19 | | ### Deep
-   | |________^ somewhere on this slide
-   |
-   = note: slide 1
-   = help: write the link as `[text](https://...)`, or escape the brackets as `\[` and `\]`
 
 error: aborting due to 9 errors

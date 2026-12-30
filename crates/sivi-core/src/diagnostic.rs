@@ -411,7 +411,7 @@ impl fmt::Display for Code {
     }
 }
 
-/// A span of the deck with the words that explain it.
+/// A span with the words that explain it.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Label {
     pub span: Span,
@@ -509,6 +509,17 @@ impl Diagnostic {
     }
 }
 
+/// Put primary spans in source order without reordering ties or diagnostics without a location.
+pub fn sort_by_position(diagnostics: &mut [Diagnostic]) {
+    diagnostics.sort_by_key(|diagnostic| {
+        let start = diagnostic
+            .primary
+            .as_ref()
+            .map(|label| (label.span.source, label.span.start));
+        (start.is_none(), start)
+    });
+}
+
 /// Whether any diagnostic is an error.
 #[must_use]
 pub fn has_error(diagnostics: &[Diagnostic]) -> bool {
@@ -523,6 +534,40 @@ mod tests {
     use crate::span::Span;
     use alloc::string::String;
     use alloc::vec;
+
+    #[test]
+    fn source_order_uses_only_the_primary_start_and_keeps_ties() {
+        use crate::span::{LineColumn, Source};
+
+        let fault = |name| Diagnostic::new(Code::ThemeSchema, String::from(name));
+        let at = |name, span| fault(name).at(span, String::new());
+        let start = Span::line(1, 1);
+        let second = LineColumn::new(2, 5);
+        let mut messages = [
+            fault("first note"),
+            at("parent", start.in_source(Source::ParentTheme("plain"))),
+            at("theme", start.in_source(Source::Theme)).also_at(start, String::new()),
+            at("column", Span::new(second, second)),
+            at("longer", Span::line(2, 4)),
+            fault("second note"),
+            at("shorter", Span::line(2, 1)),
+            at("deck", start),
+        ];
+        super::sort_by_position(&mut messages);
+        assert_eq!(
+            messages.map(|d| d.message),
+            [
+                "deck",
+                "longer",
+                "shorter",
+                "column",
+                "theme",
+                "parent",
+                "first note",
+                "second note"
+            ]
+        );
+    }
 
     #[test]
     fn the_catalog_omits_the_line_estimate_and_fill_warning() {

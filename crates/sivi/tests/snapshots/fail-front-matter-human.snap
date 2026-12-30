@@ -2,14 +2,6 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0102]: this slide's front matter has no closing `---`
- --> ../../fixtures/decks/fail-front-matter/deck.md:7:1
-  |
-7 | id: Cover
-  | ^^^^^^^^^ the front matter starts here
-  |
-  = help: close the front matter with `---` on its own line right after its last `key: value` line
-
 error[E0105]: `theme` is not `plain` or a relative path with a slash, such as `themes/corp`
  --> ../../fixtures/decks/fail-front-matter/deck.md:2:8
   |
@@ -33,6 +25,14 @@ error[E0106]: `lang` is set twice
   | -------- first set here
 5 | lang: en
   | ^^^^^^^^ set again here
+
+error[E0102]: this slide's front matter has no closing `---`
+ --> ../../fixtures/decks/fail-front-matter/deck.md:7:1
+  |
+7 | id: Cover
+  | ^^^^^^^^^ the front matter starts here
+  |
+  = help: close the front matter with `---` on its own line right after its last `key: value` line
 
 error[E0105]: `id` is not a lowercase letter, then up to thirty-one lowercase letters, digits, or dashes
  --> ../../fixtures/decks/fail-front-matter/deck.md:7:5

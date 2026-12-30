@@ -34,7 +34,13 @@ Without `-o` the PDF goes beside the deck as `<DECK>.pdf` with the `.md` replace
 ## Streams
 
 Standard output carries only the PDF bytes under `-o -` or the JSON document under `--format json`; the two cannot be combined.
-Diagnostics for a person go to standard error, in the style of rustc, with the deck's lines under each span.
+For human output, sivi writes each diagnostic and the lines from its source to standard error.
+Each span names the deck, the selected theme or a built-in parent theme.
+Both the terminal and JSON show diagnostics in [source order](../adr/spans-identify-their-source.md).
+Deck locations come first, then the selected theme and its parents.
+Within each source the primary span sets the order by line and byte column.
+Ties keep their original order.
+Diagnostics without a primary span come last in their original order.
 `--color` decides styling: `auto` styles when standard error is a terminal and `NO_COLOR` is unset.
 
 ## Exit status

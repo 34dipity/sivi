@@ -11,7 +11,7 @@ pub mod schemes;
 pub mod units;
 
 use sivi_core::diagnostic::{Code, Diagnostic};
-use sivi_core::span::{LineColumn, Span};
+use sivi_core::span::{LineColumn, Source, Span};
 use sivi_core::theme::Theme;
 
 /// The themes the binary carries, as their files spell them.
@@ -108,7 +108,8 @@ fn toml_error(text: &str, error: &toml::de::Error) -> Diagnostic {
         Some(range) => {
             let last = range.end.saturating_sub(1).max(range.start);
             diagnostic.at(
-                Span::new(position(text, range.start), position(text, last)),
+                Span::new(position(text, range.start), position(text, last))
+                    .in_source(Source::Theme),
                 String::from("here"),
             )
         }
@@ -283,6 +284,17 @@ mod tests {
             Some(STRONG_WEIGHT)
         );
         assert!(theme.inline.link.underline.is_some());
+    }
+
+    #[test]
+    fn a_theme_fault_has_a_different_span_from_the_same_bytes_in_a_deck() {
+        for input in ["schema = 1\n[theme\n", "schema = 1\n\"海\" = 0\n"] {
+            let errors = parse(input).unwrap_err();
+            let span = errors[0].primary.as_ref().unwrap().span;
+            assert_eq!(span.start.line, 2);
+            let deck = sivi_core::span::Span::new(span.start, span.end);
+            assert_ne!(span, deck);
+        }
     }
 
     #[test]

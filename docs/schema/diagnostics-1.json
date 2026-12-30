@@ -30,7 +30,7 @@
       "additionalProperties": false,
       "required": ["file", "start", "end", "text", "primary"],
       "properties": {
-        "file": { "type": "string", "description": "The deck path, or the theme name or path for a theme diagnostic." },
+        "file": { "type": "string", "description": "The source of this span can be the deck path, the selected theme's name or path, or a built-in parent theme's name." },
         "start": { "$ref": "#/definitions/position" },
         "end": { "$ref": "#/definitions/position", "description": "The last position the span covers, inclusive." },
         "text": { "type": "string", "description": "The label the span carries." },
