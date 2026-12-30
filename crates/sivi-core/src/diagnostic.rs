@@ -3,6 +3,7 @@
 //! Every renderer, human or JSON, reads the same values, so the codes stay stable across releases.
 
 mod compiler;
+mod fonts;
 mod images;
 
 use crate::span::Span;
@@ -12,6 +13,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+pub use fonts::FaceError;
 
 /// How serious a diagnostic is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -850,6 +852,19 @@ mod tests {
     use crate::span::Span;
     use alloc::string::String;
     use alloc::vec;
+
+    #[test]
+    fn a_builtin_font_failure_differs_from_a_missing_theme_file() {
+        let broken = Diagnostic::builtin_font_failure(String::from("bad catalog"));
+        assert_eq!(broken.code, Code::Internal);
+        assert_eq!(broken.message, "bad catalog");
+        let missing = Diagnostic::builtin_font("serif.ttf");
+        assert_eq!(missing.code, Code::FontMissing);
+        assert_eq!(
+            missing.message,
+            "the built-in theme names the font file `serif.ttf`, which it cannot carry"
+        );
+    }
 
     #[test]
     fn a_deck_image_points_at_its_first_use_and_names_the_expected_format() {

@@ -1,5 +1,6 @@
 //! The faces that theme styles need and the faces that font files provide.
 
+pub use sivi_core::diagnostic::FaceError;
 use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::theme::{FamilyName, FontStack, MAX_WEIGHT, MIN_WEIGHT, Theme, Weight, WeightRange};
 use ttf_parser::name_id;
@@ -15,17 +16,6 @@ pub struct Face {
     /// The weights the file provides: one for a static face, a span for a variable one.
     pub weights: WeightRange,
     pub italic: bool,
-}
-
-/// Why a font file could not be read as a face.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum FaceError {
-    /// Not a font file this reader understands.
-    Unreadable,
-    /// The font names no family in Unicode.
-    NoFamily,
-    /// The font declares a weight outside one hundred to nine hundred.
-    Weight,
 }
 
 /// The family the face names in Unicode, as Typst reads it: the plain family record with its style words trimmed.

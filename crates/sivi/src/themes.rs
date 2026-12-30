@@ -262,7 +262,7 @@ fn catalog_fonts(loaded: &mut LoadedTheme, fonts_dir: Option<&Path>) -> CatalogF
         Err(message) => {
             found
                 .diagnostics
-                .push(Diagnostic::new(Code::Internal, message));
+                .push(Diagnostic::builtin_font_failure(message));
             return found;
         }
     };
@@ -360,7 +360,7 @@ pub fn inspect(
     let parsed = sivi_theme::parse(&text).and_then(|theme| {
         fonts::bundled_faces()
             .map(|faces| (theme, faces))
-            .map_err(|message| vec![Diagnostic::new(Code::Internal, message)])
+            .map_err(|message| vec![Diagnostic::builtin_font_failure(message)])
     });
     let (theme, faces) = match parsed {
         Ok(pair) => pair,
@@ -384,13 +384,7 @@ pub fn inspect(
     let files = loaded.theme.fonts.clone();
     for file in &files {
         let Some(theme_dir) = loaded.dir.clone() else {
-            diagnostics.push(Diagnostic::new(
-                Code::FontMissing,
-                format!(
-                    "the built-in theme names the font file `{}`, which it cannot carry",
-                    file.path
-                ),
-            ));
+            diagnostics.push(Diagnostic::builtin_font(&file.path));
             continue;
         };
         if let Some(diagnostic) = font(&theme_dir, file, &mut loaded) {
