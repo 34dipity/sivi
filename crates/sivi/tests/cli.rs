@@ -302,6 +302,38 @@ fn the_interface_refuses_a_terminal_it_cannot_take_and_a_directory_without_one_d
 }
 
 #[test]
+fn a_theme_error_keeps_the_filename_and_the_original_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let theme = dir.path().join("theme.toml");
+    let file = dir.path().join("deck.md");
+    let mut disk = sivi::publish::Disk::default();
+    let source = "schema = 1\n\n\"海\" = 0\n";
+    sivi::publish::publish(&mut disk, &theme, source.as_bytes()).unwrap();
+    let deck = b"---\nlang: en\ndefault_master: blank\n---\n<div>Harbor</div>\n";
+    sivi::publish::publish(&mut disk, &file, deck).unwrap();
+
+    let mut commands = [sivi(), sivi()];
+    commands[0].args(["theme", "check"]).arg(dir.path());
+    commands[1]
+        .args(["check", "--theme"])
+        .arg(dir.path())
+        .arg(&file);
+    for (index, mut command) in commands.into_iter().enumerate() {
+        let human = command.assert().code(DIAGNOSTIC);
+        let text = String::from_utf8_lossy(&human.get_output().stderr);
+        assert!(text.contains("theme.toml:3:1"));
+        assert!(text.contains("3 | \"海\" = 0"));
+        assert_eq!(text.contains("5 | <div>Harbor</div>"), index == 1);
+        let run = command.args(["--format", "json"]).assert().code(DIAGNOSTIC);
+        let report: serde_json::Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+        let error = &report["diagnostics"][index];
+        assert_eq!(error["code"], "E0502");
+        assert_eq!(error["spans"][0]["file"], sivi::io::path_label(&theme));
+        assert_eq!(error["spans"][0]["start"]["line"], 3);
+    }
+}
+
+#[test]
 fn a_theme_check_judges_the_built_in_theme_a_directory_and_a_broken_one() {
     for name in ["plain", "blank", "editorial", "studio"] {
         sivi().args(["theme", "check", name]).assert().code(SUCCESS);
