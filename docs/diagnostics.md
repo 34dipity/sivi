@@ -18,7 +18,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0106](#e0106) | error | `DuplicateKey` | a front matter key repeats |
 | [E0107](#e0107) | error | `DuplicateSlideId` | two slides share an id |
 | [E0108](#e0108) | error | `NoSlides` | the deck holds no slide |
-| [E0110](#e0110) | error | `LimitExceeded` | an input exceeds its size limit |
+| [E0110](#e0110) | error | `LimitExceeded` | an input exceeds a byte limit or a count limit |
 | [E0111](#e0111) | error | `DeckMissing` | the deck path does not exist |
 | [E0112](#e0112) | error | `DeckUnreadable` | the operating system refused to read the deck |
 | [E0201](#e0201) | error | `HtmlBlock` | a raw HTML block |
@@ -32,7 +32,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0209](#e0209) | error | `IndentedCode` | an indented code block |
 | [E0210](#e0210) | error | `LinkScheme` | a link whose destination is not a web, mail, or slide address |
 | [E0212](#e0212) | error | `ImagePlacement` | an image shares a paragraph or has an invalid relative path |
-| [E0213](#e0213) | error | `QuoteContent` | a block quote holding more than one paragraph |
+| [E0213](#e0213) | error | `QuoteContent` | a block quote with no blocks, multiple blocks, or one block other than a paragraph |
 | [E0214](#e0214) | error | `HardBreak` | a hard line break |
 | [E0215](#e0215) | error | `NotesCount` | a second notes block on one slide |
 | [E0216](#e0216) | error | `ThematicBreak` | a thematic break that is not a separator |
@@ -55,18 +55,18 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0403](#e0403) | error | `MultiplePages` | a slide that spilled onto a second page |
 | [E0404](#e0404) | error | `DecorOverflow` | text that extends beyond its decor box |
 | [E0501](#e0501) | error | `ThemeToml` | a theme file that is not TOML |
-| [E0502](#e0502) | error | `ThemeSchema` | a theme with an unknown schema or key |
+| [E0502](#e0502) | error | `ThemeSchema` | a theme with an unsupported schema version, an unknown or missing key, or an invalid field type |
 | [E0503](#e0503) | error | `ThemeValue` | a theme value outside its grammar |
 | [E0504](#e0504) | error | `RegionOutsidePage` | a region outside the page |
 | [E0505](#e0505) | error | `RegionOverlap` | two slot regions that overlap |
 | [E0506](#e0506) | error | `BelowMinimumSize` | a text size below the theme's minimum |
-| [E0507](#e0507) | error | `UndefinedReference` | a reference to a color, text style, or font the theme does not define |
+| [E0507](#e0507) | error | `UndefinedReference` | a reference to an undefined color or text style |
 | [E0508](#e0508) | error | `BindingConflict` | slot bindings that contradict each other |
 | [E0509](#e0509) | error | `NoMasterOrSlot` | a theme without a master or a master without a slot |
 | [E0510](#e0510) | error | `MissingFace` | a font face the theme needs but no font provides |
 | [E0511](#e0511) | error | `LineHeightBelowFace` | a line pitch shorter than one em or the sample height |
 | [E0512](#e0512) | error | `CodeThemeUnknown` | a code theme the carried schemes lack |
-| [E0513](#e0513) | error | `LowContrast` | a text color that reads below four and a half to one on the paper |
+| [E0513](#e0513) | error | `LowContrast` | text contrast below 4.5 to 1 on paper or over a scrim on a mid-gray image |
 | [E0514](#e0514) | error | `UnknownTheme` | a built-in theme name that sivi cannot find |
 | [E0515](#e0515) | error | `ThemeFile` | a missing theme file or one outside the size or encoding limits |
 | [E0601](#e0601) | error | `FontMissing` | a font file the theme names is missing |
@@ -93,7 +93,6 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [W0106](#w0106) | warning | `NoTitle` | a deck without a title |
 | [W0107](#w0107) | warning | `CjkWithoutLang` | East Asian text in a deck whose language is not East Asian |
 | [W0108](#w0108) | warning | `NoLang` | a deck without a language |
-| [W0501](#w0501) | warning | `UnusedFont` | a font the theme loads and never uses |
 | [W0502](#w0502) | warning | `FallbackWeight` | a fallback family without the exact weight a style sets |
 | [W0503](#w0503) | warning | `ManyHues` | more than three hue families among the theme's colors |
 | [W0504](#w0504) | warning | `VividPaper` | a paper whose chroma tints every slide |
@@ -148,7 +147,7 @@ The deck holds no slide.
 ## E0110
 
 `LimitExceeded`, an error.
-An input exceeds its size limit.
+An input exceeds a byte limit or a count limit.
 
 ## E0111
 
@@ -218,7 +217,7 @@ An image shares a paragraph or has an invalid relative path.
 ## E0213
 
 `QuoteContent`, an error.
-A block quote holding more than one paragraph.
+A block quote with no blocks, multiple blocks, or one block other than a paragraph.
 
 ## E0214
 
@@ -333,7 +332,7 @@ A theme file that is not TOML.
 ## E0502
 
 `ThemeSchema`, an error.
-A theme with an unknown schema or key.
+A theme with an unsupported schema version, an unknown or missing key, or an invalid field type.
 
 ## E0503
 
@@ -358,7 +357,7 @@ A text size below the theme's minimum.
 ## E0507
 
 `UndefinedReference`, an error.
-A reference to a color, text style, or font the theme does not define.
+A reference to an undefined color or text style.
 
 ## E0508
 
@@ -388,7 +387,7 @@ A code theme the carried schemes lack.
 ## E0513
 
 `LowContrast`, an error.
-A text color that reads below four and a half to one on the paper.
+Text contrast below 4.5 to 1 on paper or over a scrim on a mid-gray image.
 
 ## E0514
 
@@ -519,11 +518,6 @@ East Asian text in a deck whose language is not East Asian.
 
 `NoLang`, a warning.
 A deck without a language.
-
-## W0501
-
-`UnusedFont`, a warning.
-A font the theme loads and never uses.
 
 ## W0502
 
