@@ -17,6 +17,15 @@ pub enum Severity {
     Warning,
 }
 
+/// The remedy for a failure, in order of increasing precedence.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Class {
+    Content,
+    Command,
+    Environment,
+    Defect,
+}
+
 /// Every diagnostic the compiler can report, with its stable code.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
@@ -151,6 +160,8 @@ pub enum Code {
     FamilyUnknown,
     /// E0610: a catalog family the theme sets text in that is not installed.
     FontNotInstalled,
+    /// E0701: the system failed to save the PDF.
+    Publish,
     /// E0901: Typst failed to compile the generated source or the layout failed to converge.
     TypstCompile,
     /// E0902: a marker or a box missing or malformed, or an item outside every box.
@@ -159,8 +170,6 @@ pub enum Code {
     OracleDisagreement,
     /// E0904: the PDF export failed.
     PdfExport,
-    /// E0905: the output could not be published.
-    Publish,
     /// W0101: a slide with no content.
     EmptySlide,
     /// W0103: an image below one hundred forty-four pixels per inch.
@@ -257,11 +266,11 @@ impl Code {
         Self::FamilyMismatch,
         Self::FamilyUnknown,
         Self::FontNotInstalled,
+        Self::Publish,
         Self::TypstCompile,
         Self::MarkerMissing,
         Self::OracleDisagreement,
         Self::PdfExport,
-        Self::Publish,
         Self::EmptySlide,
         Self::LowResolution,
         Self::UnknownLanguage,
@@ -346,11 +355,11 @@ impl Code {
             Self::FamilyMismatch => "E0608",
             Self::FamilyUnknown => "E0609",
             Self::FontNotInstalled => "E0610",
+            Self::Publish => "E0701",
             Self::TypstCompile => "E0901",
             Self::MarkerMissing => "E0902",
             Self::OracleDisagreement => "E0903",
             Self::PdfExport => "E0904",
-            Self::Publish => "E0905",
             Self::EmptySlide => "W0101",
             Self::LowResolution => "W0103",
             Self::UnknownLanguage => "W0104",
@@ -367,12 +376,103 @@ impl Code {
         }
     }
 
+    /// Which kind of failure the code identifies.
+    #[must_use]
+    pub const fn class(self) -> Class {
+        self.properties().0
+    }
+
     /// Whether the code is an error or a warning, which its first letter spells.
     #[must_use]
     pub const fn severity(self) -> Severity {
-        match self.as_str().as_bytes().first() {
-            Some(b'W') => Severity::Warning,
-            Some(_) | None => Severity::Error,
+        self.properties().1
+    }
+
+    const fn properties(self) -> (Class, Severity) {
+        match self {
+            Self::NotUtf8
+            | Self::UnclosedFrontMatter
+            | Self::MalformedKeyValue
+            | Self::UnknownKey
+            | Self::InvalidValue
+            | Self::DuplicateKey
+            | Self::DuplicateSlideId
+            | Self::NoSlides
+            | Self::LimitExceeded
+            | Self::HtmlBlock
+            | Self::HtmlInline
+            | Self::HtmlComment
+            | Self::SetextHeading
+            | Self::HeadingTooDeep
+            | Self::Footnote
+            | Self::TaskList
+            | Self::Math
+            | Self::IndentedCode
+            | Self::LinkScheme
+            | Self::ImagePlacement
+            | Self::QuoteContent
+            | Self::HardBreak
+            | Self::NotesCount
+            | Self::ThematicBreak
+            | Self::OutsideSubset
+            | Self::ListItemContent
+            | Self::TableCells
+            | Self::EmptyBlock
+            | Self::UnresolvedReference
+            | Self::MasterMissing
+            | Self::UnknownMaster
+            | Self::NoSlotForBlock
+            | Self::RequiredSlotEmpty
+            | Self::SectionCount
+            | Self::CapacityExceeded
+            | Self::TitlePosition
+            | Self::UnknownSlideId
+            | Self::VerticalOverflow
+            | Self::HorizontalOverflow
+            | Self::MultiplePages
+            | Self::DecorOverflow
+            | Self::ThemeToml
+            | Self::ThemeSchema
+            | Self::ThemeValue
+            | Self::RegionOutsidePage
+            | Self::RegionOverlap
+            | Self::BelowMinimumSize
+            | Self::UndefinedReference
+            | Self::BindingConflict
+            | Self::NoMasterOrSlot
+            | Self::MissingFace
+            | Self::LineHeightBelowFace
+            | Self::CodeThemeUnknown
+            | Self::LowContrast
+            | Self::FontMissing
+            | Self::FontDigest
+            | Self::FontUnreadable
+            | Self::MissingGlyph
+            | Self::ImageMissing
+            | Self::ImageUnreadable
+            | Self::ImageKind
+            | Self::FamilyMismatch
+            | Self::FamilyUnknown
+            | Self::FontNotInstalled => (Class::Content, Severity::Error),
+            Self::EmptySlide
+            | Self::LowResolution
+            | Self::UnknownLanguage
+            | Self::MissingAlt
+            | Self::NoTitle
+            | Self::CjkWithoutLang
+            | Self::NoLang
+            | Self::UnusedFont
+            | Self::FallbackWeight
+            | Self::ManyHues
+            | Self::VividPaper
+            | Self::BareBackdrop
+            | Self::TypstWarning => (Class::Content, Severity::Warning),
+            Self::Publish => (Class::Environment, Severity::Error),
+            Self::Internal
+            | Self::TypstCompile
+            | Self::MarkerMissing
+            | Self::OracleDisagreement
+            | Self::PdfExport => (Class::Defect, Severity::Error),
         }
     }
 
@@ -580,6 +680,11 @@ mod tests {
         );
         assert!(codes.contains(&"E0404"));
         assert!(codes.contains(&"W0103"));
+    }
+
+    #[test]
+    fn publication_has_an_output_code() {
+        assert_eq!(Code::Publish.as_str(), "E0701");
     }
 
     #[test]
