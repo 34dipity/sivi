@@ -6,7 +6,7 @@ use crate::io;
 use crate::publish::{self, Disk};
 use crate::themes::{self, LoadedTheme};
 use sivi_core::bind::{SlideLayouts, bind_for_preview};
-use sivi_core::diagnostic::{Code, Diagnostic, has_error};
+use sivi_core::diagnostic::{Diagnostic, has_error};
 use sivi_core::emit::Emitted;
 use sivi_core::front_matter::locate_theme_error;
 use sivi_core::ir::{BlockBody, Deck};
@@ -210,10 +210,9 @@ impl Build<'_> {
         let mut world = match SiviWorld::with_fonts(initial, assets, composed.theme.fonts.clone()) {
             Ok(world) => world,
             Err(error) => {
-                self.outcome.diagnostics.push(Diagnostic::new(
-                    Code::Internal,
-                    format!("the compiler's world cannot be built: {error}"),
-                ));
+                self.outcome
+                    .diagnostics
+                    .push(Diagnostic::compiler_world(&error.to_string()));
                 return None;
             }
         };
@@ -263,15 +262,9 @@ impl Build<'_> {
         let measurement = match measure(&compiled.document, &composed.emitted.expected) {
             Ok(measurement) => measurement,
             Err(error) => {
-                self.outcome.diagnostics.push(
-                    Diagnostic::new(
-                        Code::MarkerMissing,
-                        format!("the layout could not be read back: {error}"),
-                    )
-                    .help(String::from(
-                        "this is a defect of sivi; report it with the deck",
-                    )),
-                );
+                self.outcome
+                    .diagnostics
+                    .push(Diagnostic::read_back(&error.to_string()));
                 return None;
             }
         };
@@ -304,10 +297,9 @@ impl Build<'_> {
         let pdf = match export(&judged.compiled.document, &settings) {
             Ok(pdf) => pdf,
             Err(error) => {
-                self.outcome.diagnostics.push(Diagnostic::new(
-                    Code::PdfExport,
-                    format!("the PDF could not be written: {error}"),
-                ));
+                self.outcome
+                    .diagnostics
+                    .push(Diagnostic::pdf_export(&error.to_string()));
                 return;
             }
         };
@@ -315,15 +307,9 @@ impl Build<'_> {
         match &self.request.sink {
             Sink::File(path) => {
                 if let Err(error) = publish::publish(&mut Disk::default(), path, &pdf) {
-                    self.outcome.diagnostics.push(
-                        Diagnostic::new(
-                            Code::Publish,
-                            format!("the output could not be published: {error}"),
-                        )
-                        .help(String::from(
-                            "check that the directory of the output exists and is writable",
-                        )),
-                    );
+                    self.outcome
+                        .diagnostics
+                        .push(Diagnostic::publication(&error.to_string()));
                     return;
                 }
                 self.outcome.product = Some(Product {
