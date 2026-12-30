@@ -190,6 +190,48 @@ fn a_warning_passes_unless_warnings_are_denied() {
 }
 
 #[test]
+fn a_typst_warning_keeps_the_page_and_its_compiler_hints() {
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("pier.svg");
+    let file = dir.path().join("deck.md");
+    let mut disk = sivi::publish::Disk::default();
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="15" height="20"/><foreignObject width="20" height="10"/></svg>"#;
+    sivi::publish::publish(&mut disk, &image, svg).unwrap();
+    let source = b"---\ntheme: plain\ndefault_master: figure\ntitle: Piers\nlang: en\n---\nid: warning\n---\n# Crossing\n\n![Shore](pier.svg)\n";
+    sivi::publish::publish(&mut disk, &file, source).unwrap();
+
+    for (deny, status) in [(false, SUCCESS), (true, DIAGNOSTIC)] {
+        let mut command = sivi();
+        command.args(["check", "--format", "json"]).arg(&file);
+        if deny {
+            command.arg("--deny-warnings");
+        }
+        let checked = command.assert();
+        assert_eq!(checked.get_output().status.code(), Some(status));
+        let report: serde_json::Value =
+            serde_json::from_slice(&checked.get_output().stdout).unwrap();
+        assert_eq!(report["output"]["pages"], 1);
+        let warnings = report["diagnostics"].as_array().unwrap();
+        assert_eq!(warnings.len(), 1);
+        let warning = warnings.first().unwrap();
+        assert_eq!(warning["code"], "W0901");
+        assert_eq!(warning["severity"], "warning");
+        assert_eq!(warning["message"], "image contains foreign object");
+        let notes = warning["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 2);
+        assert!(
+            notes
+                .first()
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .contains("objects might render incorrectly")
+        );
+        assert_eq!(warning["helps"], serde_json::json!([]));
+    }
+}
+
+#[test]
 fn the_theme_listing_names_every_carried_theme_with_its_masters() {
     let listed = sivi().args(["theme", "list"]).assert().code(SUCCESS);
     let stdout = String::from_utf8_lossy(&listed.get_output().stdout);
