@@ -199,6 +199,37 @@ mod tests {
     use sivi_core::diagnostic::Code;
 
     #[test]
+    fn active_entries_describe_the_failures_that_reach_each_code() {
+        let root = crate::root().unwrap();
+        let found = entries(&root).unwrap();
+        assert!(found.iter().all(|entry| entry.code.as_str() != "W0501"));
+        let meaning = |code| {
+            let entry = found.iter().find(|entry| entry.code == code).unwrap();
+            entry.meaning.as_str()
+        };
+        assert_eq!(
+            meaning(Code::LimitExceeded),
+            "an input exceeds a byte limit or a count limit."
+        );
+        assert_eq!(
+            meaning(Code::QuoteContent),
+            "a block quote with no blocks, multiple blocks, or one block other than a paragraph."
+        );
+        assert_eq!(
+            meaning(Code::ThemeSchema),
+            "a theme with an unsupported schema version, an unknown or missing key, or an invalid field type."
+        );
+        assert_eq!(
+            meaning(Code::UndefinedReference),
+            "a reference to an undefined color or text style."
+        );
+        assert_eq!(
+            meaning(Code::LowContrast),
+            "text contrast below 4.5 to 1 on paper or over a scrim on a mid-gray image."
+        );
+    }
+
+    #[test]
     fn the_source_documents_every_code_in_the_order_of_the_list() {
         let root = crate::root().unwrap();
         let found = entries(&root).unwrap();
