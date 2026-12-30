@@ -31,7 +31,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0208](#e0208) | error | `Math` | a math span |
 | [E0209](#e0209) | error | `IndentedCode` | an indented code block |
 | [E0210](#e0210) | error | `LinkScheme` | a link whose destination is not a web, mail, or slide address |
-| [E0212](#e0212) | error | `ImagePlacement` | an image that is not alone in its paragraph or whose path leaves the deck |
+| [E0212](#e0212) | error | `ImagePlacement` | an image shares a paragraph or has an invalid relative path |
 | [E0213](#e0213) | error | `QuoteContent` | a block quote holding more than one paragraph |
 | [E0214](#e0214) | error | `HardBreak` | a hard line break |
 | [E0215](#e0215) | error | `NotesCount` | a second notes block on one slide |
@@ -41,6 +41,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0219](#e0219) | error | `TableCells` | a table row whose cell count differs from the header's |
 | [E0220](#e0220) | error | `EmptyBlock` | an empty heading or list item |
 | [E0221](#e0221) | error | `UnresolvedReference` | a reference link without a definition |
+| [E0222](#e0222) | error | `ImageExtension` | an image needs a file name with a supported lowercase extension |
 | [E0301](#e0301) | error | `MasterMissing` | a slide without a master and a deck without a default |
 | [E0302](#e0302) | error | `UnknownMaster` | a master the theme does not define |
 | [E0303](#e0303) | error | `NoSlotForBlock` | a block needs a section heading or no slot at its position accepts its kind |
@@ -211,7 +212,7 @@ A link whose destination is not a web, mail, or slide address.
 ## E0212
 
 `ImagePlacement`, an error.
-An image that is not alone in its paragraph or whose path leaves the deck.
+An image shares a paragraph or has an invalid relative path.
 
 ## E0213
 
@@ -257,6 +258,11 @@ An empty heading or list item.
 
 `UnresolvedReference`, an error.
 A reference link without a definition.
+
+## E0222
+
+`ImageExtension`, an error.
+An image needs a file name with a supported lowercase extension.
 
 ## E0301
 

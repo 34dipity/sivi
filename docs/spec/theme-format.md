@@ -32,7 +32,7 @@ Define slots in `masters.<name>.slots.<slot>` and decorations in the `masters.<n
 
 ### Baselines and gaps
 
-`line_height` gives the distance between successive baselines as a multiple of the font size.
+Multiply the font size by `line_height` to get the distance between successive baselines.
 In every [line box](../adr/baseline-distance-across-font-families.md), the baseline sits 0.88 em from the top and 0.12 em from the bottom.
 The rest of the distance is [leading](https://typst.app/docs/reference/model/par/#parameters-leading).
 
@@ -45,14 +45,14 @@ In `plain`, 24 pt text at `line_height = 1.45` has 10.8 pt of leading.
 A paragraph gap of 0.15 em adds 3.6 pt, so two blocks sit 14.4 pt apart.
 A list gap of 0.05 em adds 1.2 pt and puts the baselines of two one-line items 36 pt apart.
 To preserve the spacing in an existing theme, subtract the leading from the previous gap.
-Use the result only when it is nonnegative and every style sharing the gap needs the same value in the chosen unit.
-Otherwise one gap cannot preserve every distance.
+Use the result only if every style sharing the gap needs the same nonnegative value in the chosen unit.
+Otherwise, a single gap changes at least one distance.
 For example, suppose the previous gap was 0.1 em and the leading is 0.45 em.
 Even a gap of zero adds 0.35 em to the old spacing.
 
 The pitch must cover one em and the full height of `ÉÅÇgj国` across the families of the style.
 The check includes fallback families, the faces of nested marks, and the weight of a table header.
-For a solid inline background, the check includes the top and bottom of the line box.
+A solid inline background extends the check to both edges of the line box.
 A face that reaches 0.2 em below the baseline needs at least 1.08 em to clear the next background.
 The compiler takes the highest and lowest points across the faces before rounding.
 For example, the regular faces of JetBrains Mono and Shippori Mincho together need a pitch of at least 1.251 em.
@@ -84,7 +84,7 @@ The band is solid, from the ascender to the descender, flush, and square unless 
 Typst paints each script run on its own, so keep `extent` and `radius` at zero to avoid seams between kanji and kana.
 
 An inline `background` covers the [line box](#baselines-and-gaps).
-For a `marker`, Typst honors the [top and bottom edges](https://typst.app/docs/reference/text/highlight/#parameters-top-edge) of the band.
+For a `marker`, Typst uses the band's [vertical edges](https://typst.app/docs/reference/text/highlight/#parameters-top-edge).
 Each bundled theme uses `bounds` for both edges so the band follows the printed letters.
 
 For custom edges, check how the band fits between lines.
@@ -207,6 +207,11 @@ The compiler draws overlapping regions in their original order.
 
 ## What the loader refuses
 
+An unknown built-in name in a deck triggers [E0514](../diagnostics.md#e0514).
+A missing `theme.toml`, invalid UTF-8, or a file larger than the 32 MiB read limit triggers [E0515](../diagnostics.md#e0515).
+If the operating system denies access, [E0702](../diagnostics.md#e0702) gives the reason.
+
+After a successful read, a theme larger than one mebibyte triggers [E0110](../diagnostics.md#e0110).
 Malformed TOML triggers `E0501`, a schema or key error triggers `E0502`, and a value outside the grammar triggers `E0503`.
 A region outside the page triggers `E0504`, and overlapping front slots trigger `E0505`.
 Sizes below `typography.min_size` trigger `E0506`, and missing colors, styles, or fonts trigger `E0507`.
