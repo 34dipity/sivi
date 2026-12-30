@@ -64,14 +64,17 @@ Examples include a deck over 32 MiB or a warning under `--deny-warnings`.
 Status `2` means the command needs a change.
 Check the arguments and the deck path.
 Status `3` identifies a compiler defect, such as a layout that fails to converge.
-Status `4` means the operating system refused to read the deck or save the PDF.
+Status `4` means the operating system blocked a read or refused to save the PDF.
 Check file permissions, directory paths, and free space.
 
 A compiler defect takes priority over an environment error.
 An environment error takes priority over a content error.
 A missing deck ends the build before any content checks.
 Use `--format json` to read the path and reason even if sivi fails to open the deck.
-A missing file gives `E0111`, an operating system read failure gives `E0112`, and a failed write gives `E0701`.
+A missing deck gives `E0111`.
+An operating system read failure gives `E0112` for a deck, `E0702` for a theme file, or `E0703` for an image or a font.
+A missing image, a missing font, or a file that exceeds the byte limit still gives status `1`.
+A failed PDF write gives `E0701`.
 
 ## Environment
 
