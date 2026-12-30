@@ -36,10 +36,13 @@ impl Diagnostic {
     #[must_use]
     pub fn installed_digest(name: &str, file: &str, expected: &str, actual: &str) -> Option<Self> {
         (expected != actual).then(|| {
-        Self::new(Code::FontDigest,format!("the installed file `{file}` of `{name}` does not match the digest the catalog pins"))
-            .note(format!("the file's digest is {actual}"))
-            .help(format!("run `{}` again", install_command(name)))
-    })
+            let message = format!(
+                "the installed file `{file}` of `{name}` does not match the digest the catalog pins"
+            );
+            Self::new(Code::FontDigest, message)
+                .note(format!("the file's digest is {actual}"))
+                .help(format!("run `{}` again", install_command(name)))
+        })
     }
 
     #[must_use]

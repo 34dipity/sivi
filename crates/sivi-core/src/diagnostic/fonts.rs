@@ -48,6 +48,44 @@ impl FaceError {
 
 impl Diagnostic {
     #[must_use]
+    pub fn line_pitch(
+        name: &str,
+        pitch: crate::theme::Thousandths,
+        samples: &[(i16, i16, u16)],
+        families: &alloc::collections::BTreeSet<&str>,
+    ) -> Option<Self> {
+        use crate::theme_rules::samples_fit;
+
+        if samples_fit(pitch, samples) {
+            return None;
+        }
+        let description = if families.is_empty() {
+            String::from("no family provides a sample")
+        } else {
+            let names = families
+                .iter()
+                .copied()
+                .collect::<alloc::vec::Vec<_>>()
+                .join(", ");
+            format!("the sample uses {names}")
+        };
+        let rule = "the pitch must fit one em, the ÉÅÇgj国 sample across the font families, \
+                    and any solid inline background";
+        let help = if samples_fit(crate::theme::Thousandths::ONE, samples) {
+            "set `line_height` to at least 1 in the theme"
+        } else {
+            "raise `line_height` in the theme"
+        };
+        let message = format!("the line pitch of `{name}` is too small");
+        Some(
+            Self::new(Code::LineHeightBelowFace, message)
+                .note(String::from(rule))
+                .note(description)
+                .help(String::from(help)),
+        )
+    }
+
+    #[must_use]
     pub fn declared_digest(file: &crate::theme::FontFile, actual: &str) -> Option<Self> {
         (file.sha256.as_str() != actual).then(|| {
             Self::new(
@@ -100,6 +138,26 @@ impl Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::{Code, FaceError};
+
+    #[test]
+    fn line_pitch_only_suggests_one_em_when_every_sample_fits() {
+        use super::Diagnostic;
+        use crate::theme::Thousandths;
+        use alloc::collections::BTreeSet;
+        let families = BTreeSet::from(["Ink", "Book"]);
+        let check = |height, samples: &[(i16, i16, u16)]| {
+            Diagnostic::line_pitch("title", Thousandths(height), samples, &families)
+        };
+        assert_eq!(check(1000, &[]), None);
+        let short = check(999, &[]).unwrap();
+        assert!(short.helps[0].contains("at least 1"));
+        let tall = [(-100, 920, 1000), (-160, 800, 1000)];
+        let problem = check(1079, &tall).unwrap();
+        assert_eq!(problem.code, Code::LineHeightBelowFace);
+        assert_eq!(problem.notes[1], "the sample uses Book, Ink");
+        assert_eq!(problem.helps, ["raise `line_height` in the theme"]);
+        assert_eq!(check(1080, &tall), None);
+    }
 
     #[test]
     fn the_declared_digest_and_family_are_checked_separately() {
