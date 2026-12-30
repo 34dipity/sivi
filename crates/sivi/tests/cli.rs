@@ -190,6 +190,36 @@ fn a_warning_passes_unless_warnings_are_denied() {
 }
 
 #[test]
+fn only_the_convergence_summary_earns_the_internal_exit_status() {
+    use sivi::cli::{INTERNAL_EXIT_CODE, exit_code};
+    use sivi_core::diagnostic::{Code, Diagnostic};
+    use sivi_typst::{SiviWorld, compile};
+
+    let source = "#context if query(<flip>).len() == 0 [#metadata(1)<flip>]";
+    let world = SiviWorld::new(source, Vec::new(), Vec::new()).unwrap();
+    let compiled = compile(&world).unwrap();
+    let diagnostics: Vec<_> = compiled
+        .warnings
+        .iter()
+        .map(|warning| Diagnostic::typst_warning(&warning.message, &warning.hints))
+        .collect();
+
+    let (summary, details) = diagnostics.split_first().unwrap();
+    assert!(summary.message.contains("did not converge"));
+    assert_eq!(summary.code, Code::TypstCompile);
+    assert!(summary.helps.iter().any(|text| text.contains("report")));
+    assert_eq!(details.len(), 1);
+    assert!(details.iter().all(|d| d.code == Code::TypstWarning));
+    for (diagnostic, warning) in diagnostics.iter().zip(&compiled.warnings) {
+        assert_eq!(diagnostic.message, warning.message);
+        assert_eq!(diagnostic.notes, warning.hints);
+    }
+    for deny in [false, true] {
+        assert_eq!(exit_code(&diagnostics, deny), INTERNAL_EXIT_CODE);
+    }
+}
+
+#[test]
 fn a_typst_warning_keeps_the_page_and_its_compiler_hints() {
     let dir = tempfile::tempdir().unwrap();
     let image = dir.path().join("pier.svg");
