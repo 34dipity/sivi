@@ -671,6 +671,21 @@ mod tests {
     }
 
     #[test]
+    fn a_rejected_slot_still_counts_as_a_declaration() {
+        let (head, body) = SMALL.split_once("[masters.only.slots.body]").unwrap();
+        let empty = format!("{head}[masters.only]\nslots = {{}}\n");
+        assert_eq!(codes(&empty), vec![Code::NoMasterOrSlot]);
+
+        let key = format!("{head}[masters.only.slots.body]\nmax_items = 1{body}");
+        let value = body.replace("binds = \"flow\"", "binds = \"sideways\"");
+        assert_eq!(codes(&key), vec![Code::ThemeSchema]);
+        let both = format!("{key}\n[masters.only.slots.extra]{value}");
+        assert_eq!(codes(&both), vec![Code::ThemeSchema, Code::ThemeValue]);
+        let partial = format!("{key}\n[masters.only.slots.extra]{body}");
+        assert_eq!(codes(&partial), vec![Code::ThemeSchema]);
+    }
+
+    #[test]
     fn a_flow_slot_may_accept_headings() {
         let headings = SMALL.replacen("accepts = [\"paragraph\"]", "accepts = [\"heading\"]", 1);
         let theme = parse(&headings).unwrap();

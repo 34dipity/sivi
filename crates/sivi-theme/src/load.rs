@@ -1375,7 +1375,7 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
             decors.push(found);
         }
     }
-    if slots.is_empty() {
+    if section.slots.is_empty() {
         loader.refuse(
             &path,
             Fault {
@@ -1384,6 +1384,8 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
                 help: "give the master at least one slot",
             },
         );
+    }
+    if slots.is_empty() {
         return None;
     }
     let master = Master {

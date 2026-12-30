@@ -17,6 +17,7 @@ use sivi_core::ir::{
 use sivi_core::span::{LineColumn, Span};
 use sivi_core::subset_rules::{Admission, NodeKind, admit};
 use sivi_core::text::Identifier;
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 /// The CommonMark HTML block type of a comment, `<!-- -->`.
@@ -44,8 +45,9 @@ pub struct Converted {
 struct BrokenLinks(Mutex<Vec<String>>);
 
 impl BrokenLinks {
-    /// Every reference the parser reported, each once, in the order first seen.
-    fn take(&self) -> Vec<String> {
+    /// Returns each unresolved label once, in the order of its first use.
+    /// Comrak calls the link callback before it recognizes a footnote.
+    fn take<'a>(&self, root: &'a AstNode<'a>) -> Vec<String> {
         let found = {
             let mut guard = match self.0.lock() {
                 Ok(guard) => guard,
@@ -53,13 +55,21 @@ impl BrokenLinks {
             };
             std::mem::take(&mut *guard)
         };
-        let mut unique: Vec<String> = Vec::new();
-        for reference in found {
-            if !unique.contains(&reference) {
-                unique.push(reference);
+        let mut unresolved: BTreeSet<_> = found.iter().map(String::as_str).collect();
+        if found.iter().any(|label| label.starts_with('^')) {
+            for node in root.descendants() {
+                if let NodeValue::FootnoteReference(note) = &node.data.borrow().value {
+                    for (label, _) in &note.texts {
+                        unresolved.remove(label.as_str());
+                    }
+                }
             }
         }
-        unique
+        found
+            .iter()
+            .filter(|label| unresolved.remove(label.as_str()))
+            .cloned()
+            .collect()
     }
 }
 
@@ -698,7 +708,7 @@ pub fn convert(raw: &RawSlide, number: usize, meta: SlideMeta) -> Converted {
         diagnostics: Vec::new(),
     };
     converter.blocks(root);
-    for reference in broken.take() {
+    for reference in broken.take(root) {
         converter.diagnostics.push(
             Diagnostic::new(
                 Code::UnresolvedReference,
@@ -917,6 +927,32 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn a_recognized_footnote_is_not_a_missing_reference() {
+        for (label, definition) in [("A", "a"), ("音", "音")] {
+            let input = format!("First[^{label}] and again[^{label}].\n\n[^{definition}]: Note.\n");
+            let found = slide(&input);
+            assert_eq!(
+                codes(&found),
+                vec![Code::Footnote, Code::Footnote, Code::Footnote],
+                "{found:?}"
+            );
+        }
+        let mixed = slide("[last] and note[^a], [^missing], [first] and [last].\n\n[^a]: Note.\n");
+        let references: Vec<_> = mixed
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == Code::UnresolvedReference)
+            .map(|d| &d.message)
+            .collect();
+        let [last, missing, first] = references.as_slice() else {
+            panic!("{references:?}");
+        };
+        assert!(last.contains("[last]"));
+        assert!(missing.contains("[^missing]"));
+        assert!(first.contains("[first]"));
     }
 
     #[test]
