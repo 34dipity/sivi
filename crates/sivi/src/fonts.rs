@@ -8,14 +8,10 @@ use sivi_theme::faces::{self, Face, FaceError};
 use sivi_typst::fonts::{BUNDLED, LoadedFonts};
 use std::collections::HashSet;
 
-/// Why a font file could not be read as a face, for a person.
+/// The reason a font reader rejected a face.
 #[must_use]
 pub const fn face_error(error: FaceError) -> &'static str {
-    match error {
-        FaceError::Unreadable => "not a font file",
-        FaceError::NoFamily => "a font file that names no family",
-        FaceError::Weight => "a font file whose weight lies outside 100 to 900",
-    }
+    error.reason()
 }
 
 /// The faces of the bundled fonts.
@@ -26,10 +22,7 @@ pub const fn face_error(error: FaceError) -> &'static str {
 pub fn bundled_faces() -> Result<Vec<Face>, String> {
     BUNDLED
         .iter()
-        .map(|font| {
-            faces::face(font.bytes)
-                .map_err(|error| format!("the bundled font {} is {}", font.file, face_error(error)))
-        })
+        .map(|font| faces::face(font.bytes).map_err(|error| error.bundled_file(font.file)))
         .collect()
 }
 

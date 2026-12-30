@@ -3,7 +3,7 @@
 use crate::args::{Format, Rendering};
 use crate::cli::{INTERNAL_EXIT_CODE, Run, SUCCESS_EXIT_CODE};
 use crate::digest::sha256_hex;
-use crate::fonts::{self, face_error};
+use crate::fonts;
 use crate::io;
 use crate::library;
 use sivi_core::diagnostic::{Code, Diagnostic, has_error};
@@ -200,12 +200,7 @@ fn font(dir: &Path, file: &FontFile, loaded: &mut LoadedTheme) -> Option<Diagnos
     }
     let face = match faces::face(&bytes) {
         Ok(face) => face,
-        Err(error) => {
-            return Some(Diagnostic::new(
-                Code::FontUnreadable,
-                format!("the font file `{}` is {}", file.path, face_error(error)),
-            ));
-        }
+        Err(error) => return Some(error.declared_file(&file.path)),
     };
     if face.family != file.family {
         return Some(
@@ -299,14 +294,7 @@ fn catalog_fonts(loaded: &mut LoadedTheme, fonts_dir: Option<&Path>) -> CatalogF
                             loaded.faces.push(face);
                             loaded.fonts.push(bytes);
                         }
-                        Err(error) => found.diagnostics.push(Diagnostic::new(
-                            Code::FontUnreadable,
-                            format!(
-                                "an installed file of `{}` is {}",
-                                entry.name,
-                                face_error(error)
-                            ),
-                        )),
+                        Err(error) => found.diagnostics.push(error.installed_file(&entry.name)),
                     }
                 }
             }
