@@ -179,6 +179,53 @@ pub(crate) struct Placed {
 }
 
 impl Placed {
+    pub(crate) fn reject(
+        &mut self,
+        slides: &[BoundSlide<'_, '_>],
+        emitted: &sivi_core::emit::Emitted,
+        failure: &sivi_typst::compile::Failure,
+    ) -> bool {
+        let error = &failure.diagnostic;
+        let call = error
+            .range
+            .as_ref()
+            .and_then(|range| emitted.source.as_str().get(range.start..))
+            .and_then(|text| text.strip_prefix("image("));
+        let Some(used) = emitted.assets.iter().find(|used| {
+            if let Some(path) = &failure.external_path {
+                return path == &used.path;
+            }
+            call.is_some_and(|args| {
+                let path = sivi_core::escape_rules::string_literal(&used.path);
+                args.strip_prefix(path.as_str())
+                    .is_some_and(|rest| rest.starts_with(','))
+            })
+        }) else {
+            return false;
+        };
+        if !self.failed.insert(used.origin.clone()) {
+            return true;
+        }
+        let (name, location) = match &used.origin {
+            AssetOrigin::Deck(path) => (
+                path.as_str(),
+                site(slides.iter().map(BoundSlide::source), path),
+            ),
+            AssetOrigin::Theme(path) => (path.as_str(), None),
+        };
+        let mut diagnostic = Diagnostic::new(
+            Code::ImageUnreadable,
+            format!("cannot decode the image `{name}`"),
+        )
+        .note(error.message.trim().to_owned())
+        .help(String::from("repair the image or replace the file"));
+        if matches!(used.origin, AssetOrigin::Theme(_)) {
+            diagnostic = diagnostic.note(String::from("the theme names the image"));
+        }
+        self.diagnostics.push(*located(diagnostic, location));
+        true
+    }
+
     pub(crate) fn affected(&self, slides: &[BoundSlide<'_, '_>]) -> BTreeSet<SlideIndex> {
         let mut deck = HashSet::new();
         let mut theme = HashSet::new();

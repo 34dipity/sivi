@@ -13,10 +13,9 @@ use sivi_core::lints;
 use sivi_core::measure::Measurement;
 use sivi_core::report::Measured;
 use sivi_markdown::Draft;
+use sivi_typst::compile::compile_with_sources;
 use sivi_typst::raw;
-use sivi_typst::{
-    Asset, CompileError, Compiled, PdfSettings, SiviWorld, UtcTimestamp, compile, export, measure,
-};
+use sivi_typst::{Asset, Compiled, PdfSettings, SiviWorld, UtcTimestamp, export, measure};
 use std::path::{Path, PathBuf};
 
 /// The most characters of generated source a compile error quotes.
@@ -234,8 +233,8 @@ impl Build<'_> {
         parts.extend(assets.iter().map(|asset| asset.bytes.as_slice()));
         parts.extend(composed.theme.fonts.files());
         let ident = sha256_hex(&parts);
-        let source = composed.emitted.source.as_str();
-        let world = match SiviWorld::with_fonts(source, assets, composed.theme.fonts.clone()) {
+        let initial = composed.emitted.source.as_str();
+        let mut world = match SiviWorld::with_fonts(initial, assets, composed.theme.fonts.clone()) {
             Ok(world) => world,
             Err(error) => {
                 self.outcome.diagnostics.push(Diagnostic::new(
@@ -245,25 +244,38 @@ impl Build<'_> {
                 return None;
             }
         };
-        match compile(&world) {
-            Ok(compiled) => {
-                self.check_stage(
-                    compiled
-                        .warnings
-                        .iter()
-                        .map(|warning| typst_diagnostic(warning, source))
-                        .collect(),
-                )?;
-                Some((compiled, ident))
-            }
-            Err(CompileError::Typst(errors)) => {
-                for error in &errors {
+        loop {
+            let source = composed.emitted.source.as_str();
+            let errors = match compile_with_sources(&world) {
+                Ok(compiled) => {
+                    self.check_stage(
+                        compiled
+                            .warnings
+                            .iter()
+                            .map(|warning| typst_diagnostic(warning, source))
+                            .collect(),
+                    )?;
+                    return Some((compiled, ident));
+                }
+                Err(errors) => errors,
+            };
+            let mut rejected = assets::Placed::default();
+            let mut fatal = false;
+            for failure in &errors {
+                if !rejected.reject(composed.bound.bindings(), &composed.emitted, failure) {
                     self.outcome
                         .diagnostics
-                        .push(typst_diagnostic(error, source));
+                        .push(typst_diagnostic(&failure.diagnostic, source));
+                    fatal = true;
                 }
-                None
             }
+            let indices = rejected.affected(composed.bound.bindings());
+            self.outcome.diagnostics.extend(rejected.diagnostics);
+            if fatal || !composed.bound.omit(&indices) {
+                return None;
+            }
+            composed.emitted = self.take(composed.bound.typst_source())?;
+            world.replace_source(composed.emitted.source.as_str());
         }
     }
 

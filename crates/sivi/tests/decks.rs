@@ -146,6 +146,20 @@ fn check_deck(dir: &Path) -> sivi::build::Outcome {
 }
 
 #[test]
+fn the_decoder_reports_a_truncated_png_at_its_first_use() {
+    let source = "---\ndefault_master: blank\ntitle: Tide\nlang: en\n---\n![Shore](bay.png)\n";
+    let dir = themed_deck(source, sivi_theme::PLAIN).unwrap();
+    let path = dir.path().join("bay.png");
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &path, b"\x89PNG\r\n\x1a\n").unwrap();
+    let result = check_deck(dir.path());
+    assert_eq!(result.diagnostics.len(), 1);
+    let error = &result.diagnostics[0];
+    assert_eq!(error.code, Code::ImageUnreadable);
+    assert_eq!(error.primary.as_ref().unwrap().span.start.line, 6);
+}
+
+#[test]
 fn a_letter_must_cross_the_sample_and_the_slot_on_the_same_side() {
     let source = "---\ndefault_master: title\ntitle: Ink\nlang: ja\n---\n# ḑ\n\n---\n# Ç\n\n---\n# Ǻ\n\n---\n# Å\n\n---\n# ÉÅÇgj国\n";
     for (align, expected) in [
