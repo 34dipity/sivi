@@ -43,10 +43,28 @@ pub enum ReadFailure {
     System,
 }
 
-/// Every diagnostic the compiler can report, with its stable code.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
-pub enum Code {
+macro_rules! diagnostic_codes {
+    ($(#[doc = $line:literal] $name:ident,)+) => {
+        /// Every diagnostic the compiler can report, with its stable code.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+        #[cfg_attr(kani, derive(kani::Arbitrary))]
+        pub enum Code {
+            $(#[doc = $line] $name,)+
+        }
+
+        impl Code {
+            /// The code and the explanation from the catalog.
+            #[must_use]
+            pub const fn description(self) -> &'static str {
+                match self {
+                    $(Self::$name => $line.trim_ascii(),)+
+                }
+            }
+        }
+    };
+}
+
+diagnostic_codes! {
     /// E0001: an internal failure.
     Internal,
     /// E0101: the deck is not UTF-8.
