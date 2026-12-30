@@ -26,6 +26,15 @@ pub enum Class {
     Defect,
 }
 
+/// What prevented the reader from delivering a complete text file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadFailure {
+    Missing,
+    TooLarge,
+    NotUtf8,
+    System,
+}
+
 /// Every diagnostic the compiler can report, with its stable code.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
@@ -144,6 +153,10 @@ pub enum Code {
     CodeThemeUnknown,
     /// E0513: a text color that reads below four and a half to one on the paper.
     LowContrast,
+    /// E0514: a built-in theme name that sivi cannot find.
+    UnknownTheme,
+    /// E0515: a missing theme file or one outside the size or encoding limits.
+    ThemeFile,
     /// E0601: a font file the theme names is missing.
     FontMissing,
     /// E0602: a font file whose digest differs from the theme's.
@@ -166,6 +179,8 @@ pub enum Code {
     FontNotInstalled,
     /// E0701: the system failed to save the PDF.
     Publish,
+    /// E0702: the operating system blocked access to a theme file.
+    ThemeAccess,
     /// E0901: Typst failed to compile the generated source or the layout failed to converge.
     TypstCompile,
     /// E0902: a marker or a box missing or malformed, or an item outside every box.
@@ -204,7 +219,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in the order of the catalog.
-    pub const ALL: [Self; 85] = [
+    pub const ALL: [Self; 88] = [
         Self::Internal,
         Self::NotUtf8,
         Self::UnclosedFrontMatter,
@@ -262,6 +277,8 @@ impl Code {
         Self::LineHeightBelowFace,
         Self::CodeThemeUnknown,
         Self::LowContrast,
+        Self::UnknownTheme,
+        Self::ThemeFile,
         Self::FontMissing,
         Self::FontDigest,
         Self::FontUnreadable,
@@ -273,6 +290,7 @@ impl Code {
         Self::FamilyUnknown,
         Self::FontNotInstalled,
         Self::Publish,
+        Self::ThemeAccess,
         Self::TypstCompile,
         Self::MarkerMissing,
         Self::OracleDisagreement,
@@ -353,6 +371,8 @@ impl Code {
             Self::LineHeightBelowFace => "E0511",
             Self::CodeThemeUnknown => "E0512",
             Self::LowContrast => "E0513",
+            Self::UnknownTheme => "E0514",
+            Self::ThemeFile => "E0515",
             Self::FontMissing => "E0601",
             Self::FontDigest => "E0602",
             Self::FontUnreadable => "E0603",
@@ -364,6 +384,7 @@ impl Code {
             Self::FamilyUnknown => "E0609",
             Self::FontNotInstalled => "E0610",
             Self::Publish => "E0701",
+            Self::ThemeAccess => "E0702",
             Self::TypstCompile => "E0901",
             Self::MarkerMissing => "E0902",
             Self::OracleDisagreement => "E0903",
@@ -452,6 +473,8 @@ impl Code {
             | Self::LineHeightBelowFace
             | Self::CodeThemeUnknown
             | Self::LowContrast
+            | Self::UnknownTheme
+            | Self::ThemeFile
             | Self::FontMissing
             | Self::FontDigest
             | Self::FontUnreadable
@@ -476,7 +499,9 @@ impl Code {
             | Self::BareBackdrop
             | Self::TypstWarning => (Class::Content, Severity::Warning),
             Self::DeckMissing => (Class::Command, Severity::Error),
-            Self::DeckUnreadable | Self::Publish => (Class::Environment, Severity::Error),
+            Self::DeckUnreadable | Self::Publish | Self::ThemeAccess => {
+                (Class::Environment, Severity::Error)
+            }
             Self::Internal
             | Self::TypstCompile
             | Self::MarkerMissing
@@ -551,6 +576,32 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    #[must_use]
+    pub fn unknown_theme(name: &str, choices: &str) -> Self {
+        Self::new(
+            Code::UnknownTheme,
+            alloc::format!("no built-in theme is named `{name}`"),
+        )
+        .help(alloc::format!("the built-in themes are {choices}"))
+        .help(String::from(
+            "for a custom theme, name a directory with `theme.toml`",
+        ))
+    }
+
+    #[must_use]
+    pub fn theme_file(problem: ReadFailure, reason: String) -> Self {
+        let (code, help) = match problem {
+            ReadFailure::Missing => (
+                Code::ThemeFile,
+                "name a directory that holds `theme.toml`, or a built-in theme",
+            ),
+            ReadFailure::TooLarge => (Code::ThemeFile, "reduce the theme file to the byte limit"),
+            ReadFailure::NotUtf8 => (Code::ThemeFile, "save the theme file as UTF-8"),
+            ReadFailure::System => (Code::ThemeAccess, "check the file and its read permissions"),
+        };
+        Self::new(code, reason).help(String::from(help))
+    }
+
     /// Typst 0.15.1 identifies unstable layout by a summary followed by detailed warnings.
     #[must_use]
     pub fn typst_warning(message: &str, hints: &[String]) -> Self {

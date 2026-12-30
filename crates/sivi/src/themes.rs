@@ -6,7 +6,7 @@ use crate::digest::sha256_hex;
 use crate::fonts::{self, face_error};
 use crate::io::{self, ReadError, ReadErrorKind};
 use crate::library;
-use sivi_core::diagnostic::{Code, Diagnostic, has_error};
+use sivi_core::diagnostic::{Code, Diagnostic, ReadFailure, has_error};
 use sivi_core::text::ThemeRef;
 use sivi_core::theme::{FamilyName, FontFile, Theme};
 use sivi_theme::faces::{self, Face};
@@ -246,33 +246,26 @@ fn font(dir: &Path, file: &FontFile, loaded: &mut LoadedTheme) -> Option<Diagnos
 fn text_of(choice: &Choice) -> Result<(String, String, Option<PathBuf>), Vec<Diagnostic>> {
     match choice {
         Choice::Builtin(name) => sivi_theme::builtin(name).map_or_else(
-            || {
-                Err(vec![
-                    Diagnostic::new(
-                        Code::ThemeToml,
-                        format!("no built-in theme is named `{name}`"),
-                    )
-                    .help(format!(
-                        "the built-in themes are {}; a directory with `{THEME_FILE}` holds a custom theme",
-                        builtin_names()
-                    )),
-                ])
-            },
+            || Err(vec![Diagnostic::unknown_theme(name, &builtin_names())]),
             |text| Ok((String::from(text), name.clone(), None)),
         ),
         Choice::Dir(dir) => {
             let path = dir.join(THEME_FILE);
             match io::read_to_string(&path) {
                 Ok(text) => Ok((text, io::path_label(&path), Some(dir.clone()))),
-                Err(error) => Err(vec![
-                    Diagnostic::new(
-                        Code::ThemeToml,
-                        format!("the theme file cannot be read: {error}"),
-                    )
-                    .help(format!(
-                        "name a directory that holds `{THEME_FILE}`, or a built-in theme"
-                    )),
-                ]),
+                Err(error) => {
+                    let problem = match &error.kind {
+                        ReadErrorKind::Io(inner)
+                            if inner.kind() == std::io::ErrorKind::NotFound =>
+                        {
+                            ReadFailure::Missing
+                        }
+                        ReadErrorKind::Io(_) => ReadFailure::System,
+                        ReadErrorKind::TooLarge => ReadFailure::TooLarge,
+                        ReadErrorKind::NotUtf8 => ReadFailure::NotUtf8,
+                    };
+                    Err(vec![Diagnostic::theme_file(problem, error.to_string())])
+                }
             }
         }
     }
@@ -479,7 +472,7 @@ mod tests {
         assert!(json.ends_with("],\"version\":1}\n"), "{json}");
         assert!(json.contains("\"name\":\"editorial\""), "{json}");
         let unknown = super::text_of(&Choice::Builtin(String::from("studioo"))).unwrap_err();
-        assert_eq!(unknown[0].code, Code::ThemeToml);
+        assert_eq!(unknown[0].code.as_str(), "E0514");
         assert!(
             unknown[0].helps.iter().any(|help| help
                 .contains("the built-in themes are `plain`, `blank`, `editorial`, `studio`")),
@@ -516,9 +509,25 @@ mod tests {
         assert_eq!(loaded.faces.len(), 12);
         assert_eq!(warnings, Vec::new());
         let refused = load(&Choice::Builtin(String::from("nope")), None).unwrap_err();
-        assert_eq!(refused[0].code, Code::ThemeToml);
-        let unreadable = load(&Choice::Dir(PathBuf::from("/nonexistent/sivi")), None).unwrap_err();
-        assert_eq!(unreadable[0].code, Code::ThemeToml);
+        assert_eq!(refused[0].code.as_str(), "E0514");
+    }
+
+    #[test]
+    fn a_theme_read_failure_distinguishes_missing_data_from_an_operating_system_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(dir.path().to_path_buf());
+        let path = dir.path().join(super::THEME_FILE);
+        let read = || super::text_of(&choice).unwrap_err().remove(0);
+        assert_eq!(read().code.as_str(), "E0515");
+        let mut disk = crate::publish::Disk::default();
+        crate::publish::publish(&mut disk, &path, &[0xff]).unwrap();
+        assert_eq!(read().code.as_str(), "E0515");
+        crate::publish::publish(&mut disk, &path, b"[unclosed").unwrap();
+        assert_eq!(load(&choice, None).unwrap_err()[0].code, Code::ThemeToml);
+        let blocked = tempfile::tempdir().unwrap();
+        crate::io::create_dir_all(&blocked.path().join(super::THEME_FILE)).unwrap();
+        let error = super::text_of(&Choice::Dir(blocked.path().to_path_buf())).unwrap_err();
+        assert_eq!(error[0].code.as_str(), "E0702");
     }
 
     #[test]
