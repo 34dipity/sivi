@@ -3,6 +3,7 @@
 //! Every renderer, human or JSON, reads the same values, so the codes stay stable across releases.
 
 mod compiler;
+mod font_library;
 mod fonts;
 mod images;
 
@@ -852,6 +853,17 @@ mod tests {
     use crate::span::Span;
     use alloc::string::String;
     use alloc::vec;
+
+    #[test]
+    fn only_a_unique_nearby_font_family_is_suggested() {
+        let nearby = Diagnostic::unknown_family("Bank", &["Bark", "Shippori"]);
+        assert_eq!(nearby.code, Code::FamilyUnknown);
+        assert_eq!(nearby.helps, ["the closest family is `Bark`"]);
+        assert_eq!(nearby.notes, vec::Vec::<String>::new());
+        let tied = Diagnostic::unknown_family("Bank", &["Bark", "Band"]).used_in_theme_text();
+        assert!(tied.helps[0].contains("sivi fonts list"));
+        assert_eq!(tied.notes, ["the theme sets text in it"]);
+    }
 
     #[test]
     fn a_builtin_font_failure_differs_from_a_missing_theme_file() {

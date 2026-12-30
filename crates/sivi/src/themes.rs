@@ -252,8 +252,7 @@ fn catalog_fonts(loaded: &mut LoadedTheme, fonts_dir: Option<&Path>) -> CatalogF
         }
         let Some(entry) = catalog.family(family.as_str()) else {
             found.diagnostics.push(
-                library::unknown_family(family.as_str(), catalog, &bundled)
-                    .note(String::from("the theme sets text in it")),
+                library::unknown_family(family.as_str(), catalog, &bundled).used_in_theme_text(),
             );
             found.absent.push(family);
             continue;

@@ -9,7 +9,6 @@ use crate::publish::{self, Disk, Fs, PublishError};
 use crate::render::{self, Sources};
 use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::home_rules::{self, HomeFacts};
-use sivi_core::master_rules::closest_text;
 use sivi_theme::catalog::{self, Catalog, Family};
 use std::path::{Path, PathBuf};
 
@@ -93,17 +92,11 @@ fn install_command(family: &Family) -> String {
 /// The diagnostic of a family the theme sets text in that is neither bundled, declared, nor in the catalog.
 #[must_use]
 pub fn unknown_family(name: &str, catalog: &Catalog, bundled: &[String]) -> Diagnostic {
-    let candidates = catalog.names().chain(bundled.iter().map(String::as_str));
-    let diagnostic = Diagnostic::new(
-        Code::FamilyUnknown,
-        format!("the family `{name}` is neither bundled nor in the font catalog"),
-    );
-    match closest_text(name, candidates) {
-        Some(closest) => diagnostic.help(format!("the closest family is `{closest}`")),
-        None => diagnostic.help(String::from(
-            "name a bundled family, a family of `sivi fonts list`, or a file under `[[fonts]]`",
-        )),
-    }
+    let candidates: Vec<_> = catalog
+        .names()
+        .chain(bundled.iter().map(String::as_str))
+        .collect();
+    Diagnostic::unknown_family(name, &candidates)
 }
 
 /// The diagnostic of a catalog family the theme needs that the library does not hold.
