@@ -1,39 +1,37 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-13
 ---
 # Exit codes and streams of the command line
 
+[Exit status names who acts](exit-status-names-who-acts.md) replaces this record.
+
 ## Context
 
-A build runs in editors, in scripts, and in continuous integration, each of which reads a different signal.
-A person reads the diagnostics; a program reads the exit status and, when asked, one JSON document.
-A stray line on the stream a program reads corrupts the document it parses.
+People read diagnostics.
+Editors and scripts read an exit status and may request one JSON document.
 
 ## Decision
 
-`sivi build DECK` writes the PDF beside the deck as `DECK.pdf`, or where `-o` names, or to standard output for `-o -`.
-`sivi check DECK` runs the same pipeline through the layout verdicts and writes nothing.
-`sivi theme check THEME` validates a built-in theme by name or a directory holding `theme.toml`.
-Standard output carries only the PDF bytes or the JSON document; diagnostics for a person go to standard error.
-`--format json` writes one document of format `sivi.diagnostics` version 1 to standard output, so it cannot be combined with `-o -`.
-The exit status is 0 when no error was reported, 1 when an error was reported or a warning under `--deny-warnings`, 2 for a usage error or an input that could not be read, and 3 when a diagnostic names a defect of sivi or its adapters, the codes `E0001` and `E09xx`.
-`SOURCE_DATE_EPOCH` fixes the PDF creation date; without it the PDF carries no date.
-`NO_COLOR` and `--color` decide styling; standard error alone is tested for a terminal.
-The binary reads its environment once, in `args`, before any decision.
+`sivi build` writes a PDF to a file or to standard output.
+`sivi check` and `sivi theme check` validate inputs.
+JSON and PDF exclude each other on standard output.
+Human diagnostics go to standard error.
+`--color` and `NO_COLOR` control styling.
+Only `SOURCE_DATE_EPOCH` sets the PDF creation date.
 
-## Assurance boundary
-
-The exit code decision and the sink choice are unit tests over the diagnostic lists and the paths.
-The streams have one owner, `output`, which the lints keep as the only caller of standard output.
-The fixtures under `fixtures/decks/` run through the real pipeline in `crates/sivi/tests/decks.rs`.
+The original statuses were 0 for success, 1 for errors or denied warnings, 2 for usage or unreadable inputs, and 3 for `E0001` or `E09xx`.
 
 ## Alternatives
 
-Writing diagnostics to standard output would let a program parse them without a flag, but every PDF to standard output would then need a separate channel.
-A single exit status for every failure would hide a defect of sivi behind a deck's error.
+A single failure status would hide compiler defects.
+Mixing streams would corrupt output.
 
 ## Consequences
 
-A script tells "fix the deck" from "fix the tool" by the exit status alone.
-The JSON document is the contract for editors, and `docs/schema/diagnostics-1.json` will describe it.
+Editors could read a [versioned JSON document](../schema/diagnostics-1.json).
+The status alone grouped failed writes with compiler defects.
+
+## Confirmation
+
+The [process tests](../../crates/sivi/tests/cli.rs) check the streams and exit statuses.
