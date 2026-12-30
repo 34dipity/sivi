@@ -4,6 +4,8 @@
 
 use crate::span::Span;
 use crate::text::Identifier;
+use crate::ui_rules::Verdict;
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -806,12 +808,74 @@ pub fn has_error(diagnostics: &[Diagnostic]) -> bool {
         .any(|diagnostic| diagnostic.severity() == Severity::Error)
 }
 
+/// How many errors and warnings belong to one slide.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SlideCounts {
+    pub errors: usize,
+    pub warnings: usize,
+}
+
+/// Count only diagnostics that refer to a slide.
+#[must_use]
+pub fn counts_by_slide(diagnostics: &[Diagnostic]) -> BTreeMap<usize, SlideCounts> {
+    let mut totals = BTreeMap::<usize, SlideCounts>::new();
+    for diagnostic in diagnostics {
+        if let Some(at) = &diagnostic.slide {
+            let counts = totals.entry(at.number).or_default();
+            match diagnostic.severity() {
+                Severity::Error => counts.errors = counts.errors.saturating_add(1),
+                Severity::Warning => counts.warnings = counts.warnings.saturating_add(1),
+            }
+        }
+    }
+    totals
+}
+
+/// The terminal build accepts warnings.
+#[must_use]
+pub fn build_verdict(diagnostics: &[Diagnostic]) -> Verdict {
+    if has_error(diagnostics) {
+        Verdict::Failed
+    } else {
+        Verdict::Passed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Code, Diagnostic, Severity, has_error};
     use crate::span::Span;
     use alloc::string::String;
     use alloc::vec;
+
+    #[test]
+    fn the_verdict_counts_global_errors_but_slide_totals_do_not() {
+        use super::{SlideRef, build_verdict, counts_by_slide};
+        use crate::ui_rules::Verdict;
+        let at = |number| SlideRef {
+            number,
+            id: None,
+            master: None,
+        };
+        let warning = Diagnostic::new(Code::EmptySlide, String::new()).on_slide(at(2));
+        let error = Diagnostic::new(Code::UnknownMaster, String::new()).on_slide(at(5));
+        let global = Diagnostic::new(Code::Internal, String::new());
+        assert_eq!(
+            build_verdict(core::slice::from_ref(&warning)),
+            Verdict::Passed
+        );
+        let global_only = [warning.clone(), global];
+        assert_eq!(build_verdict(&global_only), Verdict::Failed);
+        assert_eq!(counts_by_slide(&global_only).len(), 1);
+        let mixed = [warning.clone(), error, warning];
+        assert_eq!(build_verdict(&mixed), Verdict::Failed);
+        let totals = counts_by_slide(&mixed);
+        assert_eq!(totals.len(), 2);
+        let second = totals.get(&2).unwrap();
+        let fifth = totals.get(&5).unwrap();
+        assert_eq!((second.errors, second.warnings), (0, 2));
+        assert_eq!((fifth.errors, fifth.warnings), (1, 0));
+    }
 
     #[test]
     fn source_order_uses_only_the_primary_start_and_keeps_ties() {

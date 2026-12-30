@@ -511,6 +511,26 @@ mod tests {
     }
 
     #[test]
+    fn the_terminal_leaves_the_verdict_and_severity_to_the_core() {
+        use syn::visit::Visit;
+        struct Decisions;
+        impl Visit<'_> for Decisions {
+            fn visit_path(&mut self, path: &syn::Path) {
+                if let Some(ty) = path.segments.iter().rev().nth(1) {
+                    assert!(ty.ident != "Verdict" && ty.ident != "Severity");
+                }
+                syn::visit::visit_path(self, path);
+            }
+        }
+        let source = include_str!("../../crates/sivi/src/ui/app.rs");
+        for item in syn::parse_file(source).unwrap().items {
+            if !matches!(&item, syn::Item::Mod(module) if module.ident == "tests") {
+                Decisions.visit_item(&item);
+            }
+        }
+    }
+
+    #[test]
     fn the_public_split_reads_a_slice_of_prepared_lengths() {
         let source = include_str!("../../crates/sivi-core/src/split_rules.rs");
         let file = syn::parse_file(source).unwrap();
