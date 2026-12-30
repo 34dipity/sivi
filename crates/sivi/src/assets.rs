@@ -2,7 +2,7 @@
 
 use crate::io;
 use sivi_core::bind::BoundSlide;
-use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
+use sivi_core::diagnostic::{Diagnostic, SlideRef, has_error};
 use sivi_core::emit::{AssetOrigin, AssetUse};
 use sivi_core::ir::{AssetRef, BlockBody, Deck, Slide};
 use sivi_core::protocol::SlideIndex;
@@ -101,11 +101,8 @@ fn theme_image(theme_dir: Option<&Path>, path: &str) -> Result<Vec<u8>, Box<Diag
         return Err(Box::new(Diagnostic::builtin_image(path)));
     };
     let full = dir.join(path);
-    io::read(&full).map_err(|error| {
-        Box::new(
-            read_error(&error, path, Source::Theme).note(String::from("the theme names the image")),
-        )
-    })
+    io::read(&full)
+        .map_err(|error| Box::new(read_error(&error, path, Source::Theme).at_theme_image(None)))
 }
 
 fn load_one<'a>(
@@ -178,32 +175,22 @@ impl Placed {
                 .filter(|other| SiviWorld::same_file(&used.path, &other.path))
                 .map(|other| other.origin.clone()),
         );
-        let (name, location) = match &used.origin {
-            AssetOrigin::Deck(path) => (
-                path.as_str(),
-                site(slides.iter().map(BoundSlide::source), path),
-            ),
-            AssetOrigin::Theme(path) => (path.as_str(), None),
-        };
-        let mut diagnostic = Diagnostic::new(
-            Code::ImageUnreadable,
-            format!("cannot decode the image `{name}`"),
-        )
-        .note(error.message.trim().to_owned())
-        .help(String::from("repair the image or replace the file"));
-        if let AssetOrigin::Theme(file) = &used.origin {
-            diagnostic = diagnostic.note(String::from("the theme names the image"));
-            if let Some(slide) = slides.iter().find(|slide| {
-                slide
-                    .master()
-                    .decor
-                    .iter()
-                    .any(|item| matches!(item, Decor::Image { path, .. } if path == file))
-            }) {
-                diagnostic = diagnostic.on_slide(reference(slide.source()));
+        let diagnostic = match &used.origin {
+            AssetOrigin::Deck(path) => Diagnostic::image_decode(path.as_str(), &error.message)
+                .at_deck_image(site(slides.iter().map(BoundSlide::source), path)),
+            AssetOrigin::Theme(file) => {
+                let slide = slides.iter().find(|slide| {
+                    slide
+                        .master()
+                        .decor
+                        .iter()
+                        .any(|item| matches!(item, Decor::Image { path, .. } if path == file))
+                });
+                Diagnostic::image_decode(file, &error.message)
+                    .at_theme_image(slide.map(|found| reference(found.source())))
             }
-        }
-        self.diagnostics.push(*located(diagnostic, location));
+        };
+        self.diagnostics.push(diagnostic);
         true
     }
 
