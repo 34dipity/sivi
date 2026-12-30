@@ -6,7 +6,7 @@ use crate::digest::sha256_hex;
 use crate::fonts;
 use crate::io;
 use crate::library;
-use sivi_core::diagnostic::{Code, Diagnostic, has_error};
+use sivi_core::diagnostic::{Diagnostic, has_error};
 use sivi_core::text::ThemeRef;
 use sivi_core::theme::{FamilyName, FontFile, Theme};
 use sivi_theme::faces::{self, Face};
@@ -183,38 +183,15 @@ fn font(dir: &Path, file: &FontFile, loaded: &mut LoadedTheme) -> Option<Diagnos
         }
     };
     let digest = sha256_hex(&[&bytes]);
-    if digest != file.sha256.as_str() {
-        return Some(
-            Diagnostic::new(
-                Code::FontDigest,
-                format!(
-                    "the font file `{}` does not match the `sha256` the theme declares",
-                    file.path
-                ),
-            )
-            .note(format!("the file's digest is {digest}"))
-            .help(String::from(
-                "write the digest of the file you ship, as `shasum -a 256` prints it",
-            )),
-        );
+    if let Some(error) = Diagnostic::declared_digest(file, &digest) {
+        return Some(error);
     }
     let face = match faces::face(&bytes) {
         Ok(face) => face,
         Err(error) => return Some(error.declared_file(&file.path)),
     };
-    if face.family != file.family {
-        return Some(
-            Diagnostic::new(
-                Code::FamilyMismatch,
-                format!(
-                    "the font file `{}` names the family `{}`, not `{}`",
-                    file.path, face.family, file.family
-                ),
-            )
-            .help(String::from(
-                "set `family` to the name the file carries, which the theme's styles then use",
-            )),
-        );
+    if let Some(error) = Diagnostic::declared_family(file, &face.family) {
+        return Some(error);
     }
     loaded.faces.push(face);
     loaded.fonts.push(bytes);
