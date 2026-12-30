@@ -1,12 +1,12 @@
 //! Read the files that the deck and theme name and check each deck image against its extension.
 
-use crate::io::{self, ReadErrorKind};
+use crate::io;
 use sivi_core::bind::BoundSlide;
 use sivi_core::diagnostic::{Code, Diagnostic, SlideRef, has_error};
 use sivi_core::emit::{AssetOrigin, AssetUse};
 use sivi_core::ir::{AssetRef, BlockBody, Deck, Slide};
 use sivi_core::protocol::SlideIndex;
-use sivi_core::span::Span;
+use sivi_core::span::{Source, Span};
 use sivi_core::theme::Decor;
 use sivi_typst::{Asset, SiviWorld};
 use std::collections::{BTreeSet, HashSet};
@@ -81,27 +81,9 @@ fn located(diagnostic: Diagnostic, site: Option<(Span, SlideRef)>) -> Box<Diagno
     })
 }
 
-fn read_error(error: &io::ReadError, path: &Path, shown: &str) -> Diagnostic {
-    match &error.kind {
-        ReadErrorKind::Io(inner) if inner.kind() == std::io::ErrorKind::NotFound => {
-            Diagnostic::new(
-                Code::ImageMissing,
-                format!("the image `{shown}` is missing at {}", io::path_label(path)),
-            )
-            .help(String::from(
-                "check the path, which is relative to the deck",
-            ))
-        }
-        ReadErrorKind::Io(inner) => Diagnostic::new(
-            Code::ImageUnreadable,
-            format!("the image `{shown}` cannot be read: {inner}"),
-        ),
-        ReadErrorKind::TooLarge | ReadErrorKind::NotUtf8 => Diagnostic::new(
-            Code::LimitExceeded,
-            format!("the image `{shown}` holds more than {} bytes", io::MAX_READ),
-        )
-        .help(String::from("shrink the image")),
-    }
+fn read_error(error: &io::ReadError, name: &str, source: Source) -> Diagnostic {
+    let path = io::path_label(&error.path);
+    Diagnostic::image_file(error.failure(), source, name, &path, error.to_string())
 }
 
 fn deck_image(
@@ -109,9 +91,10 @@ fn deck_image(
     reference: &AssetRef,
     site: Option<(Span, SlideRef)>,
 ) -> Result<Vec<u8>, Box<Diagnostic>> {
-    let path = dir.join(reference.as_str());
+    let name = reference.as_str();
+    let path = dir.join(name);
     let bytes = io::read(&path)
-        .map_err(|error| located(read_error(&error, &path, reference.as_str()), site.clone()))?;
+        .map_err(|error| located(read_error(&error, name, Source::Deck), site.clone()))?;
     if !kind_matches(reference.extension(), &bytes) {
         return Err(located(
             Diagnostic::new(
@@ -140,7 +123,9 @@ fn theme_image(theme_dir: Option<&Path>, path: &str) -> Result<Vec<u8>, Box<Diag
     };
     let full = dir.join(path);
     io::read(&full).map_err(|error| {
-        Box::new(read_error(&error, &full, path).note(String::from("the theme names the image")))
+        Box::new(
+            read_error(&error, path, Source::Theme).note(String::from("the theme names the image")),
+        )
     })
 }
 
@@ -386,6 +371,25 @@ mod tests {
         assert!(!kind_matches("svg", b"\x89PNG"));
         assert!(!kind_matches("png", b"<svg/>"));
         assert!(!kind_matches("gif", b"GIF89a"));
+    }
+
+    #[test]
+    fn a_directory_in_place_of_an_image_is_a_read_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = "drawing.png";
+        let path = dir.path().join(name);
+        let theme = || super::theme_image(Some(dir.path()), name).unwrap_err();
+        let missing = theme();
+        crate::io::create_dir_all(&path).unwrap();
+        let image = AssetRef::new(name).unwrap();
+        let deck = super::deck_image(dir.path(), &image, None).unwrap_err();
+        for error in [deck, theme()] {
+            assert_eq!(error.code.as_str(), "E0703");
+            assert!(error.message.contains(&crate::io::path_label(&path)));
+            assert!(error.helps[0].contains("read"));
+        }
+        assert_eq!(missing.code, Code::ImageMissing);
+        assert!(missing.helps[0].contains("theme"));
     }
 
     #[test]
