@@ -139,6 +139,21 @@ fn resolved_values(theme: &Theme) -> String {
 }
 
 #[test]
+fn resolved_theme_values_and_declaration_order_match_the_snapshots() {
+    let mut settings = insta::Settings::clone_current();
+    settings.set_prepend_module_to_snapshot(false);
+    for bundled in sivi_theme::BUILTINS {
+        let theme = sivi_theme::parse(bundled.text).unwrap();
+        settings.bind(|| {
+            insta::assert_snapshot!(
+                format!("resolved-{}", bundled.name),
+                resolved_values(&theme)
+            );
+        });
+    }
+}
+
+#[test]
 fn a_color_change_and_a_slot_swap_each_change_the_snapshot() {
     for bundled in sivi_theme::BUILTINS {
         let theme = sivi_theme::parse(bundled.text).unwrap();
