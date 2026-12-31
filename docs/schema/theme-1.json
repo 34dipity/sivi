@@ -6,15 +6,45 @@
   "required": ["schema"],
   "if": { "required": ["extends"] },
   "then": {
-    "propertyNames": { "enum": ["schema", "extends", "palette", "colors", "typography"] },
+    "propertyNames": { "enum": ["schema", "extends", "palette", "colors", "typography", "text"] },
     "properties": {
-      "typography": { "propertyNames": { "enum": ["font"] } }
+      "typography": { "propertyNames": { "enum": ["font"] } },
+      "text": {
+        "properties": {
+          "body": true, "caption": true, "display": true, "heading": true,
+          "hero": true, "lede": true, "meta": true, "quote": true,
+          "statement": true, "subtitle": true, "table": true, "title": true
+        },
+        "additionalProperties": { "$ref": "#/definitions/styleFields" }
+      }
+    },
+    "if": {
+      "required": ["typography"],
+      "properties": { "typography": { "required": ["font"] } }
+    },
+    "else": {
+      "properties": {
+        "text": {
+          "properties": {
+            "body": true, "caption": true, "display": true, "heading": true,
+            "hero": true, "lede": true, "meta": true, "quote": true,
+            "statement": true, "subtitle": true, "table": true, "title": true
+          },
+          "additionalProperties": { "required": ["font"] }
+        }
+      }
     }
   },
   "else": {
     "required": ["theme", "page", "typography", "text", "inline", "lists", "code", "tables", "quotes", "masters"],
     "properties": {
-      "typography": { "required": ["min_size", "paragraph_gap"] }
+      "typography": { "required": ["min_size", "paragraph_gap"] },
+      "text": {
+        "additionalProperties": {
+          "allOf": [{ "$ref": "#/definitions/styleFields" }],
+          "properties": { "align": { "$ref": "#/definitions/align" } }
+        }
+      }
     },
     "if": { "properties": { "typography": { "required": ["font"] } } },
     "else": { "properties": { "text": { "additionalProperties": { "required": ["font"] } } } }
@@ -87,17 +117,17 @@
         "behind": { "type": "boolean" }
       }
     },
+    "styleFields": { "required": ["size", "weight", "color", "line_height"] },
     "textStyle": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["size", "weight", "color", "line_height"],
       "properties": {
         "font": { "$ref": "#/definitions/font" },
         "size": { "$ref": "#/definitions/length" },
         "weight": { "$ref": "#/definitions/weight" },
         "color": { "$ref": "#/definitions/styleName" },
         "line_height": { "type": "number", "minimum": 0 },
-        "align": { "$ref": "#/definitions/align" }
+        "align": { "oneOf": [{ "$ref": "#/definitions/align" }, { "const": "none" }] }
       }
     },
     "slot": {
@@ -231,6 +261,7 @@
     },
     "text": {
       "type": "object",
+      "propertyNames": { "$ref": "#/definitions/styleName" },
       "additionalProperties": { "$ref": "#/definitions/textStyle" }
     },
     "inline": {
