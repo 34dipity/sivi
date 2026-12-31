@@ -13,4 +13,4 @@ warning[W0104]: the language `klingon` is not one the highlighter knows, so the 
    = note: slide 1
    = help: name a language Typst highlights, or leave the fence bare
 
-warning: 1 warnings emitted
+warning: 1 warning emitted
