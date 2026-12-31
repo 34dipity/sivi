@@ -691,3 +691,28 @@ fn a_child_accepts_a_bundled_parent_and_refuses_a_path() {
     assert_eq!(error["code"], "E0514");
     assert_eq!(error["spans"][0]["start"]["line"], 2);
 }
+
+#[test]
+fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
+    use serde_json::{Value, json};
+
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let names = sivi_theme::BUILTINS.map(|b| b.name);
+    assert_eq!(schema["properties"]["extends"]["enum"], json!(names));
+    assert_eq!(schema["if"]["required"], json!(["extends"]));
+    assert_eq!(
+        schema["then"]["propertyNames"]["enum"],
+        json!(["schema", "extends", "palette", "colors"])
+    );
+    assert!(
+        schema["else"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("masters"))
+    );
+    assert_eq!(
+        schema["properties"]["colors"]["propertyNames"]["$ref"],
+        "#/definitions/styleName"
+    );
+}
