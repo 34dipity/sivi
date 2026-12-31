@@ -153,7 +153,7 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
     let lines = LineStarts::new(text);
     let table =
         DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
-    let (file, child) = layers(&table, &lines)?;
+    let (mut file, child) = layers(&table, &lines)?;
     let version = child.as_ref().map_or(file.schema, |over| over.schema);
     if version != schema::SCHEMA {
         let diagnostic = Diagnostic::new(
@@ -163,6 +163,9 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
         .help(format!("set `schema = {}`", schema::SCHEMA));
         let range = table.get_ref().get("schema").map(Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
+    }
+    if let Some(child) = child {
+        file.colors.extend(child.colors);
     }
     load::build_at(&file, Some(Locations::new(&lines, table.get_ref()))).map_err(|mut errors| {
         sivi_core::diagnostic::sort_by_position(&mut errors);
@@ -1179,6 +1182,30 @@ mod tests {
             assert_eq!(
                 errors[0].primary.as_ref().unwrap().span.start,
                 LineColumn::new(line, column)
+            );
+        }
+    }
+
+    #[test]
+    fn a_child_overrides_one_color_without_changing_any_other_setting() {
+        let accent = "#173e72";
+        let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");
+        let expected = PLAIN.replacen("#0b57d0", accent, 1);
+        assert_ne!(expected, PLAIN);
+        let overridden = parse(&child);
+        assert!(overridden.is_ok());
+        assert_eq!(overridden.unwrap(), parse(&expected).unwrap());
+        for (setting, code, column) in [
+            ("accent = \"#xyz\"", Code::ThemeValue, 10),
+            ("accent = 4", Code::ThemeSchema, 10),
+            ("\"accent 🐕\" = \"#123456\"", Code::ThemeValue, 1),
+        ] {
+            let source = format!("schema = 1\nextends = \"plain\"\n\n[colors]\n{setting}\n");
+            let errors = parse(&source).unwrap_err();
+            assert_eq!(errors[0].code, code, "{errors:?}");
+            assert_eq!(
+                errors[0].primary.as_ref().unwrap().span.start,
+                LineColumn::new(5, column)
             );
         }
     }

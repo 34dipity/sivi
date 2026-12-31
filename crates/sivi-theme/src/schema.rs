@@ -14,6 +14,8 @@ pub const SCHEMA: u32 = 1;
 pub(crate) struct ChildTheme {
     pub(crate) schema: u32,
     pub(crate) extends: String,
+    #[serde(default)]
+    pub(crate) colors: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
