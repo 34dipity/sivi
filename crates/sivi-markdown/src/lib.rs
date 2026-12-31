@@ -447,6 +447,24 @@ mod tests {
     }
 
     #[test]
+    fn a_slide_retains_the_ranges_of_its_master_and_id() {
+        let parsed = parse(b"---\nlang: ja\n---\nmaster:   page  \nid: first\n---\nHello");
+        assert!(parsed.diagnostics.is_empty());
+        let deck = parsed.deck.unwrap();
+        let slide = &deck.slides[0];
+        assert_eq!(slide.master.as_ref().map(Identifier::as_str), Some("page"));
+        assert_eq!(
+            slide.master_span,
+            Some(Span::new(LineColumn::new(4, 11), LineColumn::new(4, 14)))
+        );
+        assert_eq!(slide.id.as_ref().map(Identifier::as_str), Some("first"));
+        assert_eq!(
+            slide.id_span,
+            Some(Span::new(LineColumn::new(5, 5), LineColumn::new(5, 9)))
+        );
+    }
+
+    #[test]
     fn repeated_ids_point_to_the_first_value_even_when_another_key_fails() {
         let source = "---\nlang: en\n---\nid:   day  \nmaster: Upper\n---\nA\n\n---\nmaster: blank\nid: day\n---\nB\n\n---\nid:  day\nid: after\n---\nC";
         let parsed = parse(source.as_bytes());
