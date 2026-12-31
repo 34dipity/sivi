@@ -30,6 +30,7 @@ struct Declaration<'src> {
 }
 
 struct MasterSources<'src> {
+    original: Option<Spanned<DeValue<'src>>>,
     parent: &'static str,
     lines: LineStarts,
     resolved: DeTable<'src>,
@@ -154,10 +155,12 @@ fn layers<'src>(
         )
     };
     let mut root = DeTable::parse(base.text).map_err(broken)?;
+    let mut original = None;
     if !child.masters.is_empty()
         && let Some(changes) = table.get_ref().get("masters")
         && let Some(masters) = root.get_mut().get_mut("masters")
     {
+        original = Some(masters.clone());
         inheritance::merge(inheritance::Level::Masters, masters, changes).map_err(|range| {
             let error = Diagnostic::new(
                 Code::ThemeSchema,
@@ -180,6 +183,7 @@ fn layers<'src>(
     Ok(Layers {
         file,
         masters: Some(MasterSources {
+            original,
             parent: base.name,
             lines: starts,
             resolved: root.into_inner(),
@@ -1355,7 +1359,7 @@ region = { x = "60pt", y = "40pt", width = "300pt", height = "100pt" }
         assert_eq!(theme.masters.len(), MASTERS);
         assert_eq!(theme.masters.last().unwrap().name.as_str(), "appended");
         let bullets = theme.master(&Identifier::new("bullets").unwrap()).unwrap();
-        assert!(bullets.decor.is_empty());
+        assert_eq!(bullets.decor, []);
         let names: Vec<_> = bullets
             .slots
             .iter()
@@ -1490,6 +1494,33 @@ region = { x = "180pt", y = "120pt", width = "420pt", height = "80pt" }
             assert_eq!(changed.text, "masters.hero.slots.backdrop.layer");
             assert_eq!(fault.secondary[0].span.source, Source::ParentTheme("plain"));
             assert_eq!(fault.secondary[0].text, "masters.hero.slots.title.region");
+        }
+    }
+
+    #[test]
+    fn a_gap_in_section_numbers_locates_the_removal_or_renumbering() {
+        use sivi_core::span::Source;
+        for (setting, changed, other) in [
+            (r#"left = "none""#, "left", "right"),
+            ("left.section = 2", "left.section", "right"),
+            ("right.section = 1", "right.section", "left"),
+        ] {
+            let child =
+                format!("schema = 1\nextends = \"plain\"\n[masters.comparison.slots]\n{setting}\n");
+            let errors = parse(&child).unwrap_err();
+            let fault = errors
+                .iter()
+                .find(|d| d.code == Code::BindingConflict)
+                .unwrap();
+            let primary = fault.primary.as_ref().unwrap();
+            assert_eq!(primary.span.start.line, 4, "{setting}");
+            assert_eq!(primary.text, format!("masters.comparison.slots.{changed}"));
+            let label = &fault.secondary[0];
+            assert_eq!(label.span.source, Source::ParentTheme("plain"));
+            assert_eq!(
+                label.text,
+                format!("masters.comparison.slots.{other}.section")
+            );
         }
     }
 

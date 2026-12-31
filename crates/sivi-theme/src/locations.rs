@@ -250,6 +250,27 @@ impl<'src> Locations<'src> {
         self.value(path)
     }
 
+    pub(crate) fn removed_section(&self, path: &str, number: u32) -> Option<String> {
+        let masters = self.masters?.original.as_ref()?.get_ref();
+        let master = masters.get(path.strip_prefix("masters.")?)?.get_ref();
+        let slots = master.get("slots")?.get_ref().as_table()?;
+        for (key, slot) in slots {
+            let section = slot
+                .get_ref()
+                .get("section")
+                .and_then(|v| v.get_ref().as_integer());
+            if section.is_some_and(|n| n.as_str().parse() == Ok(number)) {
+                let target = format!("{path}.slots.{}", key.get_ref());
+                let field = format!("{target}.section");
+                return if self.value(&field).is_some() {
+                    Some(field)
+                } else {
+                    Some(target)
+                };
+            }
+        }
+        None
+    }
     pub(crate) fn inherited(&self, path: &str) -> Option<Span> {
         let masters = self.masters?;
         if self.value(path).is_some() {

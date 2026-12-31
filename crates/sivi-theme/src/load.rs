@@ -1382,14 +1382,32 @@ fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
             }
             Binding::Title | Binding::Subtitle | Binding::Flow => false,
         });
-        loader.refuse_at(
-            path,
-            conflict(
-                format!("the section slots skip section {missing}"),
-                "number the section slots from one without gaps or repeats",
-            ),
-            invalid.and_then(|slot| loader.slot_field(path, slot, "section")),
+        let fault = conflict(
+            format!("the section slots skip section {missing}"),
+            "number the section slots from one without gaps or repeats",
         );
+        if let Some(slot) = invalid
+            && let Some(source) = &loader.locations
+            && source.masters.is_some()
+            && let Some(other) = master
+                .slots
+                .iter()
+                .find(|s| s.name != slot.name && s.binds == slot.binds)
+                .map(|s| format!("{path}.slots.{}.section", s.name))
+                .or_else(|| source.removed_section(path, missing))
+        {
+            loader.related(
+                &format!("{path}.slots.{}.section", slot.name),
+                &other,
+                fault,
+            );
+        } else {
+            loader.refuse_at(
+                path,
+                fault,
+                invalid.and_then(|slot| loader.slot_field(path, slot, "section")),
+            );
+        }
     }
     if let Some(fault) = theme_rules::follows_fault(&follows_indices(master)) {
         let (index, why) = match fault {
