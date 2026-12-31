@@ -1229,4 +1229,47 @@ mod tests {
         let errors = parse(&format!("{child}\n{palette}\nseed = \"#123456\"")).unwrap_err();
         assert_eq!(errors[0].code, Code::ThemeValue);
     }
+
+    #[test]
+    fn a_child_default_sets_each_text_font_and_keeps_marks_and_code() {
+        use sivi_core::theme::{FamilyName, FontStack};
+        let source = "schema = 1\nextends = \"plain\"\n\n[typography]\nfont = ";
+        for (value, names) in [
+            (r#""Shippori Mincho""#, vec!["Shippori Mincho"]),
+            (
+                r#"["Montserrat", "BIZ UDPGothic"]"#,
+                vec!["Montserrat", "BIZ UDPGothic"],
+            ),
+        ] {
+            let child = parse(&format!("{source}{value}"));
+            assert!(child.is_ok());
+            let mut expected = parse(PLAIN).unwrap();
+            let stack = FontStack::new(
+                names
+                    .into_iter()
+                    .map(|name| FamilyName::new(name).unwrap())
+                    .collect(),
+            )
+            .unwrap();
+            for (_, style) in &mut expected.text {
+                style.font = stack.clone();
+            }
+            assert_eq!(child.unwrap(), expected);
+        }
+        for (value, code, col) in [
+            ("123", Code::ThemeSchema, 8),
+            ("[]", Code::ThemeValue, 8),
+            ("\"\"", Code::ThemeValue, 8),
+            ("[\"Montserrat\", \"\"]", Code::ThemeValue, 23),
+        ] {
+            let errors = parse(&format!("{source}{value}")).unwrap_err();
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert_eq!(errors[0].code, code);
+            assert_eq!(
+                errors[0].primary.as_ref().unwrap().span.start,
+                LineColumn::new(5, col),
+                "{value}"
+            );
+        }
+    }
 }

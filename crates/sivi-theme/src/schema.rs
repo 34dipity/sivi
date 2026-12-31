@@ -17,6 +17,14 @@ pub(crate) struct ChildTheme {
     #[serde(default)]
     pub(crate) colors: BTreeMap<String, String>,
     pub(crate) palette: Option<PaletteSection>,
+    #[serde(default)]
+    pub(crate) typography: ChildTypography,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChildTypography {
+    pub(crate) font: Option<FontSpec>,
 }
 
 #[derive(Debug, Deserialize)]
