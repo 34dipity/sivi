@@ -156,7 +156,11 @@ fn rendered(
             code,
         },
         Format::Json => Run {
-            stdout: render::json(&outcome.diagnostics, &sources, outcome.product.as_ref())
+            stdout: rows
+                .map_or_else(
+                    || render::json(&outcome.diagnostics, &sources, outcome.product.as_ref()),
+                    |items| render::theme_json(items, &outcome.diagnostics, &sources),
+                )
                 .into_bytes(),
             stderr: String::new(),
             code,
@@ -347,6 +351,32 @@ mod tests {
             text.lines()
                 .any(|line| line == "code.highlight = true  \"plain\":143:13")
         );
+    }
+
+    #[test]
+    fn the_theme_document_has_typed_values_and_inclusive_byte_ranges() {
+        use clap::Parser as _;
+        use serde_json::{Value, json};
+        let args = super::Arguments::try_parse_from([
+            "sivi", "theme", "show", "plain", "--format", "json",
+        ])
+        .unwrap();
+        let output = super::run(args, &Environment::default());
+        assert_eq!(output.code, SUCCESS_EXIT_CODE);
+        assert_eq!(output.stderr, "");
+        let document: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(document["format"], "sivi.theme");
+        assert_eq!(document["version"], 1);
+        assert_eq!(document["diagnostics"], json!([]));
+        let settings = document["settings"].as_array().unwrap();
+        let find = |path: &str| settings.iter().find(|row| row["path"] == path).unwrap();
+        assert_eq!(
+            find("page.width"),
+            &json!({"path":"page.width","value":"960pt","file":"plain","start":{"line":8,"column":9},"end":{"line":8,"column":15}})
+        );
+        assert_eq!(find("code.highlight")["value"], true);
+        assert_eq!(find("code.tab_width")["value"], 4);
+        assert_eq!(find("lists.bullets")["value"], json!(["•", "–", "·"]));
     }
 
     #[test]
