@@ -106,7 +106,7 @@ fn faint_on_paper(name: &StyleName, ratio: Thousandths, path: &str) -> Diagnosti
             ratio_text(MIN_BODY_CONTRAST)
         ),
         path,
-        "darken the text or lighten the paper; a palette grown from a seed keeps seven to one",
+        "increase text contrast to at least 4.5:1 (a generated palette gives at least 7:1 for `ink` and 4.5:1 for accents on its `paper`)",
     )
 }
 
@@ -395,6 +395,32 @@ mod tests {
                 assert_eq!(findings.len(), 1);
                 assert_eq!(findings[0].code, Code::ManyHues);
                 assert!(findings[0].message.contains("4 hue families"));
+            }
+        }
+    }
+
+    #[test]
+    fn faint_text_advice_matches_the_ink_and_accents_of_each_named_palette() {
+        let faint = SMALL.replacen("ink = \"#000000\"", "ink = \"#9a9a9a\"", 1);
+        let found = lints(&crate::parse(&faint).unwrap());
+        assert_eq!(found[0].code, Code::LowContrast);
+        for term in ["`ink`", "7:1", "accents", "4.5:1", "`paper`"] {
+            assert!(found[0].helps[0].contains(term));
+        }
+        for named in sivi_core::palette_rules::CURATED {
+            let themed = SMALL.replace(
+                "[colors]\npaper = \"#ffffff\"\nink = \"#000000\"",
+                &format!("[palette]\nname = \"{}\"", named.name),
+            );
+            assert_ne!(themed, SMALL);
+            for role in ["accent", "accent2", "accent3"] {
+                let body = themed.replace("color = \"ink\"", &format!("color = \"{role}\""));
+                assert_ne!(body, themed);
+                assert!(
+                    !codes(&body).contains(&Code::LowContrast),
+                    "{} {role}",
+                    named.name
+                );
             }
         }
     }
