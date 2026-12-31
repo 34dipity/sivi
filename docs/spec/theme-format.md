@@ -2,8 +2,17 @@
 
 A theme is one `theme.toml` of at most one mebibyte.
 Put the `schema` key before the first table as `schema = 1`.
-For an unknown key, the loader reports `E0502` and its position.
-Every value outside its grammar reports `E0503` with its path, such as `masters.bullets.slots.body.region.x`.
+The loader reports [E0501](../diagnostics.md#e0501) for malformed TOML.
+It reports [E0502](../diagnostics.md#e0502) for an unsupported schema version, an unknown or missing key, or a value of the wrong type.
+For example, `tab_width = 256` under `[code]` is valid TOML but exceeds the range of the setting.
+A value outside its grammar reports [E0503](../diagnostics.md#e0503) with its path, such as `masters.bullets.slots.body.region.x`.
+
+Run `sivi theme check <directory>` to see the source line for each rejected setting.
+The loader points to the key for an invalid name and to the value for an invalid setting.
+If a slot omits a setting that its binding requires, the loader points to the slot name.
+A quoted name such as `"body.text"` is one key, even when the path in the note resembles the `text` setting of slot `body`.
+JSON diagnostics count lines and byte columns from one.
+The range includes the last byte of the token.
 
 ## Units and names
 
@@ -28,8 +37,8 @@ In `code`, set `font`, `size`, `line_height`, `background`, `padding`, `highligh
 Use `tables` for `text`, `header_weight`, `rule`, and `padding`, and `quotes` for `bar`, `bar_width`, and `indent`.
 The `fonts` array lists the `family`, `path`, and `sha256` of each font file beside the theme.
 Each master under `masters` declares one to eight slots in a `slots` table.
-The limit applies separately to each master.
-Declaring a ninth slot triggers [E0110](../diagnostics.md#e0110) even if the deck never uses the master.
+The loader counts slots per master.
+If a master exceeds the limit, [E0110](../diagnostics.md#e0110) points to the ninth slot even if the deck never uses the master.
 Define slots in `masters.<name>.slots.<slot>` and decorations in the `masters.<name>.decor` array.
 
 ### Baselines and gaps
