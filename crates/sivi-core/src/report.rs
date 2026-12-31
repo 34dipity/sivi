@@ -3026,11 +3026,12 @@ mod tests {
     #[test]
     fn a_measurement_names_the_bound_slide_at_its_position() {
         let theme = theme();
-        let deck = deck_of(
+        let mut deck = deck_of(
             (1..=2)
                 .map(|n| slide_of(n, "page", vec![paragraph(1, "a")]))
                 .collect(),
         );
+        deck.slides[1].id = Some(Identifier::new("second").unwrap());
         let bound = bind(&deck, &theme).unwrap();
         let (expected, actual) = bound_layout(&bound, &repeated(2, Vec::new()));
         let reporter = super::Reporter::new(
@@ -3043,6 +3044,9 @@ mod tests {
         for (index, source) in (0..).zip(&deck.slides) {
             let selected = reporter.slide_of(SlideIndex(index)).unwrap();
             assert!(core::ptr::eq(selected, source));
+            let reference = reporter.reference(SlideIndex(index)).unwrap();
+            assert_eq!(reference.id, source.id);
+            assert_eq!(reference.number, source.number);
         }
         for index in [2, u32::MAX] {
             assert!(reporter.slide_of(SlideIndex(index)).is_none());

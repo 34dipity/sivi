@@ -868,6 +868,118 @@ mod tests {
     use alloc::vec;
 
     #[test]
+    fn rejected_image_urls_name_the_fault_at_the_url() {
+        use crate::ir::InvalidAsset;
+        let site = Span::line(7, 10);
+        for (url, why, term) in [
+            ("", InvalidAsset::Empty, "empty"),
+            ("/a.png", InvalidAsset::Absolute, "absolute"),
+            (r"folder\a.png", InvalidAsset::Backslash, "backslash"),
+            ("../a.png", InvalidAsset::DotSegment, "segment"),
+            ("x:a.png", InvalidAsset::Colon, "colon"),
+        ] {
+            let error = Diagnostic::image_path(url, why, site);
+            assert_eq!(error.code, Code::ImagePlacement);
+            assert!(error.message.contains(term));
+            let label = error.primary.unwrap();
+            assert_eq!(label.span, site);
+            assert!(label.text.contains(url));
+            assert!(error.helps[0].contains("relative to the deck"));
+        }
+        let bad = Diagnostic::image_path("a.txt", InvalidAsset::Extension, site);
+        assert_eq!(bad.code, Code::ImageExtension);
+        assert_eq!(bad.primary.unwrap().span, site);
+        assert!(bad.helps[0].contains(".png"));
+    }
+
+    #[test]
+    fn deck_and_theme_read_failures_explain_the_right_repair() {
+        use super::ReadFailure::{Missing, NotUtf8, System, TooLarge};
+        for (failure, code, help) in [
+            (Missing, Code::DeckMissing, "deck path"),
+            (System, Code::DeckUnreadable, "permissions"),
+            (TooLarge, Code::LimitExceeded, "reduce the deck"),
+            (NotUtf8, Code::NotUtf8, "save the deck as UTF-8"),
+        ] {
+            let error = Diagnostic::deck_file(failure, String::from("talk.md"));
+            assert_eq!(error.code, code);
+            assert_eq!(error.message, "talk.md");
+            assert!(error.helps[0].contains(help));
+        }
+        for (failure, code, help) in [
+            (Missing, Code::ThemeFile, "theme.toml"),
+            (System, Code::ThemeAccess, "permissions"),
+            (TooLarge, Code::ThemeFile, "reduce the theme file"),
+            (NotUtf8, Code::ThemeFile, "save the theme file as UTF-8"),
+        ] {
+            let error = Diagnostic::theme_file(failure, String::from("theme.toml"));
+            assert_eq!(error.code, code);
+            assert_eq!(error.message, "theme.toml");
+            assert!(error.helps[0].contains(help));
+        }
+        let error = Diagnostic::unknown_theme("plan", "plain, studio");
+        assert_eq!(error.code, Code::UnknownTheme);
+        assert!(error.message.contains("plan"));
+        assert!(error.helps[0].contains("plain, studio"));
+        assert!(error.helps[1].contains("theme.toml"));
+    }
+
+    #[test]
+    fn image_and_font_reads_keep_the_resource_and_failure_distinct() {
+        use super::ReadFailure::{Missing, NotUtf8, System, TooLarge};
+        use crate::span::Source;
+        use crate::theme::{DIGEST_DIGITS, Digest, FamilyName, FontFile};
+        let file = FontFile {
+            family: FamilyName::new("Ink").unwrap(),
+            path: String::from("pen.ttf"),
+            sha256: Digest::new(&"a".repeat(DIGEST_DIGITS)).unwrap(),
+        };
+        let absent = Diagnostic::missing_font(&file, "fonts/pen.ttf");
+        assert_eq!(absent.code, Code::FontMissing);
+        for term in ["Ink", "pen.ttf", "fonts/pen.ttf"] {
+            assert!(absent.message.contains(term));
+        }
+        assert!(absent.helps[0].contains("beside the theme"));
+        let font = |failure| Diagnostic::font_file(failure, String::from("reason"), absent.clone());
+        let image = |failure, source| {
+            Diagnostic::image_file(
+                failure,
+                source,
+                "ink",
+                "images/ink.png",
+                String::from("reason"),
+            )
+        };
+        assert_eq!(font(Missing), absent);
+        for (source, base) in [
+            (Source::Deck, "deck"),
+            (Source::Theme, "theme directory"),
+            (Source::ParentTheme("plain"), "theme directory"),
+        ] {
+            let error = image(Missing, source);
+            assert_eq!(error.code, Code::ImageMissing);
+            assert!(error.message.contains("images/ink.png"));
+            assert!(error.helps[0].contains(base));
+        }
+        for (failure, font_code, image_code) in [
+            (System, Code::ResourceAccess, Code::ResourceAccess),
+            (TooLarge, Code::LimitExceeded, Code::LimitExceeded),
+            (NotUtf8, Code::FontUnreadable, Code::ImageUnreadable),
+        ] {
+            let face = font(failure);
+            let picture = image(failure, Source::Deck);
+            assert_eq!(face.code, font_code);
+            assert_eq!(picture.code, image_code);
+            for error in [face, picture] {
+                assert_eq!(error.message, "reason");
+                if failure == System {
+                    assert!(error.helps[0].contains("permissions"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn only_the_convergence_summary_stops_layout() {
         let hints = [String::from("first"), String::from("second")];
         for (message, expected) in [

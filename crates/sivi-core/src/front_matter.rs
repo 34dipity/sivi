@@ -441,6 +441,8 @@ mod tests {
         let Err(absolute) = parse(Position::Head, &[entry(2, "theme", "/abs")]) else {
             panic!("refused");
         };
+        assert!(absolute[0].message.contains("a built-in theme name"));
+        assert!(absolute[0].message.contains("a relative directory path"));
         assert!(absolute[0].notes[0].contains("absolute"));
     }
 }
