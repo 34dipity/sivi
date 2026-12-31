@@ -1742,6 +1742,44 @@ text = "body""#,
     }
 
     #[test]
+    fn only_settings_that_shape_the_decoration_appear() {
+        for (kind, expected) in [
+            ("rect", &["kind", "color"][..]),
+            ("image", &["kind", "path"]),
+            ("page_number", &["kind", "text", "align", "format"]),
+            ("field", &["kind", "text", "align", "field"]),
+        ] {
+            let text = format!(
+                r"schema = 1
+extends = 'plain'
+[[masters.title.decor]]
+kind = '{kind}'
+region = {{ x = '60pt', y = '60pt', width = '40pt', height = '40pt' }}
+color = 'accent'
+path = 'assets/wave.svg'
+text = 'meta'
+align = 'left'
+format = '{{n}}'
+field = 'date'
+"
+            );
+            let mut rows = Vec::new();
+            super::inspect(&text, Some(&mut rows)).unwrap();
+            let region = rows
+                .iter()
+                .filter(|row| row.path.starts_with("masters.title.decor[0].region."))
+                .count();
+            assert_eq!(region, 4);
+            let fields = rows
+                .iter()
+                .filter_map(|row| row.path.strip_prefix("masters.title.decor[0]."))
+                .filter(|name| !name.starts_with("region."))
+                .collect::<Vec<_>>();
+            assert_eq!(fields, expected, "{kind}");
+        }
+    }
+
+    #[test]
     fn a_child_overrides_one_color_without_changing_any_other_setting() {
         let accent = "#173e72";
         let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");

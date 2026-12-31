@@ -33,6 +33,17 @@ impl Setting {
     }
 }
 
+fn decor_uses(kind: &str, field: &str) -> bool {
+    match field {
+        "color" => kind == "rect",
+        "path" => kind == "image",
+        "text" | "align" => matches!(kind, "page_number" | "field"),
+        "format" => kind == "page_number",
+        "field" => kind == "field",
+        _ => true,
+    }
+}
+
 impl Locations<'_> {
     pub(super) fn settings(
         &self,
@@ -96,7 +107,11 @@ impl Locations<'_> {
             return Ok(());
         }
         if let Some(table) = item.get_ref().as_table() {
+            let decor = table.get("kind").and_then(|value| value.get_ref().as_str());
             for (name, child) in table {
+                if decor.is_some_and(|kind| !decor_uses(kind, name.get_ref())) {
+                    continue;
+                }
                 let key = format!("{path}.{}", name.get_ref());
                 self.visit((&key, child), inherited, rows)?;
             }
