@@ -3,9 +3,11 @@
 #[cfg(test)]
 pub mod diagnostic_examples;
 
+use diagnostic_examples::Codes;
 use sivi::build::{Outcome, Request, Sink, run};
 use sivi::render::{self, Sources};
 use sivi::themes::{self, Choice};
+use sivi_core::diagnostic::Code;
 use std::path::{Path, PathBuf};
 
 /// The fixtures, relative to the crate, which is the working directory of a test, so the snapshots name no machine.
@@ -51,14 +53,15 @@ fn sources<'a>(deck: &'a str, outcome: &'a Outcome) -> Sources<'a> {
     }
 }
 
-#[test]
-fn every_deck_fixture_renders_as_its_snapshots_say() {
+#[cfg(test)]
+fn deck_snapshots(seen: &mut Codes) {
     settings().bind(|| {
         for (name, dir) in fixtures(DECKS).unwrap() {
             let path = dir.join("deck.md");
             let shown = sivi::io::path_label(&path);
             let outcome = check(&path);
             assert_eq!(outcome.failure, None, "{name}");
+            seen.extend(outcome.diagnostics.iter().map(|d| d.code.as_str()));
             let sources = sources(&shown, &outcome);
             insta::assert_snapshot!(
                 format!("{name}-human"),
@@ -72,8 +75,8 @@ fn every_deck_fixture_renders_as_its_snapshots_say() {
     });
 }
 
-#[test]
-fn every_theme_fixture_renders_as_its_snapshot_says() {
+#[cfg(test)]
+fn theme_snapshots(seen: &mut Codes) {
     settings().bind(|| {
         for (name, dir) in fixtures(THEMES).unwrap() {
             let path = sivi::io::path_label(&dir);
@@ -81,6 +84,7 @@ fn every_theme_fixture_renders_as_its_snapshot_says() {
                 Ok((loaded, warnings)) => (loaded.label, loaded.text, warnings),
                 Err(failure) => (failure.label, failure.text, failure.diagnostics),
             };
+            seen.extend(diagnostics.iter().map(|d| d.code.as_str()));
             let sources = Sources {
                 deck_path: &path,
                 deck_text: "",
@@ -97,4 +101,86 @@ fn every_theme_fixture_renders_as_its_snapshot_says() {
             );
         }
     });
+}
+
+const EXCEPTIONS: &[(Code, &str)] = &[
+    (
+        Code::Internal,
+        "The compiler must break an internal invariant.",
+    ),
+    (
+        Code::OutsideSubset,
+        "The parser must emit a node from a disabled extension.",
+    ),
+    (
+        Code::MultiplePages,
+        "A fixed page contains overflow, so the spill tests supply a second measured page.",
+    ),
+    (
+        Code::TypstCompile,
+        "Typst must reject generated source or fail to converge.",
+    ),
+    (
+        Code::MarkerMissing,
+        "The compiler must lose a marker in the measured frame.",
+    ),
+    (
+        Code::OracleDisagreement,
+        "The layout and the measured frame must disagree.",
+    ),
+    (
+        Code::PdfExport,
+        "The exporter must fail after layout succeeds.",
+    ),
+];
+
+fn required_examples() -> Codes {
+    let mut codes = Codes::from(Code::ALL.map(Code::as_str));
+    for &(exception, reason) in EXCEPTIONS {
+        assert!(!reason.trim().is_empty(), "{exception:?} needs a reason");
+        assert!(
+            codes.remove(exception.as_str()),
+            "unknown or repeated exception for {exception:?}"
+        );
+    }
+    codes
+}
+
+#[derive(Debug, Default, Eq, PartialEq)]
+struct Gaps {
+    missing: Codes,
+    stale: Codes,
+}
+
+fn compare(seen: &Codes) -> Gaps {
+    let required = required_examples();
+    Gaps {
+        missing: required.difference(seen).copied().collect(),
+        stale: seen.difference(&required).copied().collect(),
+    }
+}
+
+#[test]
+fn a_missing_example_and_a_stale_exception_both_fail_the_comparison() {
+    let mut seen = required_examples();
+    let missing = Code::NotUtf8.as_str();
+    let stale = Code::Internal.as_str();
+    assert!(seen.remove(missing));
+    assert!(seen.insert(stale));
+    assert_eq!(
+        compare(&seen),
+        Gaps {
+            missing: Codes::from([missing]),
+            stale: Codes::from([stale]),
+        }
+    );
+}
+
+#[test]
+fn fixtures_and_temporary_examples_cover_every_code_except_the_named_failures() {
+    let mut seen = Codes::new();
+    deck_snapshots(&mut seen);
+    theme_snapshots(&mut seen);
+    diagnostic_examples::collect(&mut seen);
+    assert_eq!(compare(&seen), Gaps::default());
 }

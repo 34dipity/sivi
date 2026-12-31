@@ -110,8 +110,3 @@ pub(super) fn collect(seen: &mut Codes) {
     });
     record(seen, &result.diagnostics, Code::Publish);
 }
-
-#[test]
-fn temporary_decks_and_themes_earn_their_diagnostics() {
-    collect(&mut Codes::new());
-}
