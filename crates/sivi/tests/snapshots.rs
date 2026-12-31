@@ -73,12 +73,13 @@ fn every_deck_fixture_renders_as_its_snapshots_say() {
 fn every_theme_fixture_renders_as_its_snapshot_says() {
     settings().bind(|| {
         for (name, dir) in fixtures(THEMES).unwrap() {
+            let path = sivi::io::path_label(&dir);
             let (label, text, diagnostics) = match themes::inspect(&Choice::Dir(dir), None) {
                 Ok((loaded, warnings)) => (loaded.label, loaded.text, warnings),
                 Err(failure) => (failure.label, failure.text, failure.diagnostics),
             };
             let sources = Sources {
-                deck_path: "",
+                deck_path: &path,
                 deck_text: "",
                 theme_label: &label,
                 theme_text: &text,
@@ -86,6 +87,10 @@ fn every_theme_fixture_renders_as_its_snapshot_says() {
             insta::assert_snapshot!(
                 format!("theme-{name}-human"),
                 render::human(&diagnostics, &sources, false)
+            );
+            insta::assert_snapshot!(
+                format!("theme-{name}-json"),
+                render::json(&diagnostics, &sources, None)
             );
         }
     });
