@@ -3,6 +3,7 @@
 use crate::{Declaration, LineStarts, Locations};
 use sivi_core::diagnostic::Diagnostic;
 use sivi_core::span::{LineColumn, Source, Span};
+use std::collections::BTreeMap;
 use std::ops::Range;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
@@ -30,9 +31,54 @@ impl LineStarts {
         let Some(range) = range else {
             return diagnostic;
         };
+        diagnostic.at(self.span(range), String::from("here"))
+    }
+    fn span(&self, range: Range<usize>) -> Span {
         let last = range.end.saturating_sub(1).max(range.start);
-        let span = Span::new(self.position(range.start), self.position(last));
-        diagnostic.at(span.in_source(Source::Theme), String::from("here"))
+        Span::new(self.position(range.start), self.position(last)).in_source(Source::Theme)
+    }
+}
+/// Theme declarations that the font checks can cite after parsing.
+#[derive(Debug, Default)]
+pub struct FontLocations {
+    fields: BTreeMap<String, Span>,
+}
+impl FontLocations {
+    pub(crate) fn read(file: &crate::schema::ThemeFile, locations: &Locations<'_>) -> Self {
+        let mut fields = BTreeMap::new();
+        let mut record = |key: String| {
+            if let Some(range) = locations.range(&key) {
+                fields.insert(key, locations.lines.span(range));
+            }
+        };
+        for key in ["typography.font", "code.font", "code.line_height"] {
+            record(String::from(key));
+        }
+        for name in file.text.keys() {
+            record(format!("text.{name}.font"));
+            record(format!("text.{name}.line_height"));
+        }
+        Self { fields }
+    }
+    /// Locate the short line height and the font of the affected style.
+    #[must_use]
+    pub fn line_height(&self, style: &str, diagnostic: Diagnostic) -> Diagnostic {
+        let path = format!("{style}.line_height");
+        let Some(height) = self.fields.get(&path) else {
+            return diagnostic;
+        };
+        let issue = diagnostic.at(*height, path);
+        let font = format!("{style}.font");
+        let key = if self.fields.contains_key(&font) {
+            &font
+        } else {
+            "typography.font"
+        };
+        if let Some(span) = self.fields.get(key) {
+            issue.also_at(*span, String::from(key))
+        } else {
+            issue
+        }
     }
 }
 

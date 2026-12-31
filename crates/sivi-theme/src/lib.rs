@@ -11,6 +11,7 @@ pub mod schema;
 pub mod schemes;
 pub mod units;
 
+pub use locations::FontLocations;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use sivi_core::diagnostic::{Code, Diagnostic};
@@ -138,6 +139,14 @@ fn layers(
 ///
 /// Returns a syntax or schema diagnostic, or every value, reference, binding, and geometry fault of the file.
 pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
+    parse_with_locations(text).map(|(theme, _)| theme)
+}
+/// Read a theme and keep the declarations needed to check its fonts.
+///
+/// # Errors
+///
+/// Returns the same diagnostics as [`parse`].
+pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Diagnostic>> {
     if text.len() > THEME_LIMIT {
         return Err(vec![
             Diagnostic::new(
@@ -165,10 +174,12 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
         return Err(vec![lines.locate(diagnostic, range)]);
     }
     let locations = Locations::new(&lines, table.get_ref());
-    load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
+    let fonts = FontLocations::read(&file, &locations);
+    let theme = load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
         sivi_core::diagnostic::sort_by_position(&mut errors);
         errors
-    })
+    })?;
+    Ok((theme, fonts))
 }
 
 #[cfg(test)]

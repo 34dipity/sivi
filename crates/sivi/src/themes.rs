@@ -321,12 +321,12 @@ pub fn inspect(
         },
         diagnostics,
     })?;
-    let parsed = sivi_theme::parse(&text).and_then(|theme| {
+    let parsed = sivi_theme::parse_with_locations(&text).and_then(|(theme, locations)| {
         fonts::bundled_faces()
-            .map(|faces| (theme, faces))
+            .map(|faces| (theme, locations, faces))
             .map_err(|message| vec![Diagnostic::builtin_font_failure(message)])
     });
-    let (theme, faces) = match parsed {
+    let (theme, locations, faces) = match parsed {
         Ok(pair) => pair,
         Err(diagnostics) => {
             return Err(RejectedTheme {
@@ -362,7 +362,11 @@ pub fn inspect(
         &loaded.faces,
         &from_catalog.absent,
     ));
-    diagnostics.extend(fonts::tight_lines(&loaded.theme, &loaded.fonts));
+    diagnostics.extend(fonts::tight_lines_at(
+        &loaded.theme,
+        &loaded.fonts,
+        &locations,
+    ));
     diagnostics.extend(sivi_theme::design::lints(&loaded.theme));
     if has_error(&diagnostics) {
         Err(RejectedTheme {
@@ -502,6 +506,24 @@ mod tests {
         )
         .unwrap();
         (root, dir)
+    }
+
+    #[test]
+    fn a_short_pitch_reports_the_line_height_and_font_in_a_standalone_theme() {
+        use sivi_core::span::{LineColumn, Source};
+        let (_root, dir) = theme_in("Shippori Mincho");
+        let errors = load(&Choice::Dir(dir), None).unwrap_err();
+        let first = errors
+            .iter()
+            .find(|d| d.code == Code::LineHeightBelowFace)
+            .unwrap();
+        assert!(first.message.contains("text.display"));
+        assert_eq!(
+            first.primary.as_ref().map(|l| l.span.start),
+            Some(LineColumn::new(31, 15))
+        );
+        assert_eq!(first.secondary[0].span.source, Source::Theme);
+        assert_eq!(first.secondary[0].span.start, LineColumn::new(27, 8));
     }
 
     #[test]

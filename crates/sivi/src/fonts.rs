@@ -77,6 +77,13 @@ fn solid_box(inline: &sivi_core::theme::InlineStyles) -> Option<(i16, i16, u16)>
 /// One diagnostic per style whose baseline distance cannot hold the sample.
 #[must_use]
 pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
+    tight_lines_at(theme, fonts, &sivi_theme::FontLocations::default())
+}
+pub(crate) fn tight_lines_at(
+    theme: &Theme,
+    fonts: &LoadedFonts,
+    locations: &sivi_theme::FontLocations,
+) -> Vec<Diagnostic> {
     let mut errors = Vec::new();
     let mut check = |name: String,
                      size: Length,
@@ -93,7 +100,9 @@ pub fn tight_lines(theme: &Theme, fonts: &LoadedFonts) -> Vec<Diagnostic> {
                 }
             }
         }
-        errors.extend(Diagnostic::line_pitch(&name, pitch, &samples, &families));
+        if let Some(diagnostic) = Diagnostic::line_pitch(&name, pitch, &samples, &families) {
+            errors.push(locations.line_height(&name, diagnostic));
+        }
     };
     let background = solid_box(&theme.inline);
     for (name, style) in &theme.text {
