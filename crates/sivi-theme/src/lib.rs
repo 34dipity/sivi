@@ -119,7 +119,7 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
         let range = table.get_ref().get("schema").map(toml::Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
-    load::build(&file)
+    load::build_at(&file, Some((&lines, table.get_ref())))
 }
 
 #[cfg(test)]
@@ -892,5 +892,15 @@ mod tests {
                 assert_eq!(span.end, LineColumn::new(2, end));
             }
         }
+    }
+
+    #[test]
+    fn a_bad_page_width_points_at_its_value() {
+        let text = SMALL.replacen("100pt", "bad", 1);
+        let errors = parse(&text).unwrap_err();
+        assert_eq!(errors[0].code, Code::ThemeValue);
+        let span = errors[0].primary.as_ref().map(|label| label.span);
+        assert_eq!(span.map(|s| s.start), Some(LineColumn::new(7, 9)));
+        assert_eq!(span.map(|s| s.end), Some(LineColumn::new(7, 13)));
     }
 }
