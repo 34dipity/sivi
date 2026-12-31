@@ -452,6 +452,51 @@ fn a_theme_error_keeps_the_filename_and_the_original_line() {
 }
 
 #[test]
+fn slot_errors_in_the_terminal_and_json_share_the_theme_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let theme = dir.path().join("theme.toml");
+    let output = dir.path().join("refused.pdf");
+    let input = include_str!("../../../fuzz/corpus/theme_toml/minimal.toml");
+    let (head, _) = input.rsplit_once("text = ").unwrap();
+    let source = format!("{head}text = \"海\"\n").replace('\n', "\r\n");
+    sivi::publish::publish(
+        &mut sivi::publish::Disk::default(),
+        &theme,
+        source.as_bytes(),
+    )
+    .unwrap();
+
+    let mut commands = [sivi(), sivi(), sivi()];
+    commands[0].args(["theme", "check"]).arg(dir.path());
+    commands[1]
+        .args(["check", &deck("pass-basic"), "--theme"])
+        .arg(dir.path());
+    commands[2]
+        .args(["build", &deck("pass-basic"), "--theme"])
+        .arg(dir.path())
+        .arg("-o")
+        .arg(&output);
+    for mut command in commands {
+        let human = command.assert().code(DIAGNOSTIC);
+        let text = String::from_utf8_lossy(&human.get_output().stderr);
+        assert!(text.contains("theme.toml:63:8"), "{text}");
+        assert!(text.contains("63 | text = \"海\""), "{text}");
+        let run = command.args(["--format", "json"]).assert().code(DIAGNOSTIC);
+        let report: serde_json::Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+        let errors = report["diagnostics"].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{report}");
+        assert_eq!(errors[0]["code"], "E0503");
+        let span = &errors[0]["spans"][0];
+        assert_eq!(span["file"], sivi::io::path_label(&theme));
+        assert_eq!(span["start"]["line"], 63);
+        assert_eq!(span["start"]["column"], 8);
+        assert_eq!(span["end"]["line"], 63);
+        assert_eq!(span["end"]["column"], 12);
+    }
+    assert!(!sivi::io::is_file(&output).unwrap());
+}
+
+#[test]
 fn a_theme_check_judges_the_built_in_theme_a_directory_and_a_broken_one() {
     for name in ["plain", "blank", "editorial", "studio"] {
         sivi().args(["theme", "check", name]).assert().code(SUCCESS);

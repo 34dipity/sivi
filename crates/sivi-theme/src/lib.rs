@@ -119,7 +119,10 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
         let range = table.get_ref().get("schema").map(toml::Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
-    load::build_at(&file, Some(Locations::new(&lines, table.get_ref())))
+    load::build_at(&file, Some(Locations::new(&lines, table.get_ref()))).map_err(|mut errors| {
+        sivi_core::diagnostic::sort_by_position(&mut errors);
+        errors
+    })
 }
 
 #[cfg(test)]
@@ -674,7 +677,7 @@ mod tests {
         );
 
         let malformed = format!("{}\nmax_rows = 1\n", one(9));
-        assert_eq!(codes(&malformed), [Code::ThemeSchema, Code::LimitExceeded]);
+        assert_eq!(codes(&malformed), [Code::LimitExceeded, Code::ThemeSchema]);
 
         assert_eq!(
             codes(&two(9, 9)),
@@ -691,10 +694,23 @@ mod tests {
             codes(&broken),
             [
                 Code::LimitExceeded,
-                Code::BindingConflict,
-                Code::RegionOutsidePage
+                Code::RegionOutsidePage,
+                Code::BindingConflict
             ]
         );
+    }
+
+    #[test]
+    fn theme_errors_follow_source_order_across_independent_tables() {
+        let source = SMALL
+            .replace("[colors]", "[colors]\nz = \"bad\"\na = \"worse\"")
+            .replace("background = \"paper\"", "background = \"missing\"");
+        let errors = parse(&source).unwrap_err();
+        let lines: Vec<_> = errors
+            .iter()
+            .map(|error| error.primary.as_ref().unwrap().span.start.line)
+            .collect();
+        assert_eq!(lines, [9, 12, 13, 45]);
     }
 
     #[test]
