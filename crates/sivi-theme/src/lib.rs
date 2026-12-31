@@ -99,6 +99,39 @@ fn toml_error(lines: &LineStarts, code: Code, error: &toml::de::Error) -> Diagno
     ))
 }
 
+fn layers(
+    table: &Spanned<DeTable<'_>>,
+    lines: &LineStarts,
+) -> Result<(schema::ThemeFile, Option<schema::ChildTheme>), Vec<Diagnostic>> {
+    let schema_error = |error| vec![toml_error(lines, Code::ThemeSchema, &error)];
+    let input = table.clone().into_deserializer();
+    let Some(parent) = table.get_ref().get("extends") else {
+        let file = schema::ThemeFile::deserialize(input).map_err(schema_error)?;
+        return Ok((file, None));
+    };
+    let child = schema::ChildTheme::deserialize(input).map_err(schema_error)?;
+    let at_parent = |error| vec![lines.locate(error, Some(parent.span()))];
+    let text = builtin(&child.extends).ok_or_else(|| {
+        at_parent(
+            Diagnostic::new(
+                Code::UnknownTheme,
+                format!("no built-in theme is named `{}`", child.extends),
+            )
+            .help(String::from("choose a parent from `sivi theme list`")),
+        )
+    })?;
+    let file = toml::from_str(text).map_err(|error| {
+        at_parent(
+            Diagnostic::new(
+                Code::ThemeSchema,
+                format!("cannot read the built-in theme `{}`", child.extends),
+            )
+            .note(error.to_string()),
+        )
+    })?;
+    Ok((file, Some(child)))
+}
+
 /// The theme `text` describes, or every diagnostic that keeps it from being one.
 ///
 /// # Errors
@@ -120,15 +153,12 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
     let lines = LineStarts::new(text);
     let table =
         DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
-    let file = schema::ThemeFile::deserialize(table.clone().into_deserializer())
-        .map_err(|error| vec![toml_error(&lines, Code::ThemeSchema, &error)])?;
-    if file.schema != schema::SCHEMA {
+    let (file, child) = layers(&table, &lines)?;
+    let version = child.as_ref().map_or(file.schema, |over| over.schema);
+    if version != schema::SCHEMA {
         let diagnostic = Diagnostic::new(
             Code::ThemeSchema,
-            format!(
-                "the theme declares schema {}, which this version does not read",
-                file.schema
-            ),
+            format!("the theme declares schema {version}, which this version does not read"),
         )
         .help(format!("set `schema = {}`", schema::SCHEMA));
         let range = table.get_ref().get("schema").map(Spanned::span);
@@ -1111,6 +1141,45 @@ mod tests {
             let span = error.primary.as_ref().unwrap().span;
             assert_eq!(span.start, LineColumn::new(46, 13));
             assert_eq!(span.end, LineColumn::new(46, last));
+        }
+    }
+
+    #[test]
+    fn a_child_inherits_one_bundled_theme_and_reports_its_own_source() {
+        for bundled in BUILTINS {
+            let child = format!("schema = 1\nextends = \"{}\"\n", bundled.name);
+            let expected = parse(bundled.text).unwrap();
+            let found = parse(&child);
+            assert!(found.is_ok());
+            assert_eq!(found.unwrap(), expected, "{}", bundled.name);
+        }
+        for name in ["", "unknown", "../plain", "plain/theme.toml", "日本語"] {
+            let source = format!("schema = 1\nextends = \"{name}\"\n");
+            let errors = parse(&source).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let error = &errors[0];
+            assert_eq!(error.code, Code::UnknownTheme);
+            assert!(
+                error
+                    .helps
+                    .iter()
+                    .any(|help| help.contains("sivi theme list"))
+            );
+            let span = error.primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(2, 11));
+            assert_eq!(span.end, LineColumn::new(2, name.len().saturating_add(12)));
+        }
+        for (field, line, column) in [
+            ("schema = 2\nextends = \"plain\"", 1, 10),
+            ("schema = 1\nextends = 1", 2, 11),
+            ("schema = 1\nextends = \"plain\"\nextra = 0", 3, 1),
+        ] {
+            let errors = parse(field).unwrap_err();
+            assert_eq!(errors[0].code, Code::ThemeSchema);
+            assert_eq!(
+                errors[0].primary.as_ref().unwrap().span.start,
+                LineColumn::new(line, column)
+            );
         }
     }
 }
