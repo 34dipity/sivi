@@ -19,6 +19,45 @@ pub(crate) struct ChildTheme {
     pub(crate) palette: Option<PaletteSection>,
     #[serde(default)]
     pub(crate) typography: ChildTypography,
+    #[serde(default)]
+    pub(crate) text: BTreeMap<String, ChildTextStyle>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChildTextStyle {
+    font: Option<FontSpec>,
+    size: Option<String>,
+    weight: Option<u16>,
+    color: Option<String>,
+    line_height: Option<f64>,
+    align: Option<String>,
+}
+
+impl ChildTextStyle {
+    pub(crate) fn resolve(self, parent: Option<TextSection>) -> Option<TextSection> {
+        let mut style = if let Some(base) = parent {
+            TextSection {
+                font: self.font.or(base.font),
+                size: self.size.unwrap_or(base.size),
+                weight: self.weight.unwrap_or(base.weight),
+                color: self.color.unwrap_or(base.color),
+                line_height: self.line_height.unwrap_or(base.line_height),
+                align: self.align.or(base.align),
+            }
+        } else {
+            TextSection {
+                font: self.font,
+                size: self.size?,
+                weight: self.weight?,
+                color: self.color?,
+                line_height: self.line_height?,
+                align: self.align,
+            }
+        };
+        style.align = style.align.filter(|name| name != "none");
+        Some(style)
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

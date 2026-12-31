@@ -118,7 +118,7 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
             fonts,
         });
     };
-    let child = schema::ChildTheme::deserialize(input).map_err(schema_error)?;
+    let mut child = schema::ChildTheme::deserialize(input).map_err(schema_error)?;
     let at_parent = |error| vec![lines.locate(error, Some(parent.span()))];
     let base = BUILTINS
         .iter()
@@ -142,13 +142,41 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
         )
     };
     let root = DeTable::parse(base.text).map_err(broken)?;
-    let file = schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
+    let mut file =
+        schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
     let starts = LineStarts::new(base.text);
     let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref())).inherited(
         base.name,
         &source,
         parent.span(),
     );
+    if child.typography.font.is_some() {
+        for style in file.text.values_mut() {
+            style.font = None;
+        }
+    }
+    let mut missing = Vec::new();
+    for (name, patch) in std::mem::take(&mut child.text) {
+        if let Some(style) = patch.resolve(file.text.remove(&name)) {
+            file.text.insert(name, style);
+        } else {
+            let range = source
+                .named("text", &name)
+                .and_then(|s| s.key(&format!("text.{name}")));
+            let problem = Diagnostic::new(
+                Code::ThemeSchema,
+                format!("the parent has no text style named `{name}`"),
+            )
+            .help(String::from(
+                "supply `size`, `weight`, `color`, and `line_height` to define a style",
+            ));
+            missing.push(lines.locate(problem, range));
+        }
+    }
+    if !missing.is_empty() {
+        sivi_core::diagnostic::sort_by_position(&mut missing);
+        return Err(missing);
+    }
     Ok(Layers {
         file,
         child: Some(child),
@@ -1261,6 +1289,24 @@ mod tests {
         }
         let errors = parse(&format!("{child}\n{palette}\nseed = \"#123456\"")).unwrap_err();
         assert_eq!(errors[0].code, Code::ThemeValue);
+    }
+
+    #[test]
+    fn a_child_changes_one_style_without_replacing_its_other_fields() {
+        let child = r#"schema = 1
+extends = "plain"
+
+[text.title]
+size = "34pt"
+"#;
+        let found = parse(child);
+        assert!(found.is_ok());
+        let expected = PLAIN.replace(
+            "[text.title]\nfont = \"BIZ UDPGothic\"\nsize = \"40pt\"",
+            "[text.title]\nfont = \"BIZ UDPGothic\"\nsize = \"34pt\"",
+        );
+        assert_ne!(expected, PLAIN);
+        assert_eq!(found.unwrap(), parse(&expected).unwrap());
     }
 
     #[test]
