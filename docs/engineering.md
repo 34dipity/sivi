@@ -63,7 +63,8 @@ The `magic-number` and `hard-coded-location` rules look for numbers, URLs, and p
 The parser check looks for a fuzz target for each parser, with the target named in `assure.toml`.
 Reviewers check the same rules on machines without the catalog.
 
-Two rules rely on review on every machine.
+Three rules rely on review on every machine.
+Check whether the example for each diagnostic demonstrates the intended condition and whether each exception has a sound reason.
 Each verifier checks the class of properties that [the portfolio record](adr/one-verifier-per-class-of-property.md) assigns to it.
 The test of a fix fails without the fix.
 

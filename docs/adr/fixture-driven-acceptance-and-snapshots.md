@@ -20,6 +20,12 @@ Check the first character of each Japanese line.
 Require an example for each diagnostic code.
 Name exceptions individually and explain why a fixture can't reliably trigger them.
 
+## Assurance boundary
+
+Accept a changed verdict, number, or wording only after review with `just snapshots`.
+The [parser corpora](../../fuzz/corpus) include fixture data.
+[Quint replaced Prolog](one-verifier-per-class-of-property.md) for binding checks.
+
 ## Alternatives
 
 Manual review alone can miss a code with no example.
@@ -28,7 +34,6 @@ Rasterizer updates can change pixels without changing a decision.
 
 ## Consequences
 
-Review wording and geometry changes with `just snapshots`.
 Revisit each exception when a compiler change makes the failure reproducible.
 
 ## Confirmation
