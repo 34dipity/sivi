@@ -27,6 +27,7 @@ use sivi_core::theme::{
     Weight,
 };
 use sivi_core::theme_rules::{self, BackdropFault, FollowsFault};
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 /// The file extensions a font file may carry.
@@ -122,6 +123,11 @@ impl Loader<'_> {
 
     fn refuse(&mut self, path: &str, fault: Fault) {
         self.refuse_at(path, fault, None);
+    }
+
+    fn slot_field(&self, path: &str, slot: &Slot, key: &str) -> Option<Range<usize>> {
+        let source = self.locations.as_ref()?;
+        source.range(&format!("{path}.slots.{}.{key}", slot.name))
     }
 
     fn bad_name(&mut self, path: &str, fault: Fault) {
@@ -1265,32 +1271,38 @@ fn follows_indices(master: &Master) -> Vec<Option<usize>> {
 }
 
 fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
-    let titles = master
-        .slots
-        .iter()
-        .filter(|slot| slot.binds == Binding::Title)
-        .count();
-    let subtitles = master
-        .slots
-        .iter()
-        .filter(|slot| slot.binds == Binding::Subtitle)
-        .count();
-    if titles > 1 || subtitles > 1 {
-        loader.refuse(
+    let mut title = false;
+    let mut subtitle = false;
+    let repeated = master.slots.iter().find(|slot| match slot.binds {
+        Binding::Title => std::mem::replace(&mut title, true),
+        Binding::Subtitle => std::mem::replace(&mut subtitle, true),
+        Binding::Section(_) | Binding::Flow => false,
+    });
+    if let Some(slot) = repeated {
+        loader.refuse_at(
             path,
             conflict(
                 String::from("two slots bind the same heading"),
                 "keep one `title` slot and one `subtitle` slot per master",
             ),
+            loader.slot_field(path, slot, "binds"),
         );
     }
-    if let Some(missing) = theme_rules::missing_section(&sections(master)) {
-        loader.refuse(
+    let numbers = sections(master);
+    if let Some(missing) = theme_rules::missing_section(&numbers) {
+        let count = u32::try_from(numbers.len()).unwrap_or(u32::MAX);
+        let mut used = BTreeSet::new();
+        let invalid = master.slots.iter().find(|slot| match slot.binds {
+            Binding::Section(number) => !(1..=count).contains(&number) || !used.insert(number),
+            Binding::Title | Binding::Subtitle | Binding::Flow => false,
+        });
+        loader.refuse_at(
             path,
             conflict(
                 format!("the section slots skip section {missing}"),
                 "number the section slots from one without gaps or repeats",
             ),
+            invalid.and_then(|slot| loader.slot_field(path, slot, "section")),
         );
     }
     if let Some(fault) = theme_rules::follows_fault(&follows_indices(master)) {

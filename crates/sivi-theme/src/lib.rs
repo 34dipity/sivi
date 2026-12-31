@@ -988,4 +988,23 @@ mod tests {
             assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
         }
     }
+
+    #[test]
+    fn a_conflicting_slot_points_at_the_repeated_or_invalid_binding() {
+        let (head, slot) = SMALL.split_once("[masters.only.slots.body]").unwrap();
+        let pair = format!("{head}[masters.only.slots.a]{slot}[masters.only.slots.b]{slot}");
+        for (binding, line, first, last) in [
+            ("\"title\"", 65, 9, 15),
+            ("\"subtitle\"", 65, 9, 18),
+            ("\"section\"\nsection = 1", 67, 11, 11),
+            ("\"section\"\nsection = 3", 61, 11, 11),
+            ("\"section\"\nsection = 0", 61, 11, 11),
+        ] {
+            let errors = parse(&pair.replace("\"flow\"", binding)).unwrap_err();
+            assert_eq!(errors[0].code, Code::BindingConflict);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+        }
+    }
 }
