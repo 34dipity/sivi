@@ -140,6 +140,8 @@ struct Want<'a> {
     italic: bool,
     /// The style or mark that wants the face.
     by: &'a str,
+    style: &'a str,
+    constraint: Option<&'a str>,
 }
 
 /// The requested face of each family in the stack.
@@ -167,22 +169,25 @@ fn stack_needs(stack: &FontStack, want: Want<'_>) -> Vec<Need> {
 #[must_use]
 pub fn needs(theme: &Theme) -> Vec<Need> {
     let mut needs = Vec::new();
-    each_need(theme, |_, need| needs.push(need));
+    each_need(theme, |_, need, _| needs.push(need));
     needs
 }
-fn each_need(theme: &Theme, mut visit: impl FnMut(usize, Need)) {
+fn each_need(theme: &Theme, mut visit: impl FnMut(usize, Need, Want<'_>)) {
     let mut add = |stack: &FontStack, want: Want<'_>| {
         for (index, need) in stack_needs(stack, want).into_iter().enumerate() {
-            visit(index, need);
+            visit(index, need, want);
         }
     };
     for (name, style) in &theme.text {
+        let path = format!("text.{name}");
         add(
             &style.font,
             Want {
                 weight: style.weight,
                 italic: false,
-                by: &format!("text.{name}"),
+                by: &path,
+                style: &path,
+                constraint: Some(&format!("{path}.weight")),
             },
         );
         if theme.inline.emphasis.italic {
@@ -191,7 +196,9 @@ fn each_need(theme: &Theme, mut visit: impl FnMut(usize, Need)) {
                 Want {
                     weight: style.weight,
                     italic: true,
-                    by: &format!("inline.emphasis in text.{name}"),
+                    by: &format!("inline.emphasis in {path}"),
+                    style: &path,
+                    constraint: Some("inline.emphasis.style"),
                 },
             );
         }
@@ -201,7 +208,9 @@ fn each_need(theme: &Theme, mut visit: impl FnMut(usize, Need)) {
                 Want {
                     weight,
                     italic: false,
-                    by: &format!("inline.strong in text.{name}"),
+                    by: &format!("inline.strong in {path}"),
+                    style: &path,
+                    constraint: Some("inline.strong.weight"),
                 },
             );
         }
@@ -213,6 +222,8 @@ fn each_need(theme: &Theme, mut visit: impl FnMut(usize, Need)) {
                 weight: regular,
                 italic: false,
                 by: "code",
+                style: "code",
+                constraint: None,
             },
         );
         if let Some(font) = &theme.inline.code.font {
@@ -222,6 +233,8 @@ fn each_need(theme: &Theme, mut visit: impl FnMut(usize, Need)) {
                     weight: regular,
                     italic: false,
                     by: "inline.code",
+                    style: "inline.code",
+                    constraint: None,
                 },
             );
         }
@@ -289,7 +302,7 @@ pub fn check_availability_at(
     locations: &crate::FontLocations,
 ) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
-    each_need(theme, |index, need| {
+    each_need(theme, |index, need, want| {
         if absent.contains(&need.family) {
             return;
         }
@@ -299,7 +312,7 @@ pub fn check_availability_at(
                 && face.italic == need.italic
         });
         if !found && let Some(diagnostic) = unmet(&need, provided) {
-            diagnostics.push(locations.face(&need.by, index, diagnostic));
+            diagnostics.push(locations.face(want.style, want.constraint, index, diagnostic));
         }
     });
     diagnostics

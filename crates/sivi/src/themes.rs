@@ -602,6 +602,34 @@ mod tests {
     }
 
     #[test]
+    fn a_bold_face_cites_the_inline_weight_and_the_child_family() {
+        use sivi_core::span::{LineColumn, Source};
+        let text = "schema = 1\nextends = \"plain\"\n[typography]\nfont = [\"JetBrains Mono\"]\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let errors = load(&choice, None).unwrap_err();
+        let first = errors
+            .iter()
+            .find(|d| {
+                d.code == Code::MissingFace && d.message.contains("inline.strong in text.body")
+            })
+            .unwrap();
+        assert_eq!(
+            first.primary.as_ref().map(|l| l.span.start),
+            Some(LineColumn::new(4, 9))
+        );
+        assert_eq!(first.secondary[0].span.source, Source::ParentTheme("plain"));
+        assert_eq!(first.secondary[0].span.start, LineColumn::new(126, 21));
+        assert_eq!(first.secondary[0].text, "inline.strong.weight");
+    }
+
+    #[test]
     fn the_system_can_refuse_a_declared_or_an_installed_font() {
         let name = "Zen Maru Gothic";
         let (root, theme) = theme_in(name);

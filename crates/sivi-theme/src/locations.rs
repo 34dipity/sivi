@@ -58,7 +58,14 @@ impl FontLocations {
                 fields.insert(key, locations.lines.span(range));
             }
         };
-        for key in ["typography.font", "code.font", "code.line_height"] {
+        for key in [
+            "typography.font",
+            "code.font",
+            "code.line_height",
+            "inline.strong.weight",
+            "inline.emphasis.style",
+            "inline.code.font",
+        ] {
             record(String::from(key));
         }
         for name in file.text.keys() {
@@ -98,7 +105,13 @@ impl FontLocations {
         }
         self.extends.map(|span| (span, "extends"))
     }
-    pub(crate) fn face(&self, style: &str, index: usize, diagnostic: Diagnostic) -> Diagnostic {
+    pub(crate) fn face(
+        &self,
+        style: &str,
+        constraint: Option<&str>,
+        index: usize,
+        diagnostic: Diagnostic,
+    ) -> Diagnostic {
         let family = |key: &str, span| {
             self.members
                 .get(key)
@@ -106,21 +119,21 @@ impl FontLocations {
                 .copied()
                 .unwrap_or(span)
         };
-        let weight = format!("{style}.weight");
-        let Some(constraint) = self.fields.get(&weight) else {
+        let site = self
+            .overridden(style)
+            .map(|(span, key)| (String::from(key), span))
+            .or_else(|| self.font(style));
+        let Some((name, span)) = site else {
             return diagnostic;
         };
-        if let Some((span, key)) = self.overridden(style) {
-            return diagnostic
-                .at(family(key, span), String::from(key))
-                .also_at(*constraint, weight);
+        let issue = diagnostic.at(family(&name, span), name);
+        if let Some(path) = constraint
+            && let Some(at) = self.fields.get(path)
+        {
+            issue.also_at(*at, String::from(path))
+        } else {
+            issue
         }
-        let Some((name, span)) = self.font(style) else {
-            return diagnostic;
-        };
-        diagnostic
-            .at(family(&name, span), name)
-            .also_at(*constraint, weight)
     }
 
     fn font(&self, style: &str) -> Option<(String, Span)> {
