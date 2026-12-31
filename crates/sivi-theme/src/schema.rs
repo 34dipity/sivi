@@ -16,6 +16,7 @@ pub(crate) struct ChildTheme {
     pub(crate) extends: String,
     #[serde(default)]
     pub(crate) colors: BTreeMap<String, String>,
+    pub(crate) palette: Option<PaletteSection>,
 }
 
 #[derive(Debug, Deserialize)]

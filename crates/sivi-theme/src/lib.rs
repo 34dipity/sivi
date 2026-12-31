@@ -153,7 +153,7 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
     let lines = LineStarts::new(text);
     let table =
         DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
-    let (mut file, child) = layers(&table, &lines)?;
+    let (file, child) = layers(&table, &lines)?;
     let version = child.as_ref().map_or(file.schema, |over| over.schema);
     if version != schema::SCHEMA {
         let diagnostic = Diagnostic::new(
@@ -164,10 +164,8 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
         let range = table.get_ref().get("schema").map(Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
-    if let Some(child) = child {
-        file.colors.extend(child.colors);
-    }
-    load::build_at(&file, Some(Locations::new(&lines, table.get_ref()))).map_err(|mut errors| {
+    let locations = Locations::new(&lines, table.get_ref());
+    load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
         sivi_core::diagnostic::sort_by_position(&mut errors);
         errors
     })
@@ -1208,5 +1206,27 @@ mod tests {
                 LineColumn::new(5, column)
             );
         }
+    }
+
+    #[test]
+    fn within_each_layer_explicit_colors_override_palette_roles() {
+        let palette = "[palette]\nname = \"sakura\"";
+        let colors = "[colors]\naccent = \"#173e72\"";
+        let child = "schema = 1\nextends = \"plain\"";
+        let grown = parse(&format!("{child}\n{palette}"));
+        assert!(grown.is_ok());
+        let grown = grown.unwrap();
+        let accent = StyleName::new("accent").unwrap();
+        let paper = StyleName::new("paper").unwrap();
+        let parent = parse(PLAIN).unwrap();
+        assert_ne!(grown.color(&accent), parent.color(&accent));
+        assert_ne!(grown.color(&paper), parent.color(&paper));
+        for (first, last) in [(colors, palette), (palette, colors)] {
+            let result = parse(&format!("{child}\n{first}\n{last}")).unwrap();
+            assert_eq!(result.color(&paper), grown.color(&paper));
+            assert_eq!(result.color(&accent), crate::units::color("#173e72"));
+        }
+        let errors = parse(&format!("{child}\n{palette}\nseed = \"#123456\"")).unwrap_err();
+        assert_eq!(errors[0].code, Code::ThemeValue);
     }
 }

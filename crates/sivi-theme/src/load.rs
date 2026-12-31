@@ -27,7 +27,7 @@ use sivi_core::theme::{
     Weight,
 };
 use sivi_core::theme_rules::{self, BackdropFault, FollowsFault};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Range, RangeInclusive};
 
 /// The file extensions a font file may carry.
@@ -1483,10 +1483,14 @@ fn master(loader: &mut Loader<'_>, name: &str, raw: &toml::Value) -> Option<Mast
     within_limit.then_some(master)
 }
 
-/// The colors of the file, which every color reference is checked against.
-fn colors(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<(StyleName, Color)> {
+/// Explicit colors take precedence over palette roles in the same file.
+fn layer_colors(
+    loader: &mut Loader<'_>,
+    entries: &BTreeMap<String, String>,
+    palette: Option<&PaletteSection>,
+) -> Vec<(StyleName, Color)> {
     let mut colors = Vec::new();
-    for (name, text) in &file.colors {
+    for (name, text) in entries {
         let path = format!("colors.{name}");
         let (named, color) = loader.named("colors", name, |reader| {
             (reader.style_name(&path, name), reader.color(&path, text))
@@ -1495,15 +1499,7 @@ fn colors(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<(StyleName, Color)> 
             colors.push((named, color));
         }
     }
-    colors
-}
-
-/// The colors of the file with the roles of its palette behind them, when it grows one, which every color reference is then checked against.
-///
-/// A named color wins over a role of the same name.
-fn all_colors(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<(StyleName, Color)> {
-    let mut colors = colors(loader, file);
-    if let Some(section) = &file.palette
+    if let Some(section) = palette
         && let Some(grown) = grown_palette(loader, section)
     {
         for (role, color) in grown.roles() {
@@ -1513,6 +1509,28 @@ fn all_colors(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<(StyleName, Colo
                 colors.push((name, color));
             }
         }
+    }
+    colors
+}
+
+/// Replacing a color keeps its position in the resolved parent palette.
+fn all_colors(
+    loader: &mut Loader<'_>,
+    file: &ThemeFile,
+    child: Option<&crate::schema::ChildTheme>,
+) -> Vec<(StyleName, Color)> {
+    let mut colors = layer_colors(loader, &file.colors, file.palette.as_ref());
+    if let Some(child) = child {
+        let mut overrides: BTreeMap<_, _> =
+            layer_colors(loader, &child.colors, child.palette.as_ref())
+                .into_iter()
+                .collect();
+        for (name, color) in &mut colors {
+            if let Some(replacement) = overrides.remove(name) {
+                *color = replacement;
+            }
+        }
+        colors.extend(overrides);
     }
     loader.colors = colors
         .iter()
@@ -1662,12 +1680,13 @@ fn masters(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<Master> {
 ///
 /// Returns every refused value, undefined reference, binding conflict, and geometry fault of the file.
 pub fn build(file: &ThemeFile) -> Result<Theme, Vec<Diagnostic>> {
-    build_at(file, None)
+    build_at(file, None, None)
 }
 
 pub(crate) fn build_at(
     file: &ThemeFile,
     at: Option<Locations<'_>>,
+    child: Option<&crate::schema::ChildTheme>,
 ) -> Result<Theme, Vec<Diagnostic>> {
     let mut loader = Loader {
         locations: at,
@@ -1682,7 +1701,7 @@ pub(crate) fn build_at(
     if let (Some(width), Some(height)) = (width, height) {
         loader.page = Size { width, height };
     }
-    let colors = all_colors(&mut loader, file);
+    let colors = all_colors(&mut loader, file, child);
     for style_key in file.text.keys() {
         if let Ok(style) = StyleName::new(style_key) {
             loader.styles.push(style);
