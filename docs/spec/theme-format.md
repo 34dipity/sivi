@@ -15,6 +15,26 @@ A quoted name such as `"body.text"` is one key, even when the path in the note r
 JSON diagnostics count lines and byte columns from one.
 The range includes the last byte of the token.
 
+## Inheriting colors
+
+To change a color without copying a whole theme, [extend one bundled theme](../adr/themes-extend-one-parent-over-a-grid.md).
+For example, save the following five lines as `theme.toml` to replace the accent in `plain`.
+
+```toml
+schema = 1
+extends = "plain"
+
+[colors]
+accent = "#173e72"
+```
+
+Set `extends` before the first table to `plain`, `blank`, `editorial`, or `studio`.
+A path or an unknown name triggers [E0514](../diagnostics.md#e0514).
+Alongside `schema` and `extends`, a child theme accepts only the optional `palette` and `colors` tables.
+The child inherits the parent's fonts, masters, and other settings.
+A [palette](#fonts-and-colors) in the child replaces the inherited colors for the roles it defines.
+A color under `colors` in the child takes precedence over both the palette and the parent.
+
 ## Units and names
 
 A measure accepts a length in `pt` or a value in `em` relative to the font size.
@@ -29,7 +49,7 @@ Typst tries the families in order when it needs a character.
 
 ## Tables
 
-Set `theme.name` to an identifier and give `page` a `width`, `height`, and a color name for `background`.
+For a standalone theme, set `theme.name` to an identifier and give `page` a `width`, `height`, and a color name for `background`.
 Define colors by name under `colors` or use a `palette`.
 In `typography`, set `min_size`, `paragraph_gap`, and the `fallback` family list.
 Each `text.<name>` sets `font` to a family name or a list of names and specifies `size`, `weight`, `color`, `line_height`, and optional `align`.
