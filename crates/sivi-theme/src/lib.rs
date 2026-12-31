@@ -99,6 +99,39 @@ fn toml_error(lines: &LineStarts, code: Code, error: &toml::de::Error) -> Diagno
     ))
 }
 
+fn layers(
+    table: &Spanned<DeTable<'_>>,
+    lines: &LineStarts,
+) -> Result<(schema::ThemeFile, Option<schema::ChildTheme>), Vec<Diagnostic>> {
+    let schema_error = |error| vec![toml_error(lines, Code::ThemeSchema, &error)];
+    let input = table.clone().into_deserializer();
+    let Some(parent) = table.get_ref().get("extends") else {
+        let file = schema::ThemeFile::deserialize(input).map_err(schema_error)?;
+        return Ok((file, None));
+    };
+    let child = schema::ChildTheme::deserialize(input).map_err(schema_error)?;
+    let at_parent = |error| vec![lines.locate(error, Some(parent.span()))];
+    let text = builtin(&child.extends).ok_or_else(|| {
+        at_parent(
+            Diagnostic::new(
+                Code::UnknownTheme,
+                format!("no built-in theme is named `{}`", child.extends),
+            )
+            .help(String::from("choose a parent from `sivi theme list`")),
+        )
+    })?;
+    let file = toml::from_str(text).map_err(|error| {
+        at_parent(
+            Diagnostic::new(
+                Code::ThemeSchema,
+                format!("cannot read the built-in theme `{}`", child.extends),
+            )
+            .note(error.to_string()),
+        )
+    })?;
+    Ok((file, Some(child)))
+}
+
 /// The theme `text` describes, or every diagnostic that keeps it from being one.
 ///
 /// # Errors
@@ -120,21 +153,19 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
     let lines = LineStarts::new(text);
     let table =
         DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
-    let file = schema::ThemeFile::deserialize(table.clone().into_deserializer())
-        .map_err(|error| vec![toml_error(&lines, Code::ThemeSchema, &error)])?;
-    if file.schema != schema::SCHEMA {
+    let (file, child) = layers(&table, &lines)?;
+    let version = child.as_ref().map_or(file.schema, |over| over.schema);
+    if version != schema::SCHEMA {
         let diagnostic = Diagnostic::new(
             Code::ThemeSchema,
-            format!(
-                "the theme declares schema {}, which this version does not read",
-                file.schema
-            ),
+            format!("the theme declares schema {version}, which this version does not read"),
         )
         .help(format!("set `schema = {}`", schema::SCHEMA));
         let range = table.get_ref().get("schema").map(Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
-    load::build_at(&file, Some(Locations::new(&lines, table.get_ref()))).map_err(|mut errors| {
+    let locations = Locations::new(&lines, table.get_ref());
+    load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
         sivi_core::diagnostic::sort_by_position(&mut errors);
         errors
     })
@@ -1112,5 +1143,90 @@ mod tests {
             assert_eq!(span.start, LineColumn::new(46, 13));
             assert_eq!(span.end, LineColumn::new(46, last));
         }
+    }
+
+    #[test]
+    fn a_child_inherits_one_bundled_theme_and_reports_its_own_source() {
+        for bundled in BUILTINS {
+            let child = format!("schema = 1\nextends = \"{}\"\n", bundled.name);
+            let expected = parse(bundled.text).unwrap();
+            let found = parse(&child);
+            assert!(found.is_ok());
+            assert_eq!(found.unwrap(), expected, "{}", bundled.name);
+        }
+        for name in ["", "unknown", "../plain", "plain/theme.toml", "日本語"] {
+            let source = format!("schema = 1\nextends = \"{name}\"\n");
+            let errors = parse(&source).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let error = &errors[0];
+            assert_eq!(error.code, Code::UnknownTheme);
+            assert!(
+                error
+                    .helps
+                    .iter()
+                    .any(|help| help.contains("sivi theme list"))
+            );
+            let span = error.primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(2, 11));
+            assert_eq!(span.end, LineColumn::new(2, name.len().saturating_add(12)));
+        }
+        for (field, line, column) in [
+            ("schema = 2\nextends = \"plain\"", 1, 10),
+            ("schema = 1\nextends = 1", 2, 11),
+            ("schema = 1\nextends = \"plain\"\nextra = 0", 3, 1),
+        ] {
+            let errors = parse(field).unwrap_err();
+            assert_eq!(errors[0].code, Code::ThemeSchema);
+            assert_eq!(
+                errors[0].primary.as_ref().unwrap().span.start,
+                LineColumn::new(line, column)
+            );
+        }
+    }
+
+    #[test]
+    fn a_child_overrides_one_color_without_changing_any_other_setting() {
+        let accent = "#173e72";
+        let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");
+        let expected = PLAIN.replacen("#0b57d0", accent, 1);
+        assert_ne!(expected, PLAIN);
+        let overridden = parse(&child);
+        assert!(overridden.is_ok());
+        assert_eq!(overridden.unwrap(), parse(&expected).unwrap());
+        for (setting, code, column) in [
+            ("accent = \"#xyz\"", Code::ThemeValue, 10),
+            ("accent = 4", Code::ThemeSchema, 10),
+            ("\"accent 🐕\" = \"#123456\"", Code::ThemeValue, 1),
+        ] {
+            let source = format!("schema = 1\nextends = \"plain\"\n\n[colors]\n{setting}\n");
+            let errors = parse(&source).unwrap_err();
+            assert_eq!(errors[0].code, code, "{errors:?}");
+            assert_eq!(
+                errors[0].primary.as_ref().unwrap().span.start,
+                LineColumn::new(5, column)
+            );
+        }
+    }
+
+    #[test]
+    fn within_each_layer_explicit_colors_override_palette_roles() {
+        let palette = "[palette]\nname = \"sakura\"";
+        let colors = "[colors]\naccent = \"#173e72\"";
+        let child = "schema = 1\nextends = \"plain\"";
+        let grown = parse(&format!("{child}\n{palette}"));
+        assert!(grown.is_ok());
+        let grown = grown.unwrap();
+        let accent = StyleName::new("accent").unwrap();
+        let paper = StyleName::new("paper").unwrap();
+        let parent = parse(PLAIN).unwrap();
+        assert_ne!(grown.color(&accent), parent.color(&accent));
+        assert_ne!(grown.color(&paper), parent.color(&paper));
+        for (first, last) in [(colors, palette), (palette, colors)] {
+            let result = parse(&format!("{child}\n{first}\n{last}")).unwrap();
+            assert_eq!(result.color(&paper), grown.color(&paper));
+            assert_eq!(result.color(&accent), crate::units::color("#173e72"));
+        }
+        let errors = parse(&format!("{child}\n{palette}\nseed = \"#123456\"")).unwrap_err();
+        assert_eq!(errors[0].code, Code::ThemeValue);
     }
 }

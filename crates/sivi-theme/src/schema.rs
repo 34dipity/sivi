@@ -8,6 +8,17 @@ use std::collections::BTreeMap;
 /// The schema version this reader understands.
 pub const SCHEMA: u32 = 1;
 
+/// The settings a child supplies on top of one bundled theme.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChildTheme {
+    pub(crate) schema: u32,
+    pub(crate) extends: String,
+    #[serde(default)]
+    pub(crate) colors: BTreeMap<String, String>,
+    pub(crate) palette: Option<PaletteSection>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThemeFile {

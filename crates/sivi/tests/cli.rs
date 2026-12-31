@@ -663,3 +663,56 @@ fn the_schema_and_theme_check_agree_on_the_range_of_slot_limits() {
         }
     }
 }
+
+#[test]
+fn a_child_accepts_a_bundled_parent_and_refuses_a_path() {
+    use serde_json::Value;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("theme.toml");
+    let mut disk = sivi::publish::Disk::default();
+    let child = include_str!("../../../fuzz/corpus/theme_toml/inherited-accent.toml");
+    sivi::publish::publish(&mut disk, &file, child.as_bytes()).unwrap();
+    sivi()
+        .args(["theme", "check"])
+        .arg(dir.path())
+        .assert()
+        .code(SUCCESS);
+    let unknown = child.replace("\"plain\"", "\"../plain\"");
+    sivi::publish::publish(&mut disk, &file, unknown.as_bytes()).unwrap();
+    let run = sivi()
+        .args(["theme", "check"])
+        .arg(dir.path())
+        .args(["--format", "json"])
+        .assert()
+        .code(DIAGNOSTIC);
+    let report: Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+    let error = &report["diagnostics"][0];
+    assert_eq!(error["code"], "E0514");
+    assert_eq!(error["spans"][0]["start"]["line"], 2);
+}
+
+#[test]
+fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
+    use serde_json::{Value, json};
+
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let names = sivi_theme::BUILTINS.map(|b| b.name);
+    assert_eq!(schema["properties"]["extends"]["enum"], json!(names));
+    assert_eq!(schema["if"]["required"], json!(["extends"]));
+    assert_eq!(
+        schema["then"]["propertyNames"]["enum"],
+        json!(["schema", "extends", "palette", "colors"])
+    );
+    assert!(
+        schema["else"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("masters"))
+    );
+    assert_eq!(
+        schema["properties"]["colors"]["propertyNames"]["$ref"],
+        "#/definitions/styleName"
+    );
+}
