@@ -97,7 +97,7 @@ fn row(leaf: &Leaf) -> String {
 
 fn resolved_values(theme: &Theme) -> String {
     let Theme {
-        name,
+        name: theme_name,
         page,
         colors,
         typography,
@@ -111,7 +111,7 @@ fn resolved_values(theme: &Theme) -> String {
         masters,
     } = theme;
     let mut rows = vec![
-        format!("theme {name}"),
+        format!("theme {theme_name}"),
         format!("page {page:?}"),
         format!("typography {typography:?}"),
         format!("inline {inline:?}"),
@@ -144,6 +144,7 @@ fn resolved_theme_values_and_declaration_order_match_the_snapshots() {
     settings.set_prepend_module_to_snapshot(false);
     for bundled in sivi_theme::BUILTINS {
         let theme = sivi_theme::parse(bundled.text).unwrap();
+        assert_eq!(theme.name.as_str(), bundled.name);
         settings.bind(|| {
             insta::assert_snapshot!(
                 format!("resolved-{}", bundled.name),
