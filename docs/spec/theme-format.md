@@ -30,10 +30,33 @@ accent = "#173e72"
 
 Set `extends` before the first table to `plain`, `blank`, `editorial`, or `studio`.
 A path or an unknown name triggers [E0514](../diagnostics.md#e0514).
-Alongside `schema` and `extends`, a child theme accepts only the optional `palette` and `colors` tables.
+Alongside `schema` and `extends`, a child theme accepts the optional `palette`, `colors`, and `typography` tables.
 The child inherits the parent's fonts, masters, and other settings.
 A [palette](#fonts-and-colors) in the child replaces the inherited colors for the roles it defines.
 A color under `colors` in the child takes precedence over both the palette and the parent.
+
+## A default font for text
+
+A child can change the font of every inherited text style with one setting.
+For example, use Montserrat for Latin text and Zen Kaku Gothic New for Japanese text in `editorial`.
+
+```toml
+schema = 1
+extends = "editorial"
+
+[typography]
+font = ["Montserrat", "Zen Kaku Gothic New"]
+```
+
+In a child, the only setting that `typography` accepts is `font`.
+A child keeps the parent's sizes, weights, and line heights.
+Run `sivi theme check <directory>` to check the line heights.
+The command reports [E0511](../diagnostics.md#e0511) if a font needs more space.
+Inline marks and code blocks keep their own explicit fonts.
+
+In a standalone theme, `typography.font` supplies the default for every text style without a `font`.
+A font under `text.<name>` overrides the default for that style.
+If a style has neither a font nor a default, the loader reports [E0502](../diagnostics.md#e0502).
 
 ## Units and names
 
@@ -52,7 +75,8 @@ Typst tries the families in order when it needs a character.
 For a standalone theme, set `theme.name` to an identifier and give `page` a `width`, `height`, and a color name for `background`.
 Define colors by name under `colors` or use a `palette`.
 In `typography`, set `min_size`, `paragraph_gap`, and the `fallback` family list.
-Each `text.<name>` sets `font` to a family name or a list of names and specifies `size`, `weight`, `color`, `line_height`, and optional `align`.
+Each `text.<name>` specifies `size`, `weight`, `color`, `line_height`, and optional `align`.
+Set `font` to a family name or a nonempty list of names, or use the [default font](#a-default-font-for-text).
 The `inline` table gives a mark for `emphasis`, `strong`, `code`, `link`, and `mark`.
 
 Use `lists` for `bullets`, `ordered`, `indent`, and `gap`.

@@ -5,8 +5,20 @@
   "additionalProperties": false,
   "required": ["schema"],
   "if": { "required": ["extends"] },
-  "then": { "propertyNames": { "enum": ["schema", "extends", "palette", "colors"] } },
-  "else": { "required": ["theme", "page", "typography", "text", "inline", "lists", "code", "tables", "quotes", "masters"] },
+  "then": {
+    "propertyNames": { "enum": ["schema", "extends", "palette", "colors", "typography"] },
+    "properties": {
+      "typography": { "propertyNames": { "enum": ["font"] } }
+    }
+  },
+  "else": {
+    "required": ["theme", "page", "typography", "text", "inline", "lists", "code", "tables", "quotes", "masters"],
+    "properties": {
+      "typography": { "required": ["min_size", "paragraph_gap"] }
+    },
+    "if": { "properties": { "typography": { "required": ["font"] } } },
+    "else": { "properties": { "text": { "additionalProperties": { "required": ["font"] } } } }
+  },
   "definitions": {
     "font": {
       "oneOf": [
@@ -78,7 +90,7 @@
     "textStyle": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["font", "size", "weight", "color", "line_height"],
+      "required": ["size", "weight", "color", "line_height"],
       "properties": {
         "font": { "$ref": "#/definitions/font" },
         "size": { "$ref": "#/definitions/length" },
@@ -210,8 +222,8 @@
     "typography": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["min_size", "paragraph_gap"],
       "properties": {
+        "font": { "$ref": "#/definitions/font" },
         "min_size": { "$ref": "#/definitions/length" },
         "paragraph_gap": { "$ref": "#/definitions/measure" },
         "fallback": { "type": "array", "items": { "type": "string", "minLength": 1 } }
