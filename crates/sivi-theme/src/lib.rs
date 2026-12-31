@@ -308,7 +308,7 @@ pub fn inspect(
             errors
         })?;
     if let Some(rows) = rows {
-        locations().settings(rows)?;
+        rows.extend(locations().settings(&file)?);
     }
     Ok((theme, fonts))
 }
@@ -1695,6 +1695,29 @@ text = "body""#,
         assert_eq!(inherited.span.source, Source::ParentTheme("plain"));
         assert_eq!(inherited.value.as_str(), Some("24pt"));
         assert!(find("lists.bullets").unwrap().value.is_array());
+    }
+
+    #[test]
+    fn only_effective_style_settings_have_a_source() {
+        use sivi_core::span::Source;
+        let text = "schema = 1\nextends = 'plain'\n[typography]\nfont = ['Montserrat', 'BIZ UDPGothic']\n[text.title]\nfont = 'BIZ UDPGothic'\nalign = 'none'\n";
+        let mut rows = Vec::new();
+        super::inspect(text, Some(&mut rows)).unwrap();
+        let seen = |path: &str| {
+            rows.iter()
+                .filter(|row| row.path == path)
+                .map(|row| (row.span.source, row.span.start.line))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(seen("text.body.font"), []);
+        assert_eq!(seen("text.title.align"), []);
+        assert_eq!(seen("typography.font"), [(Source::Theme, 4)]);
+        assert_eq!(seen("text.title.font"), [(Source::Theme, 6)]);
+        assert_eq!(
+            seen("text.body.align"),
+            [(Source::ParentTheme("plain"), 64)]
+        );
+        assert_eq!(seen("code.font"), [(Source::ParentTheme("plain"), 138)]);
     }
 
     #[test]

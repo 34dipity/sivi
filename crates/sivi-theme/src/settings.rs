@@ -14,20 +14,42 @@ pub struct Setting {
     pub span: Span,
 }
 
+impl Setting {
+    fn is_effective(&self, file: &crate::schema::ThemeFile) -> bool {
+        let Some((name, field)) = self
+            .path
+            .strip_prefix("text.")
+            .and_then(|key| key.split_once('.'))
+        else {
+            return true;
+        };
+        file.text.get(name).is_some_and(|style| match field {
+            "align" => style.align.is_some(),
+            "font" => style.font.is_some(),
+            _ => true,
+        })
+    }
+}
+
 impl Locations<'_> {
-    pub(super) fn settings(&self, rows: &mut Vec<Setting>) -> Result<(), Vec<Diagnostic>> {
+    pub(super) fn settings(
+        &self,
+        file: &crate::schema::ThemeFile,
+    ) -> Result<Vec<Setting>, Vec<Diagnostic>> {
+        let mut rows = Vec::new();
         if let Some(parent) = self.masters {
             for (key, item) in &parent.resolved {
-                self.visit((key.get_ref(), item), true, rows)?;
+                self.visit((key.get_ref(), item), true, &mut rows)?;
             }
         }
         for (key, item) in self.table {
             let name: &str = key.get_ref();
             if !matches!(name, "extends" | "masters") || self.masters.is_none() {
-                self.visit((name, item), false, rows)?;
+                self.visit((name, item), false, &mut rows)?;
             }
         }
-        Ok(())
+        rows.retain(|row| row.is_effective(file));
+        Ok(rows)
     }
 
     fn visit(
