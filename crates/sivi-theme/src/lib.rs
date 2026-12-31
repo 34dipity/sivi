@@ -152,7 +152,14 @@ fn layers<'src>(
         && let Some(changes) = table.get_ref().get("masters")
         && let Some(masters) = root.get_mut().get_mut("masters")
     {
-        inheritance::merge(inheritance::Level::Masters, masters, changes);
+        inheritance::merge(inheritance::Level::Masters, masters, changes).map_err(|range| {
+            let error = Diagnostic::new(
+                Code::ThemeSchema,
+                String::from("the parent does not declare the setting marked for removal"),
+            )
+            .help(String::from("check the name or omit the removal"));
+            vec![lines.locate(error, Some(range))]
+        })?;
     }
     let mut file =
         schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
@@ -1350,6 +1357,20 @@ region = { x = "60pt", y = "40pt", width = "300pt", height = "100pt" }
             .collect();
         assert_eq!(names, ["body", "zebra", "apple"]);
         assert_eq!(bullets.slots[0].capacity.depth, None);
+    }
+
+    #[test]
+    fn a_child_cannot_clear_a_setting_the_parent_did_not_supply() {
+        let child = r#"schema = 1
+extends = "plain"
+[masters.grid-2.slots.left]
+follows = "none"
+"#;
+        let problems = parse(child).unwrap_err();
+        assert_eq!(problems[0].code, Code::ThemeSchema);
+        let span = problems[0].primary.as_ref().unwrap().span;
+        assert_eq!(span.start.line, 4);
+        assert_eq!(span.start.column, 11);
     }
 
     #[test]

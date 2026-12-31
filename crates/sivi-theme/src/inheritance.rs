@@ -1,5 +1,6 @@
+use std::ops::Range;
 use toml::Spanned;
-use toml::de::DeValue;
+use toml::de::{DeTable, DeValue};
 
 #[derive(Clone, Copy)]
 pub(super) enum Level {
@@ -45,26 +46,24 @@ pub(super) fn merge<'s>(
     level: Level,
     parent: &mut Spanned<DeValue<'s>>,
     child: &Spanned<DeValue<'s>>,
-) {
+) -> Result<(), Range<usize>> {
     let (DeValue::Table(items), DeValue::Table(changes)) = (parent.get_mut(), child.get_ref())
     else {
         *parent = child.clone();
-        return;
+        return Ok(());
     };
     for (key, value) in changes {
         let name: &str = key.get_ref();
-        if level.can_remove(name)
-            && value.get_ref().as_str() == Some("none")
-            && items.remove(name).is_some()
-        {
-            continue;
-        }
-        if let Some(nested) = level.nested(name)
-            && let Some(previous) = items.get_mut(name)
-        {
-            merge(nested, previous, value);
+        if level.can_remove(name) && value.get_ref().as_str() == Some("none") {
+            items.remove(name).ok_or_else(|| value.span())?;
+        } else if let Some(nested) = level.nested(name) {
+            let previous = items
+                .entry(key.clone())
+                .or_insert_with(|| Spanned::new(value.span(), DeValue::Table(DeTable::new())));
+            merge(nested, previous, value)?;
         } else {
             items.insert(key.clone(), value.clone());
         }
     }
+    Ok(())
 }
