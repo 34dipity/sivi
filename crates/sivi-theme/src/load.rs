@@ -14,6 +14,7 @@ use sivi_core::length::{Length, Point, Rect, Size};
 use sivi_core::mark_rules;
 use sivi_core::master_rules::closest_text;
 use sivi_core::palette_rules::{self, Harmony, Mode, Palette, Seed};
+use sivi_core::slot_rules::MAX_SLOTS;
 use sivi_core::syntax_theme::Scheme;
 use sivi_core::text::Identifier;
 use sivi_core::theme::{
@@ -1375,6 +1376,20 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
             decors.push(found);
         }
     }
+    let count = section.slots.len();
+    let within_limit = count <= MAX_SLOTS;
+    if !within_limit {
+        loader.refuse(
+            &format!("{path}.slots"),
+            Fault {
+                code: Code::LimitExceeded,
+                message: format!(
+                    "master `{name}` declares {count} slots, beyond the limit of {MAX_SLOTS}"
+                ),
+                help: "combine slots or remove unused slots from the master",
+            },
+        );
+    }
     if section.slots.is_empty() {
         loader.refuse(
             &path,
@@ -1395,7 +1410,7 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
     };
     bindings_fault(loader, &path, &master);
     geometry_fault(loader, &path, &master);
-    Some(master)
+    within_limit.then_some(master)
 }
 
 /// The colors of the file, which every color reference is checked against.

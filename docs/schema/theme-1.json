@@ -157,6 +157,7 @@
         "slots": {
           "type": "object",
           "minProperties": 1,
+          "maxProperties": 8,
           "additionalProperties": { "$ref": "#/definitions/slot" }
         },
         "decor": { "type": "array", "items": { "$ref": "#/definitions/decor" } }

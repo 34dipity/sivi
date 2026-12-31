@@ -471,9 +471,38 @@ fn a_theme_check_judges_the_built_in_theme_a_directory_and_a_broken_one() {
 }
 
 #[test]
+fn a_ninth_slot_stops_the_theme_before_the_binder_sees_the_deck() {
+    use sivi_core::slot_rules::MAX_SLOTS;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("deck.md");
+    let paragraphs = "A paragraph.\n\n".repeat(MAX_SLOTS.saturating_add(1));
+    let source = format!("---\nlang: en\ntitle: Rows\ndefault_master: rows\n---\n{paragraphs}");
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &file, source.as_bytes()).unwrap();
+    let theme = Path::new(THEMES).join("ninth-slot");
+    let mut commands = [sivi(), sivi()];
+    commands[0].args(["theme", "check"]).arg(&theme);
+    commands[1]
+        .args(["check", "--theme"])
+        .arg(&theme)
+        .arg(&file);
+    for mut command in commands {
+        let run = command.args(["--format", "json"]).assert().code(DIAGNOSTIC);
+        let report: serde_json::Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+        let errors = report["diagnostics"].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{report}");
+        assert_eq!(errors[0]["code"], "E0110");
+    }
+}
+
+#[test]
 fn the_schema_and_theme_check_agree_on_the_range_of_slot_limits() {
     let schema: serde_json::Value =
         serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let slots = &schema["definitions"]["master"]["properties"]["slots"];
+    assert_eq!(slots["minProperties"], 1);
+    assert_eq!(slots["maxProperties"], sivi_core::slot_rules::MAX_SLOTS);
     let slot = &schema["definitions"]["slot"];
     let properties = &slot["properties"];
     assert_eq!(slot["additionalProperties"], false);

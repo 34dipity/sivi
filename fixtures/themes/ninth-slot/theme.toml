@@ -1,0 +1,100 @@
+schema = 1
+theme = { name = "rows" }
+page = { width = "960pt", height = "540pt", background = "paper" }
+colors = { paper = "#ffffff", ink = "#000000" }
+typography = { min_size = "18pt", paragraph_gap = "0.5em" }
+tables = { text = "body", header_weight = 700, rule = "ink", padding = "2pt" }
+quotes = { bar = "ink", bar_width = "2pt", indent = "10pt" }
+
+[text.body]
+font = "BIZ UDPGothic"
+size = "24pt"
+weight = 400
+color = "ink"
+line_height = 1.4
+
+[inline]
+emphasis = { weight = 700 }
+strong = { weight = 700 }
+code = { font = "JetBrains Mono" }
+link = { color = "ink", underline = true }
+mark = { marker = { color = "ink", opacity = 0.2 } }
+
+[lists]
+bullets = ["•"]
+ordered = "1."
+indent = "1em"
+gap = "0.2em"
+
+[code]
+font = "JetBrains Mono"
+size = "18pt"
+line_height = 1.3
+background = "paper"
+padding = "4pt"
+highlight = false
+tab_width = 2
+
+[masters.rows.slots.row-1]
+binds = "flow"
+accepts = ["paragraph"]
+max_blocks = 1
+region = { x = "0pt", y = "0pt", width = "100%", height = "50pt" }
+text = "body"
+
+[masters.rows.slots.row-2]
+binds = "flow"
+accepts = ["paragraph"]
+max_blocks = 1
+region = { x = "0pt", y = "50pt", width = "100%", height = "50pt" }
+text = "body"
+
+[masters.rows.slots.row-3]
+binds = "flow"
+accepts = ["paragraph"]
+max_blocks = 1
+region = { x = "0pt", y = "100pt", width = "100%", height = "50pt" }
+text = "body"
+
+[masters.rows.slots.row-4]
+binds = "flow"
+accepts = ["paragraph"]
+max_blocks = 1
+region = { x = "0pt", y = "150pt", width = "100%", height = "50pt" }
+text = "body"
+
+[masters.rows.slots.row-5]
+binds = "flow"
+accepts = ["paragraph"]
+max_blocks = 1
+region = { x = "0pt", y = "200pt", width = "100%", height = "50pt" }
+text = "body"
+
+[masters.rows.slots.row-6]
+binds = "flow"
+accepts = ["paragraph"]
+max_blocks = 1
+region = { x = "0pt", y = "250pt", width = "100%", height = "50pt" }
+text = "body"
+
+[masters.rows.slots.row-7]
+binds = "flow"
+accepts = ["paragraph"]
+max_blocks = 1
+region = { x = "0pt", y = "300pt", width = "100%", height = "50pt" }
+text = "body"
+
+[masters.rows.slots.row-8]
+binds = "flow"
+accepts = ["paragraph"]
+max_blocks = 1
+region = { x = "0pt", y = "350pt", width = "100%", height = "50pt" }
+text = "body"
+
+[masters.rows.slots.row-9]
+binds = "flow"
+accepts = ["paragraph"]
+max_blocks = 1
+required = true
+region = { x = "0pt", y = "400pt", width = "100%", height = "50pt" }
+text = "body"
