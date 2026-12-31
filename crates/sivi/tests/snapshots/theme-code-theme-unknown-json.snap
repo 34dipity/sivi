@@ -2,4 +2,4 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::json(&diagnostics, &sources, None)"
 ---
-{"deck":"../../fixtures/themes/code-theme-unknown","diagnostics":[{"code":"E0512","doc":"docs/diagnostics.md#e0512","helps":["did you mean `dracula`? `sivi code-themes` lists every scheme"],"message":"`drakula` is not a code theme the binary carries","notes":["at `code.theme` in the theme"],"severity":"error","slide":null,"spans":[]}],"format":"sivi.diagnostics","output":null,"version":1}
+{"deck":"../../fixtures/themes/code-theme-unknown","diagnostics":[{"code":"E0512","doc":"docs/diagnostics.md#e0512","helps":["did you mean `dracula`? `sivi code-themes` lists every scheme"],"message":"`drakula` is not a code theme the binary carries","notes":["at `code.theme` in the theme"],"severity":"error","slide":null,"spans":[{"end":{"column":17,"line":119},"file":"../../fixtures/themes/code-theme-unknown/theme.toml","primary":true,"start":{"column":9,"line":119},"text":"here"}]}],"format":"sivi.diagnostics","output":null,"version":1}

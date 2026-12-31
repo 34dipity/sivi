@@ -3,8 +3,12 @@ source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&diagnostics, &sources, false)"
 ---
 error[E0505]: the slots `body` and `other` overlap
- |
- = note: at `masters.only.slots.other.region` in the theme
- = help: move or shrink one region so they share no interior, or set `layer = "back"` on a backdrop
+  --> ../../fixtures/themes/overlap/theme.toml:69:10
+   |
+69 | region = { x = "10pt", y = "10pt", width = "50pt", height = "50pt" }
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ here
+   |
+   = note: at `masters.only.slots.other.region` in the theme
+   = help: move or shrink one region so they share no interior, or set `layer = "back"` on a backdrop
 
 error: aborting due to 1 error

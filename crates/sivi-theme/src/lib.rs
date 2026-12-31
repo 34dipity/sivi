@@ -6,13 +6,32 @@ pub mod catalog;
 pub mod design;
 pub mod faces;
 pub mod load;
+mod locations;
 pub mod schema;
 pub mod schemes;
 pub mod units;
 
+use serde::Deserialize;
+use serde::de::IntoDeserializer;
 use sivi_core::diagnostic::{Code, Diagnostic};
-use sivi_core::span::{LineColumn, Source, Span};
 use sivi_core::theme::Theme;
+use std::ops::Range;
+use toml::Spanned;
+use toml::de::{DeTable, DeValue};
+
+struct LineStarts(Vec<usize>);
+
+struct Declaration<'src> {
+    path: String,
+    key: Range<usize>,
+    value: &'src Spanned<DeValue<'src>>,
+}
+
+struct Locations<'src> {
+    declaration: Option<Declaration<'src>>,
+    lines: &'src LineStarts,
+    table: &'src DeTable<'src>,
+}
 
 /// The themes the binary carries, as their files spell them.
 pub const PLAIN: &str = include_str!("../../../themes/plain/theme.toml");
@@ -70,52 +89,12 @@ pub fn builtin(name: &str) -> Option<&'static str> {
         .map(|theme| theme.text)
 }
 
-/// The position of byte `offset` in `text`, counted from one.
-fn position(text: &str, offset: usize) -> LineColumn {
-    let before = text.get(..offset).unwrap_or_default();
-    let line = before.split('\n').count();
-    let column = before
-        .rsplit('\n')
-        .next()
-        .map_or(1, |rest| rest.len().saturating_add(1));
-    LineColumn::new(line, column)
-}
-
-/// Whether a TOML reader error is about the shape of the file rather than its syntax.
-fn is_schema_error(message: &str) -> bool {
-    [
-        "unknown field",
-        "missing field",
-        "invalid type",
-        "duplicate field",
-        "unknown variant",
-    ]
-    .iter()
-    .any(|needle| message.contains(needle))
-}
-
-fn toml_error(text: &str, error: &toml::de::Error) -> Diagnostic {
-    let code = if is_schema_error(error.message()) {
-        Code::ThemeSchema
-    } else {
-        Code::ThemeToml
-    };
+fn toml_error(lines: &LineStarts, code: Code, error: &toml::de::Error) -> Diagnostic {
     let diagnostic = Diagnostic::new(
         code,
         format!("the theme file cannot be read: {}", error.message()),
     );
-    match error.span() {
-        Some(range) => {
-            let last = range.end.saturating_sub(1).max(range.start);
-            diagnostic.at(
-                Span::new(position(text, range.start), position(text, last))
-                    .in_source(Source::Theme),
-                String::from("here"),
-            )
-        }
-        None => diagnostic,
-    }
-    .help(String::from(
+    lines.locate(diagnostic, error.span()).help(String::from(
         "see the theme format for the keys and values of a theme file",
     ))
 }
@@ -138,28 +117,32 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
             .help(String::from("move fonts and images out of the theme file")),
         ]);
     }
-    let file: schema::ThemeFile = match toml::from_str(text) {
-        Ok(file) => file,
-        Err(error) => return Err(vec![toml_error(text, &error)]),
-    };
+    let lines = LineStarts::new(text);
+    let table =
+        DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
+    let file = schema::ThemeFile::deserialize(table.clone().into_deserializer())
+        .map_err(|error| vec![toml_error(&lines, Code::ThemeSchema, &error)])?;
     if file.schema != schema::SCHEMA {
-        return Err(vec![
-            Diagnostic::new(
-                Code::ThemeSchema,
-                format!(
-                    "the theme declares schema {}, which this version does not read",
-                    file.schema
-                ),
-            )
-            .help(format!("set `schema = {}`", schema::SCHEMA)),
-        ]);
+        let diagnostic = Diagnostic::new(
+            Code::ThemeSchema,
+            format!(
+                "the theme declares schema {}, which this version does not read",
+                file.schema
+            ),
+        )
+        .help(format!("set `schema = {}`", schema::SCHEMA));
+        let range = table.get_ref().get("schema").map(Spanned::span);
+        return Err(vec![lines.locate(diagnostic, range)]);
     }
-    load::build(&file)
+    load::build_at(&file, Some(Locations::new(&lines, table.get_ref()))).map_err(|mut errors| {
+        sivi_core::diagnostic::sort_by_position(&mut errors);
+        errors
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BUILTINS, MASTERS, PLAIN, THEME_LIMIT, builtin, parse, position};
+    use super::{BUILTINS, MASTERS, PLAIN, THEME_LIMIT, builtin, parse};
     use sivi_core::diagnostic::Code;
     use sivi_core::ir::BlockKind;
     use sivi_core::span::LineColumn;
@@ -317,10 +300,21 @@ mod tests {
         };
         assert_eq!(unknown[0].code, Code::ThemeSchema);
         assert!(unknown[0].primary.is_some());
-        let version = PLAIN.replace("schema = 1", "schema = 2");
-        assert_eq!(codes(&version), vec![Code::ThemeSchema]);
-        assert_eq!(position("ab\ncd", 4), LineColumn::new(2, 2));
-        assert_eq!(position("ab\ncd", 0), LineColumn::new(1, 1));
+        for (from, to, line, first, last) in [
+            ("tab_width = 2", "tab_width = 256", 46, 13, 15),
+            ("tab_width = 2", "tab_width = -1", 46, 13, 14),
+            ("schema = 1", "schema = 2", 1, 10, 10),
+        ] {
+            let errors = parse(&SMALL.replace(from, to)).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, Code::ThemeSchema, "{to}");
+            let span = errors[0].primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(line, first));
+            assert_eq!(span.end, LineColumn::new(line, last));
+        }
+        let lines = super::LineStarts::new("ab\ncd");
+        assert_eq!(lines.position(4), LineColumn::new(2, 2));
+        assert_eq!(lines.position(0), LineColumn::new(1, 1));
     }
 
     /// Each case replaces a fragment of the plain theme and names the code and the path the loader reports.
@@ -698,7 +692,7 @@ mod tests {
         );
 
         let malformed = format!("{}\nmax_rows = 1\n", one(9));
-        assert_eq!(codes(&malformed), [Code::ThemeSchema, Code::LimitExceeded]);
+        assert_eq!(codes(&malformed), [Code::LimitExceeded, Code::ThemeSchema]);
 
         assert_eq!(
             codes(&two(9, 9)),
@@ -715,10 +709,23 @@ mod tests {
             codes(&broken),
             [
                 Code::LimitExceeded,
-                Code::BindingConflict,
-                Code::RegionOutsidePage
+                Code::RegionOutsidePage,
+                Code::BindingConflict
             ]
         );
+    }
+
+    #[test]
+    fn theme_errors_follow_source_order_across_independent_tables() {
+        let source = SMALL
+            .replace("[colors]", "[colors]\nz = \"bad\"\na = \"worse\"")
+            .replace("background = \"paper\"", "background = \"missing\"");
+        let errors = parse(&source).unwrap_err();
+        let lines: Vec<_> = errors
+            .iter()
+            .map(|error| error.primary.as_ref().unwrap().span.start.line)
+            .collect();
+        assert_eq!(lines, [9, 12, 13, 45]);
     }
 
     #[test]
@@ -892,6 +899,193 @@ mod tests {
                 found[0].notes.iter().any(|note| note.contains(path)),
                 "{path}: {found:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_negative_schema_version_is_valid_toml() {
+        let errors = parse("schema = -1").unwrap_err();
+        assert_eq!(errors[0].code, Code::ThemeSchema);
+        let span = errors[0].primary.as_ref().unwrap().span;
+        assert_eq!(span.start, LineColumn::new(1, 10));
+        assert_eq!(span.end, LineColumn::new(1, 11));
+    }
+
+    #[test]
+    fn malformed_tokens_include_their_last_byte() {
+        for eol in ["\n", "\r\n"] {
+            for (token, end) in [("!", 10), ("é", 11), ("雪", 12), ("🧭", 13)] {
+                let text = format!("# 初稿{eol}schema = {token}");
+                let diagnostics = parse(&text).unwrap_err();
+                assert_eq!(diagnostics[0].code, Code::ThemeToml);
+                let span = &diagnostics[0].primary.as_ref().unwrap().span;
+                assert_eq!(span.start, LineColumn::new(2, 10));
+                assert_eq!(span.end, LineColumn::new(2, end));
+            }
+        }
+    }
+
+    #[test]
+    fn a_bad_page_width_points_at_its_value() {
+        let text = SMALL.replacen("100pt", "bad", 1);
+        let errors = parse(&text).unwrap_err();
+        assert_eq!(errors[0].code, Code::ThemeValue);
+        let span = errors[0].primary.as_ref().map(|label| label.span);
+        assert_eq!(span.map(|s| s.start), Some(LineColumn::new(7, 9)));
+        assert_eq!(span.map(|s| s.end), Some(LineColumn::new(7, 13)));
+    }
+
+    #[test]
+    fn slot_values_keep_their_own_line_and_array_index() {
+        for (from, to, line, first, last) in [
+            ("\"paragraph\"", "\"paragraph\", \"not-valid\"", 61, 25, 35),
+            ("\"100%\"", "\"bad\"", 62, 59, 63),
+            ("text = \"body\"", "text = \"gone\"", 63, 8, 13),
+        ] {
+            let (before, after) = SMALL.rsplit_once(from).unwrap();
+            let errors = parse(&format!("{before}{to}{after}")).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+        }
+    }
+
+    #[test]
+    fn independent_slot_and_master_schema_errors_keep_their_source_order() {
+        let source = format!(
+            "{SMALL}max_items = 1\n[masters.only.slots.second]\nbinds = 4\n[masters.other]\nslots = 0\n"
+        );
+        for text in [source.clone(), source.replace('\n', "\r\n")] {
+            let errors = parse(&text).unwrap_err();
+            assert_eq!(errors.len(), 3);
+            for (error, (line, first, last)) in
+                errors.iter().zip([(64, 1, 9), (66, 9, 9), (68, 9, 9)])
+            {
+                assert_eq!(error.code, Code::ThemeSchema);
+                let span = error.primary.as_ref().map(|label| label.span);
+                assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+                assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_quoted_slot_name_does_not_alias_another_slots_text_setting() {
+        let (head, slot) = SMALL.split_once("[masters.only.slots.body]").unwrap();
+        let body = format!(
+            "[masters.only.slots.body]{}",
+            slot.replace("\"body\"", "\"gone\"")
+        );
+        let quoted = format!("[masters.only.slots.\"body.text\"]{slot}");
+        for (text, positions) in [
+            (format!("{head}{body}{quoted}"), [(63, 8, 13), (64, 21, 31)]),
+            (format!("{head}{quoted}{body}"), [(59, 21, 31), (68, 8, 13)]),
+        ] {
+            let errors = parse(&text).unwrap_err();
+            assert_eq!(errors.len(), 2);
+            for (error, (line, first, last)) in errors.iter().zip(positions) {
+                let span = error.primary.as_ref().map(|label| label.span);
+                assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+                assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+            }
+        }
+    }
+
+    #[test]
+    fn style_and_color_keys_are_distinct_from_their_values() {
+        let text = SMALL
+            .replace("[colors]", "[colors]\n\"tone.a\" = \"invalid\"")
+            .replace("[text.body]", "[text.\"body.z\"]\nfont = \"東京\"\nsize = \"bad\"\nweight = 400\ncolor = \"ink\"\nline_height = 1.4\n\n[text.body]");
+        let errors = parse(&text).unwrap_err();
+        let expected = [(12, 1, 8), (12, 12, 20), (20, 7, 14), (22, 8, 12)];
+        assert_eq!(errors.len(), expected.len());
+        for (error, (line, first, last)) in errors.iter().zip(expected) {
+            let span = error.primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+        }
+    }
+
+    #[test]
+    fn unknown_scheme_and_palette_names_keep_their_source_values() {
+        let code = SMALL.replace("tab_width = 2", "tab_width = 2\ntheme = \"drakula\"");
+        let palette = format!("{SMALL}[palette]\nname = \"missing\"\n");
+        for (text, line, first, last) in [(code, 47, 9, 17), (palette, 65, 8, 16)] {
+            let errors = parse(&text).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+        }
+    }
+
+    #[test]
+    fn a_conflicting_slot_points_at_the_repeated_or_invalid_binding() {
+        let (head, slot) = SMALL.split_once("[masters.only.slots.body]").unwrap();
+        let pair = format!("{head}[masters.only.slots.a]{slot}[masters.only.slots.b]{slot}");
+        for (binding, line, first, last) in [
+            ("\"title\"", 65, 9, 15),
+            ("\"subtitle\"", 65, 9, 18),
+            ("\"section\"\nsection = 1", 67, 11, 11),
+            ("\"section\"\nsection = 3", 61, 11, 11),
+            ("\"section\"\nsection = 0", 61, 11, 11),
+        ] {
+            let errors = parse(&pair.replace("\"flow\"", binding)).unwrap_err();
+            assert_eq!(errors[0].code, Code::BindingConflict);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+        }
+    }
+
+    #[test]
+    fn the_limit_points_at_the_first_extra_slot_even_if_it_is_invalid() {
+        let rows = include_str!("../../../fixtures/themes/ninth-slot/theme.toml");
+        for suffix in [
+            "",
+            "\nunknown = 1",
+            "\n[masters.rows.slots.more]\nbinds = false",
+        ] {
+            let errors = parse(&format!("{rows}{suffix}")).unwrap_err();
+            let limit = errors
+                .iter()
+                .find(|d| d.code == Code::LimitExceeded)
+                .unwrap();
+            let span = limit.primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(94, 21)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(94, 25)));
+        }
+    }
+
+    #[test]
+    fn an_omitted_slot_setting_points_to_the_declaring_key() {
+        for text in [
+            SMALL.replace("binds = \"flow\"", "binds = \"section\""),
+            SMALL.replace("accepts = [\"paragraph\"]", ""),
+        ] {
+            let errors = parse(&text).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(59, 21)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(59, 24)));
+        }
+    }
+
+    #[test]
+    fn masters_with_identical_slots_point_to_the_later_name() {
+        let (_, body) = SMALL.split_once("[masters.only.slots.body]").unwrap();
+        for (table, last) in [
+            ("[masters.twin.slots.body]", 13),
+            ("[masters.\"twin\".slots.body]", 15),
+            ("[masters.\"twin\"]\n[masters.twin.slots.body]", 15),
+        ] {
+            let errors = parse(&format!("{SMALL}{table}{body}")).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, Code::BindingConflict);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(64, 10)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(64, last)));
         }
     }
 }

@@ -1,5 +1,6 @@
 //! The theme file read into the model, with every refused value named by its path in the file.
 
+use crate::Locations;
 use crate::schema::{
     CodeSection, DecorSection, FontSection, FontSpec, ImageSection, InlineSection, ListsSection,
     MarkSection, MarkerSection, MasterSection, PaletteSection, QuotesSection, RegionSection,
@@ -7,6 +8,7 @@ use crate::schema::{
     TypographySection, UnderlineSection, UnderlineSpec,
 };
 use crate::units::{self, Unit};
+use serde::de::{DeserializeOwned, IntoDeserializer};
 use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::geometry_rules::{self, GeometryError};
 use sivi_core::ir::{self, BlockKind};
@@ -25,6 +27,8 @@ use sivi_core::theme::{
     Weight,
 };
 use sivi_core::theme_rules::{self, BackdropFault, FollowsFault};
+use std::collections::BTreeSet;
+use std::ops::Range;
 
 /// The file extensions a font file may carry.
 pub const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
@@ -70,27 +74,87 @@ const UNIT_HELP: &str =
 const REGION_HELP: &str = "give the region a positive width and height";
 const INSIDE_HELP: &str = "keep the region inside the page size";
 
-struct Loader {
+struct Loader<'src> {
+    locations: Option<Locations<'src>>,
     diagnostics: Vec<Diagnostic>,
     colors: Vec<StyleName>,
     styles: Vec<StyleName>,
     page: Size,
 }
 
-impl Loader {
+impl Loader<'_> {
+    fn named<T>(&mut self, parent: &str, name: &str, read: impl FnOnce(&mut Self) -> T) -> T {
+        let previous = self.locations.take();
+        self.locations = previous
+            .as_ref()
+            .and_then(|source| source.named(parent, name));
+        let result = read(self);
+        self.locations = previous;
+        result
+    }
+
+    fn section<T: DeserializeOwned>(
+        &mut self,
+        path: &str,
+        raw: &toml::Value,
+        kind: &str,
+    ) -> Option<T> {
+        let decoded = self
+            .locations
+            .as_ref()
+            .and_then(|source| source.value(path))
+            .map_or_else(
+                || raw.clone().try_into(),
+                |value| T::deserialize(value.clone().into_deserializer()),
+            );
+        match decoded {
+            Ok(section) => Some(section),
+            Err(error) => {
+                let diagnostic = Diagnostic::new(
+                    Code::ThemeSchema,
+                    format!("the {kind} does not fit the schema: {}", error.message()),
+                )
+                .help(format!("see the theme format for the keys of a {kind}"));
+                self.report(path, diagnostic, error.span());
+                None
+            }
+        }
+    }
+
     fn refuse(&mut self, path: &str, fault: Fault) {
-        self.diagnostics.push(
-            Diagnostic::new(fault.code, fault.message)
-                .note(format!("at `{path}` in the theme"))
-                .help(String::from(fault.help)),
-        );
+        self.refuse_at(path, fault, None);
+    }
+
+    fn slot_field(&self, path: &str, slot: &Slot, key: &str) -> Option<Range<usize>> {
+        let source = self.locations.as_ref()?;
+        source.range(&format!("{path}.slots.{}.{key}", slot.name))
+    }
+
+    fn bad_name(&mut self, path: &str, fault: Fault) {
+        let key = self.locations.as_ref().and_then(|source| source.key(path));
+        self.refuse_at(path, fault, key);
+    }
+
+    fn refuse_at(&mut self, path: &str, fault: Fault, range: Option<Range<usize>>) {
+        let diagnostic = Diagnostic::new(fault.code, fault.message).help(String::from(fault.help));
+        self.report(path, diagnostic, range);
+    }
+
+    fn report(&mut self, path: &str, diagnostic: Diagnostic, range: Option<Range<usize>>) {
+        let mut diagnostic = diagnostic.note(format!("at `{path}` in the theme"));
+        if let Some(locations) = &self.locations {
+            diagnostic = locations
+                .lines
+                .locate(diagnostic, range.or_else(|| locations.range(path)));
+        }
+        self.diagnostics.push(diagnostic);
     }
 
     fn style_name(&mut self, path: &str, text: &str) -> Option<StyleName> {
         match StyleName::new(text) {
             Ok(name) => Some(name),
             Err(_invalid) => {
-                self.refuse(
+                self.bad_name(
                     path,
                     value(
                         format!("`{text}` is not a style name"),
@@ -149,7 +213,7 @@ impl Loader {
         match Identifier::new(text) {
             Ok(name) => Some(name),
             Err(_invalid) => {
-                self.refuse(
+                self.bad_name(
                     path,
                     value(format!("`{text}` is not an identifier"), IDENTIFIER_HELP),
                 );
@@ -525,7 +589,7 @@ impl Loader {
     }
 }
 
-fn text_style(loader: &mut Loader, path: &str, section: &TextSection) -> Option<TextStyle> {
+fn text_style(loader: &mut Loader<'_>, path: &str, section: &TextSection) -> Option<TextStyle> {
     let font = loader.stack(&format!("{path}.font"), &section.font);
     let size = loader.points(&format!("{path}.size"), &section.size);
     let weight = loader.weight(&format!("{path}.weight"), section.weight);
@@ -544,7 +608,7 @@ fn text_style(loader: &mut Loader, path: &str, section: &TextSection) -> Option<
     })
 }
 
-fn mark_style(loader: &mut Loader, path: &str, style: Option<&String>) -> Option<bool> {
+fn mark_style(loader: &mut Loader<'_>, path: &str, style: Option<&String>) -> Option<bool> {
     match style.map(String::as_str) {
         None | Some("color") => Some(false),
         Some("italic") => Some(true),
@@ -561,7 +625,7 @@ fn mark_style(loader: &mut Loader, path: &str, style: Option<&String>) -> Option
     }
 }
 
-fn mark(loader: &mut Loader, path: &str, section: &MarkSection) -> Option<Mark> {
+fn mark(loader: &mut Loader<'_>, path: &str, section: &MarkSection) -> Option<Mark> {
     let italic = mark_style(loader, path, section.style.as_ref());
     let color = section.color.as_ref().map_or(Some(None), |text| {
         loader.color_ref(&format!("{path}.color"), text).map(Some)
@@ -603,7 +667,7 @@ fn mark(loader: &mut Loader, path: &str, section: &MarkSection) -> Option<Mark> 
 }
 
 /// The band of `section`, with the solid, ascender-to-descender, flush, square band as the default.
-fn marker(loader: &mut Loader, path: &str, section: &MarkerSection) -> Option<Marker> {
+fn marker(loader: &mut Loader<'_>, path: &str, section: &MarkerSection) -> Option<Marker> {
     let color = loader.color_ref(&format!("{path}.color"), &section.color);
     let opacity = section.opacity.map_or(Some(mark_rules::SOLID), |number| {
         loader.opacity(&format!("{path}.opacity"), number)
@@ -642,7 +706,7 @@ fn marker(loader: &mut Loader, path: &str, section: &MarkerSection) -> Option<Ma
 
 /// The line `section` shapes, with the font's thickness and offset and the text color as the defaults.
 fn shaped_underline(
-    loader: &mut Loader,
+    loader: &mut Loader<'_>,
     path: &str,
     section: &UnderlineSection,
 ) -> Option<Underline> {
@@ -683,7 +747,7 @@ fn shaped_underline(
     })
 }
 
-fn inline(loader: &mut Loader, section: &InlineSection) -> Option<InlineStyles> {
+fn inline(loader: &mut Loader<'_>, section: &InlineSection) -> Option<InlineStyles> {
     let emphasis = mark(loader, "inline.emphasis", &section.emphasis);
     let strong = mark(loader, "inline.strong", &section.strong);
     let code = mark(loader, "inline.code", &section.code);
@@ -698,7 +762,7 @@ fn inline(loader: &mut Loader, section: &InlineSection) -> Option<InlineStyles> 
     })
 }
 
-fn lists(loader: &mut Loader, section: &ListsSection) -> Option<ListStyle> {
+fn lists(loader: &mut Loader<'_>, section: &ListsSection) -> Option<ListStyle> {
     let indent = loader.measure("lists.indent", &section.indent);
     let gap = loader.measure("lists.gap", &section.gap);
     if section.bullets.is_empty() {
@@ -719,7 +783,11 @@ fn lists(loader: &mut Loader, section: &ListsSection) -> Option<ListStyle> {
     })
 }
 
-fn code(loader: &mut Loader, section: &CodeSection, min_size: Option<Length>) -> Option<CodeStyle> {
+fn code(
+    loader: &mut Loader<'_>,
+    section: &CodeSection,
+    min_size: Option<Length>,
+) -> Option<CodeStyle> {
     let font = loader.stack("code.font", &section.font);
     let size = loader.points("code.size", &section.size);
     let line_height = loader.ratio("code.line_height", section.line_height);
@@ -754,7 +822,7 @@ fn code(loader: &mut Loader, section: &CodeSection, min_size: Option<Length>) ->
 }
 
 /// The carried scheme `slug` names, or the refusal that names the nearest slug.
-fn code_theme(loader: &mut Loader, slug: &str) -> Option<Scheme> {
+fn code_theme(loader: &mut Loader<'_>, slug: &str) -> Option<Scheme> {
     let schemes = match crate::schemes::schemes() {
         Ok(schemes) => schemes,
         Err(why) => {
@@ -772,18 +840,16 @@ fn code_theme(loader: &mut Loader, slug: &str) -> Option<Scheme> {
         || String::from("`sivi code-themes` lists every scheme"),
         |nearest| format!("did you mean `{nearest}`? `sivi code-themes` lists every scheme"),
     );
-    loader.diagnostics.push(
-        Diagnostic::new(
-            Code::CodeThemeUnknown,
-            format!("`{slug}` is not a code theme the binary carries"),
-        )
-        .note(String::from("at `code.theme` in the theme"))
-        .help(help),
-    );
+    let diagnostic = Diagnostic::new(
+        Code::CodeThemeUnknown,
+        format!("`{slug}` is not a code theme the binary carries"),
+    )
+    .help(help);
+    loader.report("code.theme", diagnostic, None);
     None
 }
 
-fn tables(loader: &mut Loader, section: &TablesSection) -> Option<TableStyle> {
+fn tables(loader: &mut Loader<'_>, section: &TablesSection) -> Option<TableStyle> {
     let text = loader.style_ref("tables.text", &section.text);
     let header_weight = loader.weight("tables.header_weight", section.header_weight);
     let rule = loader.color_ref("tables.rule", &section.rule);
@@ -796,7 +862,7 @@ fn tables(loader: &mut Loader, section: &TablesSection) -> Option<TableStyle> {
     })
 }
 
-fn quotes(loader: &mut Loader, section: &QuotesSection) -> Option<QuoteStyle> {
+fn quotes(loader: &mut Loader<'_>, section: &QuotesSection) -> Option<QuoteStyle> {
     let bar = loader.color_ref("quotes.bar", &section.bar);
     let bar_width = loader.points("quotes.bar_width", &section.bar_width);
     let indent = loader.points("quotes.indent", &section.indent);
@@ -807,7 +873,7 @@ fn quotes(loader: &mut Loader, section: &QuotesSection) -> Option<QuoteStyle> {
     })
 }
 
-fn typography(loader: &mut Loader, section: &TypographySection) -> Option<Typography> {
+fn typography(loader: &mut Loader<'_>, section: &TypographySection) -> Option<Typography> {
     let min_size = loader.points("typography.min_size", &section.min_size);
     let paragraph_gap = loader.measure("typography.paragraph_gap", &section.paragraph_gap);
     let mut fallback = Vec::new();
@@ -823,7 +889,7 @@ fn typography(loader: &mut Loader, section: &TypographySection) -> Option<Typogr
     })
 }
 
-fn font(loader: &mut Loader, index: usize, section: &FontSection) -> Option<FontFile> {
+fn font(loader: &mut Loader<'_>, index: usize, section: &FontSection) -> Option<FontFile> {
     let path = format!("fonts[{index}]");
     let family = loader.family(&format!("{path}.family"), &section.family);
     let file = loader.relative_path(&format!("{path}.path"), &section.path, &FONT_EXTENSIONS);
@@ -844,7 +910,7 @@ fn font(loader: &mut Loader, index: usize, section: &FontSection) -> Option<Font
     })
 }
 
-fn binding(loader: &mut Loader, path: &str, section: &SlotSection) -> Option<Binding> {
+fn binding(loader: &mut Loader<'_>, path: &str, section: &SlotSection) -> Option<Binding> {
     match (section.binds.as_str(), section.section) {
         ("title", None) => Some(Binding::Title),
         ("subtitle", None) => Some(Binding::Subtitle),
@@ -884,7 +950,7 @@ fn binding(loader: &mut Loader, path: &str, section: &SlotSection) -> Option<Bin
 }
 
 fn accepts(
-    loader: &mut Loader,
+    loader: &mut Loader<'_>,
     path: &str,
     kinds: &[String],
     binds: Option<Binding>,
@@ -909,7 +975,7 @@ fn accepts(
 }
 
 /// The shadow `section` shapes, with the ink at a fifth reaching six points as the defaults.
-fn shaped_shadow(loader: &mut Loader, path: &str, section: &ShadowSection) -> Option<Shadow> {
+fn shaped_shadow(loader: &mut Loader<'_>, path: &str, section: &ShadowSection) -> Option<Shadow> {
     let color = loader.color_ref(
         &format!("{path}.color"),
         section.color.as_deref().unwrap_or(SHADOW_COLOR),
@@ -930,7 +996,7 @@ fn shaped_shadow(loader: &mut Loader, path: &str, section: &ShadowSection) -> Op
 }
 
 /// The shadow `shadow = true` asks for, which needs the theme to have the ink.
-fn default_shadow(loader: &mut Loader, path: &str) -> Option<Shadow> {
+fn default_shadow(loader: &mut Loader<'_>, path: &str) -> Option<Shadow> {
     Some(Shadow {
         color: loader.color_ref(path, SHADOW_COLOR)?,
         opacity: SHADOW_OPACITY,
@@ -939,7 +1005,7 @@ fn default_shadow(loader: &mut Loader, path: &str) -> Option<Shadow> {
 }
 
 /// The scrim `section` shapes, from the bottom at six tenths unless it says otherwise.
-fn scrim(loader: &mut Loader, path: &str, section: &ScrimSection) -> Option<Scrim> {
+fn scrim(loader: &mut Loader<'_>, path: &str, section: &ScrimSection) -> Option<Scrim> {
     let color = loader.color_ref(&format!("{path}.color"), &section.color);
     let opacity = section.opacity.map_or(Some(SCRIM_OPACITY), |number| {
         loader.opacity(&format!("{path}.opacity"), number)
@@ -958,7 +1024,7 @@ fn scrim(loader: &mut Loader, path: &str, section: &ScrimSection) -> Option<Scri
 }
 
 /// How a sole image is shown, with the whole image in a square box and no shadow or scrim as the defaults.
-fn image_style(loader: &mut Loader, path: &str, section: &ImageSection) -> Option<ImageStyle> {
+fn image_style(loader: &mut Loader<'_>, path: &str, section: &ImageSection) -> Option<ImageStyle> {
     let fit = section.fit.as_ref().map_or(Some(Fit::Contain), |text| {
         loader.fit(&format!("{path}.fit"), text)
     });
@@ -986,7 +1052,7 @@ fn image_style(loader: &mut Loader, path: &str, section: &ImageSection) -> Optio
 }
 
 /// Refuses a backdrop that binds, accepts, or holds anything other than one image.
-fn backdrop_fault(loader: &mut Loader, path: &str, slot: &Slot) {
+fn backdrop_fault(loader: &mut Loader<'_>, path: &str, slot: &Slot) {
     if slot.layer != Layer::Back {
         return;
     }
@@ -1006,7 +1072,7 @@ fn backdrop_fault(loader: &mut Loader, path: &str, slot: &Slot) {
     );
 }
 
-fn slot(loader: &mut Loader, path: &str, name: &str, section: &SlotSection) -> Option<Slot> {
+fn slot(loader: &mut Loader<'_>, path: &str, name: &str, section: &SlotSection) -> Option<Slot> {
     let slot_name = loader.identifier(path, name);
     let binds = binding(loader, path, section);
     let accepted = accepts(loader, &format!("{path}.accepts"), &section.accepts, binds);
@@ -1056,7 +1122,7 @@ fn slot(loader: &mut Loader, path: &str, name: &str, section: &SlotSection) -> O
 }
 
 fn decor_text(
-    loader: &mut Loader,
+    loader: &mut Loader<'_>,
     path: &str,
     section: &DecorSection,
 ) -> Option<(StyleName, Align)> {
@@ -1079,7 +1145,7 @@ fn decor_text(
     Some((text?, align?))
 }
 
-fn decor_field(loader: &mut Loader, path: &str, field: Option<&String>) -> Option<Field> {
+fn decor_field(loader: &mut Loader<'_>, path: &str, field: Option<&String>) -> Option<Field> {
     let found = match field.map(String::as_str) {
         Some("title") => Some(Field::Title),
         Some("author") => Some(Field::Author),
@@ -1098,7 +1164,7 @@ fn decor_field(loader: &mut Loader, path: &str, field: Option<&String>) -> Optio
     found
 }
 
-fn decor(loader: &mut Loader, path: &str, section: &DecorSection) -> Option<Decor> {
+fn decor(loader: &mut Loader<'_>, path: &str, section: &DecorSection) -> Option<Decor> {
     let region = loader.region(&format!("{path}.region"), &section.region)?;
     match section.kind.as_str() {
         "rect" => {
@@ -1204,33 +1270,41 @@ fn follows_indices(master: &Master) -> Vec<Option<usize>> {
         .collect()
 }
 
-fn bindings_fault(loader: &mut Loader, path: &str, master: &Master) {
-    let titles = master
-        .slots
-        .iter()
-        .filter(|slot| slot.binds == Binding::Title)
-        .count();
-    let subtitles = master
-        .slots
-        .iter()
-        .filter(|slot| slot.binds == Binding::Subtitle)
-        .count();
-    if titles > 1 || subtitles > 1 {
-        loader.refuse(
+fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
+    let mut title = false;
+    let mut subtitle = false;
+    let repeated = master.slots.iter().find(|slot| match slot.binds {
+        Binding::Title => std::mem::replace(&mut title, true),
+        Binding::Subtitle => std::mem::replace(&mut subtitle, true),
+        Binding::Section(_) | Binding::Flow => false,
+    });
+    if let Some(slot) = repeated {
+        loader.refuse_at(
             path,
             conflict(
                 String::from("two slots bind the same heading"),
                 "keep one `title` slot and one `subtitle` slot per master",
             ),
+            loader.slot_field(path, slot, "binds"),
         );
     }
-    if let Some(missing) = theme_rules::missing_section(&sections(master)) {
-        loader.refuse(
+    let numbers = sections(master);
+    if let Some(missing) = theme_rules::missing_section(&numbers) {
+        let mut used = BTreeSet::new();
+        let invalid = master.slots.iter().find(|slot| match slot.binds {
+            Binding::Section(number) => {
+                !usize::try_from(number).is_ok_and(|n| (1..=numbers.len()).contains(&n))
+                    || !used.insert(number)
+            }
+            Binding::Title | Binding::Subtitle | Binding::Flow => false,
+        });
+        loader.refuse_at(
             path,
             conflict(
                 format!("the section slots skip section {missing}"),
                 "number the section slots from one without gaps or repeats",
             ),
+            invalid.and_then(|slot| loader.slot_field(path, slot, "section")),
         );
     }
     if let Some(fault) = theme_rules::follows_fault(&follows_indices(master)) {
@@ -1253,7 +1327,7 @@ fn bindings_fault(loader: &mut Loader, path: &str, master: &Master) {
     }
 }
 
-fn geometry_fault(loader: &mut Loader, path: &str, master: &Master) {
+fn geometry_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
     let regions: Vec<Rect> = master.slots.iter().map(|slot| slot.region).collect();
     let layers: Vec<Layer> = master.slots.iter().map(|slot| slot.layer).collect();
     let name = |index: usize| {
@@ -1313,60 +1387,38 @@ fn same_master(master: &Master, other: &Master) -> bool {
     master.slots == other.slots && master.decor == other.decor
 }
 
-fn ambiguity_fault(loader: &mut Loader, masters: &[Master]) {
+fn ambiguity_fault(loader: &mut Loader<'_>, masters: &[Master]) {
     for (index, master) in masters.iter().enumerate() {
         for other in masters.iter().skip(index.saturating_add(1)) {
             if same_master(master, other) {
-                loader.refuse(
-                    &format!("masters.{}", other.name),
-                    conflict(
-                        format!(
-                            "the masters `{}` and `{}` bind and lay out every slide the same way",
-                            master.name, other.name
-                        ),
-                        "make a slot differ in what it binds, accepts, requires, holds, or where it lies, or merge the masters",
+                let fault = conflict(
+                    format!(
+                        "the masters `{}` and `{}` bind and lay out every slide the same way",
+                        master.name, other.name
                     ),
+                    "make a slot differ in what it binds, accepts, requires, holds, or where it lies, or merge the masters",
                 );
+                loader.named("masters", other.name.as_str(), |reader| {
+                    reader.bad_name(&format!("masters.{}", other.name), fault);
+                });
             }
         }
     }
 }
 
-fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> {
+fn master(loader: &mut Loader<'_>, name: &str, raw: &toml::Value) -> Option<Master> {
     let path = format!("masters.{name}");
     let master_name = loader.identifier(&path, name);
-    let section: MasterSection = match raw.clone().try_into() {
-        Ok(read) => read,
-        Err(error) => {
-            loader.refuse(
-                &path,
-                Fault {
-                    code: Code::ThemeSchema,
-                    message: format!("the master does not fit the schema: {}", error.message()),
-                    help: "see the theme format for the keys of a master",
-                },
-            );
-            return None;
-        }
-    };
+    let section: MasterSection = loader.section(&path, raw, "master")?;
     let mut slots = Vec::new();
+    let slots_path = format!("{path}.slots");
     for (slot_name, slot_value) in &section.slots {
-        let slot_path = format!("{path}.slots.{slot_name}");
-        let slot_section: SlotSection = match slot_value.clone().try_into() {
-            Ok(read) => read,
-            Err(error) => {
-                loader.refuse(
-                    &slot_path,
-                    Fault {
-                        code: Code::ThemeSchema,
-                        message: format!("the slot does not fit the schema: {}", error.message()),
-                        help: "see the theme format for the keys of a slot",
-                    },
-                );
-                continue;
-            }
-        };
-        if let Some(found) = slot(loader, &slot_path, slot_name, &slot_section) {
+        let read = loader.named(&slots_path, slot_name, |loader| {
+            let slot_path = format!("{slots_path}.{slot_name}");
+            let slot_section = loader.section(&slot_path, slot_value, "slot")?;
+            slot(loader, &slot_path, slot_name, &slot_section)
+        });
+        if let Some(found) = read {
             slots.push(found);
         }
     }
@@ -1379,8 +1431,12 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
     let count = section.slots.len();
     let within_limit = count <= MAX_SLOTS;
     if !within_limit {
-        loader.refuse(
-            &format!("{path}.slots"),
+        let first_extra = loader
+            .locations
+            .as_ref()
+            .and_then(|source| source.key_at(&slots_path, MAX_SLOTS));
+        loader.refuse_at(
+            &slots_path,
             Fault {
                 code: Code::LimitExceeded,
                 message: format!(
@@ -1388,6 +1444,7 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
                 ),
                 help: "combine slots or remove unused slots from the master",
             },
+            first_extra,
         );
     }
     if section.slots.is_empty() {
@@ -1414,12 +1471,13 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
 }
 
 /// The colors of the file, which every color reference is checked against.
-fn colors(loader: &mut Loader, file: &ThemeFile) -> Vec<(StyleName, Color)> {
+fn colors(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<(StyleName, Color)> {
     let mut colors = Vec::new();
     for (name, text) in &file.colors {
         let path = format!("colors.{name}");
-        let named = loader.style_name(&path, name);
-        let color = loader.color(&path, text);
+        let (named, color) = loader.named("colors", name, |reader| {
+            (reader.style_name(&path, name), reader.color(&path, text))
+        });
         if let (Some(named), Some(color)) = (named, color) {
             colors.push((named, color));
         }
@@ -1430,7 +1488,7 @@ fn colors(loader: &mut Loader, file: &ThemeFile) -> Vec<(StyleName, Color)> {
 /// The colors of the file with the roles of its palette behind them, when it grows one, which every color reference is then checked against.
 ///
 /// A named color wins over a role of the same name.
-fn all_colors(loader: &mut Loader, file: &ThemeFile) -> Vec<(StyleName, Color)> {
+fn all_colors(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<(StyleName, Color)> {
     let mut colors = colors(loader, file);
     if let Some(section) = &file.palette
         && let Some(grown) = grown_palette(loader, section)
@@ -1451,7 +1509,7 @@ fn all_colors(loader: &mut Loader, file: &ThemeFile) -> Vec<(StyleName, Color)> 
 }
 
 /// The palette `section` grows: from a seed color or a carried name, in its mode, under its harmony.
-fn grown_palette(loader: &mut Loader, section: &PaletteSection) -> Option<Palette> {
+fn grown_palette(loader: &mut Loader<'_>, section: &PaletteSection) -> Option<Palette> {
     let carried = match (&section.seed, &section.name) {
         (Some(_), None) | (None, Some(_)) => section.name.as_ref().and_then(|name| {
             let found = palette_rules::curated(name);
@@ -1460,14 +1518,12 @@ fn grown_palette(loader: &mut Loader, section: &PaletteSection) -> Option<Palett
                     .iter()
                     .map(|named| named.name)
                     .collect();
-                loader.diagnostics.push(
-                    Diagnostic::new(
-                        Code::ThemeValue,
-                        format!("`{name}` is not a palette the binary carries"),
-                    )
-                    .note(String::from("at `palette.name` in the theme"))
-                    .help(format!("name one of {}", names.join(", "))),
-                );
+                let diagnostic = Diagnostic::new(
+                    Code::ThemeValue,
+                    format!("`{name}` is not a palette the binary carries"),
+                )
+                .help(format!("name one of {}", names.join(", ")));
+                loader.report("palette.name", diagnostic, None);
             }
             found
         }),
@@ -1504,7 +1560,7 @@ fn grown_palette(loader: &mut Loader, section: &PaletteSection) -> Option<Palett
     grown
 }
 
-fn mode(loader: &mut Loader, text: &str) -> Option<Mode> {
+fn mode(loader: &mut Loader<'_>, text: &str) -> Option<Mode> {
     let found = Mode::from_name(text);
     if found.is_none() {
         loader.refuse(
@@ -1518,7 +1574,7 @@ fn mode(loader: &mut Loader, text: &str) -> Option<Mode> {
     found
 }
 
-fn harmony(loader: &mut Loader, text: &str) -> Option<Harmony> {
+fn harmony(loader: &mut Loader<'_>, text: &str) -> Option<Harmony> {
     let found = Harmony::from_name(text);
     if found.is_none() {
         loader.refuse(
@@ -1534,15 +1590,19 @@ fn harmony(loader: &mut Loader, text: &str) -> Option<Harmony> {
 
 /// The text styles of the file, each at or above the minimum size.
 fn text_styles(
-    loader: &mut Loader,
+    loader: &mut Loader<'_>,
     file: &ThemeFile,
     min_size: Option<Length>,
 ) -> Vec<(StyleName, TextStyle)> {
     let mut styles = Vec::new();
     for (name, section) in &file.text {
         let path = format!("text.{name}");
-        let named = loader.style_name(&path, name);
-        let style = text_style(loader, &path, section);
+        let (named, style) = loader.named("text", name, |reader| {
+            (
+                reader.style_name(&path, name),
+                text_style(reader, &path, section),
+            )
+        });
         if let (Some(named), Some(style)) = (named, style) {
             if let Some(min_size) = min_size
                 && style.size < min_size
@@ -1562,10 +1622,10 @@ fn text_styles(
     styles
 }
 
-fn masters(loader: &mut Loader, file: &ThemeFile) -> Vec<Master> {
+fn masters(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<Master> {
     let mut masters = Vec::new();
     for (name, raw) in &file.masters {
-        if let Some(found) = master(loader, name, raw) {
+        if let Some(found) = loader.named("masters", name, |loader| master(loader, name, raw)) {
             masters.push(found);
         }
     }
@@ -1589,7 +1649,15 @@ fn masters(loader: &mut Loader, file: &ThemeFile) -> Vec<Master> {
 ///
 /// Returns every refused value, undefined reference, binding conflict, and geometry fault of the file.
 pub fn build(file: &ThemeFile) -> Result<Theme, Vec<Diagnostic>> {
+    build_at(file, None)
+}
+
+pub(crate) fn build_at(
+    file: &ThemeFile,
+    at: Option<Locations<'_>>,
+) -> Result<Theme, Vec<Diagnostic>> {
     let mut loader = Loader {
+        locations: at,
         diagnostics: Vec::new(),
         colors: Vec::new(),
         styles: Vec::new(),
@@ -1669,7 +1737,7 @@ pub fn build(file: &ThemeFile) -> Result<Theme, Vec<Diagnostic>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Code, Loader, Size, master};
+    use super::{Code, Loader, Size, ThemeFile, build, master};
 
     #[test]
     fn a_master_needs_at_least_one_resolved_slot() {
@@ -1678,6 +1746,7 @@ mod tests {
             ("[slots.body]\nbinds = false", Code::ThemeSchema),
         ] {
             let mut loader = Loader {
+                locations: None,
                 diagnostics: Vec::new(),
                 colors: Vec::new(),
                 styles: Vec::new(),
@@ -1687,6 +1756,24 @@ mod tests {
             assert!(master(&mut loader, "page", &raw).is_none());
             assert_eq!(loader.diagnostics.len(), 1);
             assert_eq!(loader.diagnostics[0].code, expected);
+        }
+    }
+
+    #[test]
+    fn a_theme_without_source_keeps_the_reason_a_master_has_no_slots() {
+        for (definition, expected) in [
+            ("[slots]", Code::NoMasterOrSlot),
+            ("[slots.body]\nbinds = false", Code::ThemeSchema),
+        ] {
+            let text = include_str!("../../../fuzz/corpus/theme_toml/minimal.toml");
+            let mut file: ThemeFile = toml::from_str(text).unwrap();
+            let raw = toml::from_str(definition).unwrap();
+            file.masters.clear();
+            file.masters.insert(String::from("page"), raw);
+            let diagnostics = build(&file).unwrap_err();
+            assert_eq!(diagnostics.len(), 1);
+            assert_eq!(diagnostics[0].code, expected);
+            assert!(diagnostics[0].primary.is_none());
         }
     }
 }

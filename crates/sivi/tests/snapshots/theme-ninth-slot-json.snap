@@ -2,4 +2,4 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::json(&diagnostics, &sources, None)"
 ---
-{"deck":"../../fixtures/themes/ninth-slot","diagnostics":[{"code":"E0110","doc":"docs/diagnostics.md#e0110","helps":["combine slots or remove unused slots from the master"],"message":"master `rows` declares 9 slots, beyond the limit of 8","notes":["at `masters.rows.slots` in the theme"],"severity":"error","slide":null,"spans":[]}],"format":"sivi.diagnostics","output":null,"version":1}
+{"deck":"../../fixtures/themes/ninth-slot","diagnostics":[{"code":"E0110","doc":"docs/diagnostics.md#e0110","helps":["combine slots or remove unused slots from the master"],"message":"master `rows` declares 9 slots, beyond the limit of 8","notes":["at `masters.rows.slots` in the theme"],"severity":"error","slide":null,"spans":[{"end":{"column":25,"line":94},"file":"../../fixtures/themes/ninth-slot/theme.toml","primary":true,"start":{"column":21,"line":94},"text":"here"}]}],"format":"sivi.diagnostics","output":null,"version":1}
