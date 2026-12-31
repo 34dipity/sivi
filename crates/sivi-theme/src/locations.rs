@@ -190,6 +190,7 @@ impl<'src> Locations<'src> {
             lines,
             table,
             declaration: None,
+            masters: None,
         }
     }
 
@@ -200,6 +201,7 @@ impl<'src> Locations<'src> {
         Some(Self {
             lines: self.lines,
             table: self.table,
+            masters: self.masters,
             declaration: Some(Declaration {
                 path: format!("{parent}.{name}"),
                 key: key.span(),
@@ -236,8 +238,33 @@ impl<'src> Locations<'src> {
         None
     }
 
+    /// Read complete master and slot definitions, but locate changes in the original file.
+    pub(crate) fn resolved(&self, path: &str) -> Option<&'src Spanned<DeValue<'src>>> {
+        if let Some(masters) = self.masters
+            && path.starts_with("masters.")
+        {
+            return Self::new(self.lines, &masters.resolved)
+                .value(path)
+                .or_else(|| self.value(path));
+        }
+        self.value(path)
+    }
+
+    pub(crate) fn inherited(&self, path: &str) -> Option<Span> {
+        let masters = self.masters?;
+        if self.value(path).is_some() {
+            return None;
+        }
+        Some(
+            masters
+                .lines
+                .span(self.resolved(path)?.span())
+                .in_source(Source::ParentTheme(masters.parent)),
+        )
+    }
+
     pub(crate) fn key_at(&self, path: &str, index: usize) -> Option<Range<usize>> {
-        let table = self.value(path)?.get_ref().as_table()?;
+        let table = self.resolved(path)?.get_ref().as_table()?;
         table.keys().nth(index).map(Spanned::span)
     }
 

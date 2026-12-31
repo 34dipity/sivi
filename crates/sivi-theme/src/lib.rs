@@ -29,7 +29,13 @@ struct Declaration<'src> {
     value: &'src Spanned<DeValue<'src>>,
 }
 
+struct MasterSources<'src> {
+    parent: &'static str,
+    lines: LineStarts,
+    resolved: DeTable<'src>,
+}
 struct Locations<'src> {
+    masters: Option<&'src MasterSources<'src>>,
     declaration: Option<Declaration<'src>>,
     lines: &'src LineStarts,
     table: &'src DeTable<'src>,
@@ -102,7 +108,7 @@ fn toml_error(lines: &LineStarts, code: Code, error: &toml::de::Error) -> Diagno
 }
 
 struct Layers<'src> {
-    masters: Option<Spanned<DeValue<'src>>>,
+    masters: Option<MasterSources<'src>>,
     file: schema::ThemeFile,
     child: Option<schema::ChildTheme>,
     fonts: FontLocations,
@@ -173,7 +179,11 @@ fn layers<'src>(
     );
     Ok(Layers {
         file,
-        masters: root.get_mut().remove("masters"),
+        masters: Some(MasterSources {
+            parent: base.name,
+            lines: starts,
+            resolved: root.into_inner(),
+        }),
         child: Some(child),
         fonts,
     })
@@ -251,7 +261,7 @@ pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Di
         ]);
     }
     let lines = LineStarts::new(text);
-    let mut table =
+    let table =
         DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
     let Layers {
         file,
@@ -259,11 +269,6 @@ pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Di
         fonts,
         masters,
     } = layers(&table, &lines)?;
-    if let Some(resolved) = masters
-        && let Some(source) = table.get_mut().get_mut("masters")
-    {
-        *source = resolved;
-    }
     let version = child.as_ref().map_or(file.schema, |over| over.schema);
     if version != schema::SCHEMA {
         let diagnostic = Diagnostic::new(
@@ -274,7 +279,8 @@ pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Di
         let range = table.get_ref().get("schema").map(Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
-    let locations = Locations::new(&lines, table.get_ref());
+    let mut locations = Locations::new(&lines, table.get_ref());
+    locations.masters = masters.as_ref();
     let theme = load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
         sivi_core::diagnostic::sort_by_position(&mut errors);
         errors
@@ -1371,6 +1377,28 @@ follows = "none"
         let span = problems[0].primary.as_ref().unwrap().span;
         assert_eq!(span.start.line, 4);
         assert_eq!(span.start.column, 11);
+    }
+
+    #[test]
+    fn an_overlap_points_to_the_changed_region_and_the_other_region_in_the_parent() {
+        use sivi_core::span::Source;
+        let child = r#"schema = 1
+extends = "plain"
+[masters.bullets.slots.title]
+region = { x = "180pt", y = "120pt", width = "420pt", height = "80pt" }
+"#;
+        let errors = parse(child).unwrap_err();
+        let fault = errors
+            .iter()
+            .find(|d| d.code == Code::RegionOverlap)
+            .unwrap();
+        let primary = fault.primary.as_ref().unwrap();
+        assert_eq!(primary.span.start, LineColumn::new(4, 10));
+        assert_eq!(primary.span.source, Source::Theme);
+        let other = &fault.secondary[0];
+        assert_eq!(other.span.source, Source::ParentTheme("plain"));
+        assert_eq!(other.text, "masters.bullets.slots.body.region");
+        assert_eq!(other.span.start, LineColumn::new(208, 10));
     }
 
     #[test]

@@ -103,7 +103,7 @@ impl Loader<'_> {
         let decoded = self
             .locations
             .as_ref()
-            .and_then(|source| source.value(path))
+            .and_then(|source| source.resolved(path))
             .map_or_else(
                 || raw.clone().try_into(),
                 |value| T::deserialize(value.clone().into_deserializer()),
@@ -122,6 +122,26 @@ impl Loader<'_> {
         }
     }
 
+    fn related(&mut self, path: &str, other: &str, fault: Fault) {
+        if let Some(source) = &self.locations
+            && source.masters.is_some()
+        {
+            for (primary, second) in [(path, other), (other, path)] {
+                if let Some(field) = source.value(primary)
+                    && let Some(at) = source.inherited(second)
+                {
+                    let diagnostic = Diagnostic::new(fault.code, fault.message)
+                        .help(String::from(fault.help))
+                        .note(format!("at `{primary}` in the theme"))
+                        .at(source.lines.span(field.span()), String::from(primary))
+                        .also_at(at, String::from(second));
+                    self.diagnostics.push(diagnostic);
+                    return;
+                }
+            }
+        }
+        self.refuse(path, fault);
+    }
     fn refuse(&mut self, path: &str, fault: Fault) {
         self.refuse_at(path, fault, None);
     }
@@ -1368,8 +1388,9 @@ fn geometry_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
                 help: INSIDE_HELP,
             },
         ),
-        Err(GeometryError::Overlap(first, second)) => loader.refuse(
+        Err(GeometryError::Overlap(first, second)) => loader.related(
             &format!("{path}.slots.{}.region", name(second)),
+            &format!("{path}.slots.{}.region", name(first)),
             Fault {
                 code: Code::RegionOverlap,
                 message: format!("the slots `{}` and `{}` overlap", name(first), name(second)),
