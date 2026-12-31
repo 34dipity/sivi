@@ -109,16 +109,12 @@ impl Loader<'_> {
         match decoded {
             Ok(section) => Some(section),
             Err(error) => {
-                let mut diagnostic = Diagnostic::new(
+                let diagnostic = Diagnostic::new(
                     Code::ThemeSchema,
                     format!("the {kind} does not fit the schema: {}", error.message()),
                 )
-                .note(format!("at `{path}` in the theme"))
                 .help(format!("see the theme format for the keys of a {kind}"));
-                if let Some(source) = &self.locations {
-                    diagnostic = source.lines.locate(diagnostic, error.span());
-                }
-                self.diagnostics.push(diagnostic);
+                self.report(path, diagnostic, error.span());
                 None
             }
         }
@@ -134,9 +130,12 @@ impl Loader<'_> {
     }
 
     fn refuse_at(&mut self, path: &str, fault: Fault, range: Option<Range<usize>>) {
-        let mut diagnostic = Diagnostic::new(fault.code, fault.message)
-            .note(format!("at `{path}` in the theme"))
-            .help(String::from(fault.help));
+        let diagnostic = Diagnostic::new(fault.code, fault.message).help(String::from(fault.help));
+        self.report(path, diagnostic, range);
+    }
+
+    fn report(&mut self, path: &str, diagnostic: Diagnostic, range: Option<Range<usize>>) {
+        let mut diagnostic = diagnostic.note(format!("at `{path}` in the theme"));
         if let Some(locations) = &self.locations {
             diagnostic = locations
                 .lines
@@ -835,14 +834,12 @@ fn code_theme(loader: &mut Loader<'_>, slug: &str) -> Option<Scheme> {
         || String::from("`sivi code-themes` lists every scheme"),
         |nearest| format!("did you mean `{nearest}`? `sivi code-themes` lists every scheme"),
     );
-    loader.diagnostics.push(
-        Diagnostic::new(
-            Code::CodeThemeUnknown,
-            format!("`{slug}` is not a code theme the binary carries"),
-        )
-        .note(String::from("at `code.theme` in the theme"))
-        .help(help),
-    );
+    let diagnostic = Diagnostic::new(
+        Code::CodeThemeUnknown,
+        format!("`{slug}` is not a code theme the binary carries"),
+    )
+    .help(help);
+    loader.report("code.theme", diagnostic, None);
     None
 }
 
@@ -1502,14 +1499,12 @@ fn grown_palette(loader: &mut Loader<'_>, section: &PaletteSection) -> Option<Pa
                     .iter()
                     .map(|named| named.name)
                     .collect();
-                loader.diagnostics.push(
-                    Diagnostic::new(
-                        Code::ThemeValue,
-                        format!("`{name}` is not a palette the binary carries"),
-                    )
-                    .note(String::from("at `palette.name` in the theme"))
-                    .help(format!("name one of {}", names.join(", "))),
-                );
+                let diagnostic = Diagnostic::new(
+                    Code::ThemeValue,
+                    format!("`{name}` is not a palette the binary carries"),
+                )
+                .help(format!("name one of {}", names.join(", ")));
+                loader.report("palette.name", diagnostic, None);
             }
             found
         }),

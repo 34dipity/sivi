@@ -975,4 +975,17 @@ mod tests {
             assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
         }
     }
+
+    #[test]
+    fn unknown_scheme_and_palette_names_keep_their_source_values() {
+        let code = SMALL.replace("tab_width = 2", "tab_width = 2\ntheme = \"drakula\"");
+        let palette = format!("{SMALL}[palette]\nname = \"missing\"\n");
+        for (text, line, first, last) in [(code, 47, 9, 17), (palette, 65, 8, 16)] {
+            let errors = parse(&text).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+        }
+    }
 }
