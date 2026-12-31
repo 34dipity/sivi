@@ -171,6 +171,20 @@ mod tests {
     use alloc::format;
 
     #[test]
+    fn the_short_form_preserves_every_fraction_of_a_point() {
+        for value in -MILLIPOINTS_PER_POINT..=MILLIPOINTS_PER_POINT {
+            let length = Length(value);
+            let fixed = format!("{length}");
+            let number = fixed
+                .strip_suffix("pt")
+                .unwrap()
+                .trim_end_matches('0')
+                .trim_end_matches('.');
+            assert_eq!(format!("{length:#}"), format!("{number}pt"));
+        }
+    }
+
+    #[test]
     fn diagnostics_drop_only_trailing_fractional_zeros() {
         for (millipoints, short, typst) in [
             (0, "0pt", "0.000pt"),

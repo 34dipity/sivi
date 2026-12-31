@@ -868,6 +868,52 @@ mod tests {
     use alloc::vec;
 
     #[test]
+    fn only_the_convergence_summary_stops_layout() {
+        let hints = [String::from("first"), String::from("second")];
+        for (message, expected) in [
+            (
+                "document did not converge within five attempts",
+                Code::TypstCompile,
+            ),
+            (
+                "document did not converge within five attempts.",
+                Code::TypstWarning,
+            ),
+            ("unsupported element", Code::TypstWarning),
+        ] {
+            let warning = Diagnostic::typst_warning(message, &hints);
+            assert_eq!(warning.code, expected);
+            assert_eq!(warning.notes, hints);
+            assert_eq!(warning.message, message);
+            assert_eq!(warning.helps.is_empty(), expected == Code::TypstWarning);
+        }
+    }
+
+    #[test]
+    fn the_most_urgent_failure_wins_under_both_warning_policies() {
+        use super::{Class, failure_class};
+        let make = |code| Diagnostic::new(code, String::new());
+        assert_eq!(failure_class(&[], true), None);
+        let warnings = [make(Code::TypstWarning)];
+        assert_eq!(failure_class(&warnings, false), None);
+        assert_eq!(failure_class(&warnings, true), Some(Class::Content));
+        let mut mixed = warnings.to_vec();
+        for (code, class) in [
+            (Code::HtmlBlock, Class::Content),
+            (Code::DeckMissing, Class::Command),
+            (Code::ThemeAccess, Class::Environment),
+            (Code::TypstCompile, Class::Defect),
+        ] {
+            mixed.push(make(code));
+            for deny in [false, true] {
+                assert_eq!(failure_class(&mixed, deny), Some(class));
+                mixed.reverse();
+                assert_eq!(failure_class(&mixed, deny), Some(class));
+            }
+        }
+    }
+
+    #[test]
     fn only_a_unique_nearby_font_family_is_suggested() {
         let nearby = Diagnostic::unknown_family("Bank", &["Bark", "Shippori"]);
         assert_eq!(nearby.code, Code::FamilyUnknown);
