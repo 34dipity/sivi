@@ -1,0 +1,5 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::json(&diagnostics, &sources, None)"
+---
+{"deck":"../../fixtures/themes/font-digest","diagnostics":[{"code":"E0602","doc":"docs/diagnostics.md#e0602","helps":["write the digest of the file you ship, as `shasum -a 256` prints it"],"message":"the font file `fonts/JetBrainsMono-Regular.ttf` does not match the `sha256` the theme declares","notes":["the file's digest is a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f"],"severity":"error","slide":null,"spans":[]}],"format":"sivi.diagnostics","output":null,"version":1}
