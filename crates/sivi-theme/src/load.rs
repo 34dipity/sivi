@@ -28,7 +28,7 @@ use sivi_core::theme::{
 };
 use sivi_core::theme_rules::{self, BackdropFault, FollowsFault};
 use std::collections::BTreeSet;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 /// The file extensions a font file may carry.
 pub const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
@@ -36,6 +36,7 @@ pub const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
 const PAGE_NUMBER_PLACEHOLDER: &str = "{n}";
 /// The thousandths in one whole, for percentages of a page side.
 const WHOLE: i64 = 100_000;
+const CODE_TAB_WIDTHS: RangeInclusive<u8> = 1..=16;
 /// The soft shadow `shadow = true` gives an image: the ink at a fifth, reaching six points right and down.
 const SHADOW_COLOR: &str = "ink";
 const SHADOW_OPACITY: Thousandths = Thousandths(200);
@@ -793,7 +794,7 @@ fn code(
     let line_height = loader.ratio("code.line_height", section.line_height);
     let background = loader.color_ref("code.background", &section.background);
     let padding = loader.points("code.padding", &section.padding);
-    if !(1..=16).contains(&section.tab_width) {
+    if !CODE_TAB_WIDTHS.contains(&section.tab_width) {
         loader.refuse(
             "code.tab_width",
             value(
