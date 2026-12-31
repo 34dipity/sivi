@@ -476,41 +476,62 @@ pub fn hue_distance(first: u16, second: u16) -> u16 {
     apart.min(TURN.saturating_sub(apart))
 }
 
-/// How many families `hues` form, each family holding hues within `HUE_SPAN` of its first.
-#[must_use]
-pub fn hue_families(hues: &[u16]) -> usize {
-    let mut leaders: [Option<u16>; ROLES] = [None; ROLES];
-    let mut count: usize = 0;
-    for hue in hues {
-        let known = leaders
-            .iter()
-            .flatten()
-            .any(|leader| hue_distance(*leader, *hue) <= HUE_SPAN);
-        if !known {
-            if let Some(slot) = leaders.iter_mut().find(|slot| slot.is_none()) {
-                *slot = Some(*hue);
-            }
-            count = count.saturating_add(1);
-        }
+/// The first hue clockwise past the closed arc, measured from `start`.
+fn next_hue(hues: &[u16], start: u16, end: u16) -> Option<u16> {
+    let offset = TURN.saturating_sub(start);
+    hues.iter()
+        .map(|hue| turned(*hue, offset))
+        .filter(|angle| *angle > end)
+        .min()
+}
+
+/// After cutting the circle at `start`, each arc reaches furthest from the first uncovered hue.
+fn arcs_from(hues: &[u16], start: u16) -> usize {
+    let mut count = 1_usize;
+    let mut end = HUE_SPAN;
+    for _ in hues {
+        let Some(next) = next_hue(hues, start, end) else {
+            break;
+        };
+        count = count.saturating_add(1);
+        end = next.saturating_add(HUE_SPAN);
     }
     count
+}
+
+/// The fewest closed arcs of width `HUE_SPAN` that cover the hues around the circle.
+/// An arc containing the first hue can start at any measured hue up to one span before it.
+#[must_use]
+pub fn hue_families(hues: &[u16]) -> usize {
+    let Some(first) = hues.first() else {
+        return 0;
+    };
+    let anchor = turned(*first, 0);
+    let mut best = arcs_from(hues, anchor);
+    let mut cut = TURN.saturating_sub(HUE_SPAN).saturating_sub(1);
+    for _ in hues {
+        let Some(next) = next_hue(hues, anchor, cut) else {
+            break;
+        };
+        best = best.min(arcs_from(hues, turned(anchor, next)));
+        cut = next;
+    }
+    best
 }
 
 /// How many hue families the chromatic colors among `colors` form.
 #[must_use]
 pub fn hue_count(colors: &[Color]) -> Option<usize> {
-    let mut chromatic = [0; ROLES];
-    let mut found = 0;
+    let mut chromatic = alloc::vec::Vec::new();
     for color in colors {
         let lch = color::oklch(*color)?;
-        if lch.chroma >= NEUTRAL_CHROMA
-            && let Some(slot) = chromatic.get_mut(found)
-        {
-            *slot = lch.hue;
-            found = found.saturating_add(1);
+        if lch.chroma >= NEUTRAL_CHROMA {
+            chromatic.push(lch.hue);
         }
     }
-    Some(hue_families(chromatic.get(..found)?))
+    chromatic.sort_unstable();
+    chromatic.dedup();
+    Some(hue_families(&chromatic))
 }
 
 /// The color of a role at `tone` on `hue`, within the gamut.
@@ -604,47 +625,77 @@ mod proofs {
         assert!(hue_families(&[first, second, third]) <= MAX_HUES);
     }
 
-    /// Hue families count at most one per hue, one for hues within the span, and none for no hue.
-    pub(super) fn spec_families(hues: [u16; 3]) {
+    /// Each index checks one independent harmony for the seed.
+    pub(super) fn spec_harmony_at(seed: u16, index: usize) -> Option<Harmony> {
+        let harmony = *Harmony::ALL.get(index)?;
+        spec_hues(seed, harmony);
+        Some(harmony)
+    }
+
+    /// Three hues fit one arc exactly when each pair fits, and need three when no pair fits.
+    pub(super) fn spec_families(hues: [u16; 3]) -> usize {
         let count = hue_families(&hues);
         assert!(count <= hues.len());
         assert!(count >= 1);
-        if hues
-            .iter()
-            .all(|hue| hue_distance(*hue, hues[0]) <= HUE_SPAN)
-        {
-            assert_eq!(count, 1);
-        }
+        let [a, b, c] = hues;
+        let distances = [hue_distance(a, b), hue_distance(b, c), hue_distance(c, a)];
+        assert_eq!(count == 1, distances.iter().all(|gap| *gap <= HUE_SPAN));
+        assert_eq!(count == 3, distances.iter().all(|gap| *gap > HUE_SPAN));
+        assert_eq!(count, hue_families(&[b, c, a]));
+        assert_eq!(count, hue_families(&[b, a, c]));
         assert_eq!(hue_families(&[]), 0);
         assert_eq!(
             hue_distance(hues[0], hues[1]),
             hue_distance(hues[1], hues[0])
         );
         assert!(hue_distance(hues[0], hues[1]) <= TURN / 2);
+        count
     }
 
+    pub(super) const fn one_family_across_zero(hues: [u16; 3], count: usize) -> bool {
+        count == 1 && spans_zero(hues)
+    }
+
+    /// Three scalar comparisons keep the witness within the scan bound for three hues.
+    pub(super) const fn spans_zero([last, zero, end]: [u16; 3]) -> bool {
+        last == 3599 && zero == 0 && end == 299
+    }
+
+    /// A symbolic index covers every harmony without copying the arc search for each one.
+    /// Each scan visits at most three hues and checks for the end once.
     #[cfg(kani)]
     #[kani::proof]
-    #[kani::unwind(12)]
+    #[kani::unwind(4)]
     fn every_harmony_turns_within_the_circle_and_holds_at_most_three_hues() {
         let seed: u16 = kani::any();
         kani::assume(seed < TURN);
-        for harmony in Harmony::ALL {
-            spec_hues(seed, harmony);
-        }
-        kani::cover!(seed == 0, "the first hue");
-        kani::cover!(seed == TURN - 1, "the last hue");
+        let index: usize = kani::any();
+        let Some(harmony) = spec_harmony_at(seed, index) else {
+            return;
+        };
+        kani::cover!(
+            seed == 0 && harmony == Harmony::Mono,
+            "first hue and harmony"
+        );
+        kani::cover!(
+            seed == TURN - 1 && harmony == Harmony::Triadic,
+            "last hue and harmony"
+        );
     }
 
     #[cfg(kani)]
     #[kani::proof]
-    #[kani::unwind(12)]
+    #[kani::unwind(4)]
     fn hue_families_count_the_hues_a_span_apart_once() {
         let hues: [u16; 3] = [kani::any(), kani::any(), kani::any()];
         kani::assume(hues.iter().all(|hue| *hue < TURN));
-        spec_families(hues);
-        kani::cover!(hue_families(&hues) == 3, "three families");
-        kani::cover!(hue_families(&hues) == 1, "one family");
+        let count = spec_families(hues);
+        kani::cover!(count == 3, "three families");
+        kani::cover!(count == 1, "one family");
+        kani::cover!(
+            one_family_across_zero(hues, count),
+            "one family across zero at both endpoints"
+        );
     }
 }
 
@@ -1061,5 +1112,68 @@ mod tests {
     #[test]
     fn rejects_counting_four_distant_hues_as_three_families() {
         assert_eq!(hue_families(&[0, 900, 1800, 2700]), 4);
+    }
+
+    #[test]
+    fn hue_families_cover_closed_arcs_in_any_order() {
+        assert_eq!(hue_families(&[300, 0, 600]), 2);
+        assert_eq!(hue_families(&[3599, 299]), 1);
+        assert_eq!(hue_families(&[3599, 300]), 2);
+        assert_eq!(hue_families(&[u16::MAX, 735, 1035]), 1);
+        assert_eq!(hue_families(&[0, 3500, 100, 200]), 1);
+        let mut colors = [300, 0, 600, 1400, 2500, 300];
+        for _ in 0..colors.len() {
+            assert_eq!(hue_families(&colors), 4);
+            colors.rotate_left(1);
+            colors = colors.map(|angle| super::turned(angle, 101));
+        }
+        let ring: Vec<_> = (0..TURN).step_by(301).collect();
+        assert_eq!(hue_families(&ring), 11);
+    }
+
+    #[test]
+    fn closed_arcs_can_start_at_the_limit_or_closer_to_zero() {
+        assert_eq!(hue_families(&[299, 3599]), 1);
+        assert_eq!(hue_families(&[300, 3599]), 2);
+        for first in [0, 1, 3040, 3300, 3450] {
+            assert_eq!(
+                hue_families(&[first, 0, 1, 3040, 3300, 3450]),
+                2,
+                "the arcs start at 3040 and 3450, with {first} first"
+            );
+        }
+    }
+
+    #[test]
+    fn one_index_selects_each_harmony_at_both_ends_of_the_circle() {
+        let expected = [
+            Harmony::Mono,
+            Harmony::Analogous,
+            Harmony::Complementary,
+            Harmony::Split,
+            Harmony::Triadic,
+        ];
+        for seed in [0, 1, TURN - 1] {
+            for (index, harmony) in expected.into_iter().enumerate() {
+                assert_eq!(super::proofs::spec_harmony_at(seed, index), Some(harmony));
+            }
+            for index in [expected.len(), usize::MAX] {
+                assert_eq!(super::proofs::spec_harmony_at(seed, index), None);
+            }
+        }
+    }
+
+    #[test]
+    fn the_cover_witness_reaches_both_ends_of_an_arc_across_zero() {
+        let witness = [3599, 0, 299];
+        assert!(super::proofs::spans_zero(witness));
+        let count = spec_families(witness);
+        assert!(super::proofs::one_family_across_zero(witness, count));
+        for wrong in [0, 2, 3] {
+            assert!(!super::proofs::one_family_across_zero(witness, wrong));
+        }
+        for other in [[3598, 0, 299], [3599, 1, 299], [3599, 0, 300]] {
+            assert!(!super::proofs::one_family_across_zero(other, 1));
+        }
     }
 }

@@ -376,4 +376,26 @@ mod tests {
             warned[0].message
         );
     }
+
+    #[test]
+    fn every_named_color_contributes_to_the_crowd_warning() {
+        let ink = "ink = \"#000000\"";
+        let mut aliases = String::new();
+        for index in 0..10 {
+            use std::fmt::Write;
+            writeln!(aliases, "mono{index} = \"#a2576a\"").unwrap();
+        }
+        for extra in ["", aliases.as_str()] {
+            for (a, b) in [("#a45a4e", "#a2576a"), ("#a2576a", "#a45a4e")] {
+                let colors = format!(
+                    "{ink}\n{extra}swatcha = \"{a}\"\nswatchb = \"{b}\"\nswatchc = \"#9e6033\"\nswatchd = \"#518046\"\nswatche = \"#4075aa\""
+                );
+                let theme = crate::parse(&SMALL.replacen(ink, &colors, 1)).unwrap();
+                let findings = lints(&theme);
+                assert_eq!(findings.len(), 1);
+                assert_eq!(findings[0].code, Code::ManyHues);
+                assert!(findings[0].message.contains("4 hue families"));
+            }
+        }
+    }
 }

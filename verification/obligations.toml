@@ -157,7 +157,7 @@ verifier = "kani"
 source = "crates/sivi-core/src/palette_rules.rs"
 harnesses = [
   { name = "proofs::every_harmony_turns_within_the_circle_and_holds_at_most_three_hues", covers = 2, contract = "the hues of a harmony lie within the turn, start at the seed, read as the harmony says, and form at most three families", input_domain = "every hue in tenths of a degree and every harmony", bound = "complete" },
-  { name = "proofs::hue_families_count_the_hues_a_span_apart_once", covers = 2, contract = "three hues form at most three families and at least one, one family when every hue lies within the span of the first, and the distance between hues is symmetric and at most half a turn", input_domain = "every triple of hues in tenths of a degree", bound = "three hues" },
+  { name = "proofs::hue_families_count_the_hues_a_span_apart_once", covers = 3, contract = "three hues require the minimum number of closed arcs of 30 degrees in every order, and the distance between hues is symmetric and at most half a turn", input_domain = "every triple of hues in tenths of a degree", bound = "three hues" },
 ]
 
 [[obligation]]
