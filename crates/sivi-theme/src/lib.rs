@@ -1678,6 +1678,26 @@ text = "body""#,
     }
 
     #[test]
+    fn the_origin_of_each_decoration_field_survives_replacement() {
+        use sivi_core::span::Source;
+        let mut rows = Vec::new();
+        let text = "schema = 1\nextends = 'plain'\n[[masters.title.decor]]\nkind = 'page_number'\nregion = { x = '796pt', y = '496pt', width = '110pt', height = '24pt' }\ntext = 'meta'\nalign = 'right'\nformat = '海 {n}'\n";
+        super::inspect(text, Some(&mut rows)).unwrap();
+        let find = |path: &str| rows.iter().find(|row| row.path == path);
+        let field = find("masters.title.decor[0].format");
+        assert_eq!(field.map(|row| row.span.source), Some(Source::Theme));
+        let field = field.unwrap();
+        assert_eq!(field.value.as_str(), Some("海 {n}"));
+        assert_eq!(field.span.start, LineColumn::new(8, 10));
+        assert_eq!(field.span.end, LineColumn::new(8, 18));
+        assert!(find("masters.title.decor[1].field").is_none());
+        let inherited = find("masters.section.decor[0].region.height").unwrap();
+        assert_eq!(inherited.span.source, Source::ParentTheme("plain"));
+        assert_eq!(inherited.value.as_str(), Some("24pt"));
+        assert!(find("lists.bullets").unwrap().value.is_array());
+    }
+
+    #[test]
     fn a_child_overrides_one_color_without_changing_any_other_setting() {
         let accent = "#173e72";
         let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");

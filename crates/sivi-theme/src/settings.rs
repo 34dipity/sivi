@@ -43,6 +43,17 @@ impl Locations<'_> {
             }
             return Ok(());
         }
+        if let Some(items) = item.get_ref().as_array()
+            && items
+                .iter()
+                .any(|element| element.get_ref().as_table().is_some())
+        {
+            for (index, child) in items.iter().enumerate() {
+                let key = format!("{path}[{index}]");
+                self.visit((&key, child), inherited, rows)?;
+            }
+            return Ok(());
+        }
         let span = if inherited {
             match self.inherited(path) {
                 Some(span) => span,
