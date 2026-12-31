@@ -11,4 +11,4 @@ warning[W0107]: East Asian text in a deck whose `lang` is `en`
   = note: slide 1
   = help: set `lang: ja`, `lang: zh`, or `lang: ko` in the head so line breaking follows the script
 
-warning: 1 warnings emitted
+warning: 1 warning emitted
