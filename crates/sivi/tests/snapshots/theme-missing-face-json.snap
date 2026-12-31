@@ -1,0 +1,5 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::json(&diagnostics, &sources, None)"
+---
+{"deck":"../../fixtures/themes/missing-face","diagnostics":[{"code":"E0510","doc":"docs/diagnostics.md#e0510","helps":["add a font file with that face under `[[fonts]]`, or set the style to a face the fonts provide"],"message":"no font provides `BIZ UDPGothic` at weight 300 upright, which `text.body` needs","notes":[],"severity":"error","slide":null,"spans":[]}],"format":"sivi.diagnostics","output":null,"version":1}
