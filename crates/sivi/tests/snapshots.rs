@@ -1,5 +1,8 @@
 //! Every fixture's diagnostics, rendered for a person and as the JSON document, held to their snapshots.
 
+#[cfg(test)]
+pub mod diagnostic_examples;
+
 use sivi::build::{Outcome, Request, Sink, run};
 use sivi::render::{self, Sources};
 use sivi::themes::{self, Choice};
