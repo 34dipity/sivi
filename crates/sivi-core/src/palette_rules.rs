@@ -476,24 +476,47 @@ pub fn hue_distance(first: u16, second: u16) -> u16 {
     apart.min(TURN.saturating_sub(apart))
 }
 
-/// How many families `hues` form, each family holding hues within `HUE_SPAN` of its first.
-#[must_use]
-pub fn hue_families(hues: &[u16]) -> usize {
-    let mut leaders: [Option<u16>; ROLES] = [None; ROLES];
-    let mut count: usize = 0;
-    for hue in hues {
-        let known = leaders
-            .iter()
-            .flatten()
-            .any(|leader| hue_distance(*leader, *hue) <= HUE_SPAN);
-        if !known {
-            if let Some(slot) = leaders.iter_mut().find(|slot| slot.is_none()) {
-                *slot = Some(*hue);
-            }
-            count = count.saturating_add(1);
-        }
+/// The first hue clockwise past the closed arc, measured from `start`.
+fn next_hue(hues: &[u16], start: u16, end: u16) -> Option<u16> {
+    let offset = TURN.saturating_sub(start);
+    hues.iter()
+        .map(|hue| turned(*hue, offset))
+        .filter(|angle| *angle > end)
+        .min()
+}
+
+/// After cutting the circle at `start`, each arc reaches furthest from the first uncovered hue.
+fn arcs_from(hues: &[u16], start: u16) -> usize {
+    let mut count = 1_usize;
+    let mut end = HUE_SPAN;
+    for _ in hues {
+        let Some(next) = next_hue(hues, start, end) else {
+            break;
+        };
+        count = count.saturating_add(1);
+        end = next.saturating_add(HUE_SPAN);
     }
     count
+}
+
+/// The fewest closed arcs of width `HUE_SPAN` that cover the hues around the circle.
+/// An arc containing the first hue can start at any measured hue up to one span before it.
+#[must_use]
+pub fn hue_families(hues: &[u16]) -> usize {
+    let Some(first) = hues.first() else {
+        return 0;
+    };
+    let anchor = turned(*first, 0);
+    let mut best = arcs_from(hues, anchor);
+    let mut cut = TURN.saturating_sub(HUE_SPAN).saturating_sub(1);
+    for _ in hues {
+        let Some(next) = next_hue(hues, anchor, cut) else {
+            break;
+        };
+        best = best.min(arcs_from(hues, turned(anchor, next)));
+        cut = next;
+    }
+    best
 }
 
 /// How many hue families the chromatic colors among `colors` form.
@@ -604,17 +627,17 @@ mod proofs {
         assert!(hue_families(&[first, second, third]) <= MAX_HUES);
     }
 
-    /// Hue families count at most one per hue, one for hues within the span, and none for no hue.
+    /// Three hues fit one arc exactly when each pair fits, and need three when no pair fits.
     pub(super) fn spec_families(hues: [u16; 3]) {
         let count = hue_families(&hues);
         assert!(count <= hues.len());
         assert!(count >= 1);
-        if hues
-            .iter()
-            .all(|hue| hue_distance(*hue, hues[0]) <= HUE_SPAN)
-        {
-            assert_eq!(count, 1);
-        }
+        let [a, b, c] = hues;
+        let distances = [hue_distance(a, b), hue_distance(b, c), hue_distance(c, a)];
+        assert_eq!(count == 1, distances.iter().all(|gap| *gap <= HUE_SPAN));
+        assert_eq!(count == 3, distances.iter().all(|gap| *gap > HUE_SPAN));
+        assert_eq!(count, hue_families(&[b, c, a]));
+        assert_eq!(count, hue_families(&[b, a, c]));
         assert_eq!(hue_families(&[]), 0);
         assert_eq!(
             hue_distance(hues[0], hues[1]),
@@ -645,6 +668,10 @@ mod proofs {
         spec_families(hues);
         kani::cover!(hue_families(&hues) == 3, "three families");
         kani::cover!(hue_families(&hues) == 1, "one family");
+        kani::cover!(
+            hues == [3599, 0, 299],
+            "one family across zero at both endpoints"
+        );
     }
 }
 
@@ -1061,5 +1088,22 @@ mod tests {
     #[test]
     fn rejects_counting_four_distant_hues_as_three_families() {
         assert_eq!(hue_families(&[0, 900, 1800, 2700]), 4);
+    }
+
+    #[test]
+    fn hue_families_cover_closed_arcs_in_any_order() {
+        assert_eq!(hue_families(&[300, 0, 600]), 2);
+        assert_eq!(hue_families(&[3599, 299]), 1);
+        assert_eq!(hue_families(&[3599, 300]), 2);
+        assert_eq!(hue_families(&[u16::MAX, 735, 1035]), 1);
+        assert_eq!(hue_families(&[0, 3500, 100, 200]), 1);
+        let mut colors = [300, 0, 600, 1400, 2500, 300];
+        for _ in 0..colors.len() {
+            assert_eq!(hue_families(&colors), 4);
+            colors.rotate_left(1);
+            colors = colors.map(|angle| super::turned(angle, 101));
+        }
+        let ring: Vec<_> = (0..TURN).step_by(301).collect();
+        assert_eq!(hue_families(&ring), 11);
     }
 }
