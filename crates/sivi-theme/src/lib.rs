@@ -1272,4 +1272,39 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn standalone_styles_can_choose_a_font_or_use_the_theme_default() {
+        let line = r#"font = "BIZ UDPGothic""#;
+        let local = PLAIN.replace("[typography]", "[typography]\nfont = \"Shippori Mincho\"");
+        let expected = parse(PLAIN).unwrap();
+        let actual = parse(&local);
+        assert!(actual.is_ok());
+        assert_eq!(actual.unwrap(), expected);
+        let missing = PLAIN.replace("[text.body]\nfont = \"BIZ UDPGothic\"\n", "[text.body]\n");
+        assert_ne!(PLAIN, missing);
+        let errors = parse(&missing).unwrap_err();
+        assert_eq!(errors[0].code, Code::ThemeSchema);
+        assert!(errors[0].primary.is_some());
+        let declared = missing.replace("[typography]", "[typography]\nfont = \"Shippori Mincho\"");
+        let explicit = PLAIN.replace(
+            &format!("[text.body]\n{line}"),
+            "[text.body]\nfont = \"Shippori Mincho\"",
+        );
+        assert_eq!(parse(&declared).unwrap(), parse(&explicit).unwrap());
+        let many = missing.replace(
+            "[typography]",
+            "[typography]\nfont = [\"Montserrat\", \"BIZ UDPGothic\"]",
+        );
+        let text = parse(&many).unwrap();
+        let style = text.text_style(&StyleName::new("body").unwrap()).unwrap();
+        assert_eq!(style.font.to_string(), "Montserrat, BIZ UDPGothic");
+        for bad in ["[]", "123", "\"\""] {
+            let source = local.replace("\"Shippori Mincho\"", bad);
+            let errors = parse(&source).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let start = errors[0].primary.as_ref().unwrap().span.start;
+            assert_eq!(start, LineColumn::new(22, 8));
+        }
+    }
 }

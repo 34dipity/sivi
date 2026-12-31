@@ -1630,15 +1630,28 @@ fn text_styles(
     min_size: Option<Length>,
     inherited: Option<&FontSpec>,
 ) -> Vec<(StyleName, TextStyle)> {
-    let default = inherited.and_then(|font| loader.stack("typography.font", font));
+    let selected = inherited.or(file.typography.font.as_ref());
+    let default = selected.and_then(|font| loader.stack("typography.font", font));
     let mut styles = Vec::new();
     for (name, section) in &file.text {
         let path = format!("text.{name}");
         let (named, style) = loader.named("text", name, |reader| {
-            let font = if inherited.is_some() {
+            let font = if inherited.is_none()
+                && let Some(spec) = &section.font
+            {
+                reader.stack(&format!("{path}.font"), spec)
+            } else if selected.is_some() {
                 default.clone()
             } else {
-                reader.stack(&format!("{path}.font"), &section.font)
+                reader.refuse(
+                    &format!("{path}.font"),
+                    Fault {
+                        code: Code::ThemeSchema,
+                        message: format!("the text style `{name}` has no font"),
+                        help: "set `font` in the style or set `typography.font` for the theme",
+                    },
+                );
+                None
             };
             (
                 reader.style_name(&path, name),

@@ -78,6 +78,7 @@ pub struct PageSection {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TypographySection {
+    pub font: Option<FontSpec>,
     pub min_size: String,
     pub paragraph_gap: String,
     #[serde(default)]
@@ -106,7 +107,7 @@ impl FontSpec {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextSection {
-    pub font: FontSpec,
+    pub font: Option<FontSpec>,
     pub size: String,
     pub weight: u16,
     pub color: String,
