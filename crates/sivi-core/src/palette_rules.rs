@@ -652,6 +652,11 @@ mod proofs {
         count
     }
 
+    /// Three scalar comparisons keep the witness within the scan bound for three hues.
+    pub(super) fn spans_zero([last, zero, end]: [u16; 3]) -> bool {
+        last == 3599 && zero == 0 && end == 299
+    }
+
     /// A symbolic index covers every harmony without copying the arc search for each one.
     /// Each scan visits at most three hues and checks for the end once.
     #[cfg(kani)]
@@ -683,10 +688,7 @@ mod proofs {
         let count = spec_families(hues);
         kani::cover!(count == 3, "three families");
         kani::cover!(count == 1, "one family");
-        kani::cover!(
-            hues == [3599, 0, 299],
-            "one family across zero at both endpoints"
-        );
+        kani::cover!(spans_zero(hues), "one family across zero at both endpoints");
     }
 }
 
@@ -1151,6 +1153,16 @@ mod tests {
             for index in [expected.len(), usize::MAX] {
                 assert_eq!(super::proofs::spec_harmony_at(seed, index), None);
             }
+        }
+    }
+
+    #[test]
+    fn the_cover_witness_reaches_both_ends_of_an_arc_across_zero() {
+        let witness = [3599, 0, 299];
+        assert!(super::proofs::spans_zero(witness));
+        assert_eq!(spec_families(witness), 1);
+        for other in [[3598, 0, 299], [3599, 1, 299], [3599, 0, 300]] {
+            assert!(!super::proofs::spans_zero(other));
         }
     }
 }
