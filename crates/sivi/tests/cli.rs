@@ -500,6 +500,9 @@ fn a_ninth_slot_stops_the_theme_before_the_binder_sees_the_deck() {
 fn the_schema_and_theme_check_agree_on_the_range_of_slot_limits() {
     let schema: serde_json::Value =
         serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let slots = &schema["definitions"]["master"]["properties"]["slots"];
+    assert_eq!(slots["minProperties"], 1);
+    assert_eq!(slots["maxProperties"], sivi_core::slot_rules::MAX_SLOTS);
     let slot = &schema["definitions"]["slot"];
     let properties = &slot["properties"];
     assert_eq!(slot["additionalProperties"], false);
