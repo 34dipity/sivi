@@ -1,0 +1,5 @@
+schema = 1
+extends = "plain"
+
+[masters.blank.slots.body]
+region = { x = "124pt", y = "85pt", width = "686pt", height = "320pt" }

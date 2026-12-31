@@ -30,8 +30,8 @@ accent = "#173e72"
 
 Set `extends` before the first table to `plain`, `blank`, `editorial`, or `studio`.
 A path or an unknown name triggers [E0514](../diagnostics.md#e0514).
-A child theme accepts the optional `palette`, `colors`, `typography`, and `text` tables alongside `schema` and `extends`.
-The child inherits the parent's fonts, masters, and other settings.
+A child theme accepts the optional `palette`, `colors`, `typography`, `text`, and `masters` tables alongside `schema` and `extends`.
+The child inherits any settings it leaves out.
 A [palette](#fonts-and-colors) in the child replaces the inherited colors for the roles it defines.
 A color under `colors` in the child takes precedence over both the palette and the parent.
 
@@ -84,6 +84,51 @@ The loader looks for the font in the child style, then in the child's `typograph
 If the parent has no style of that name, set `size`, `weight`, `color`, and `line_height`.
 Also supply `font` in the style or set `typography.font` in the child.
 If a required setting is missing, [E0502](../diagnostics.md#e0502) points to the style name.
+
+## Overriding a master or slot
+
+To move the body of a blank slide, set only its region.
+The slot keeps the text style and the list of accepted blocks from `plain`.
+
+```toml
+schema = 1
+extends = "plain"
+
+[masters.blank.slots.body]
+region = { x = "124pt", y = "85pt", width = "686pt", height = "320pt" }
+```
+
+The loader matches masters and [slots](#slots) by name.
+An inherited entry keeps its position.
+The loader appends new entries in the order the child declares them.
+A new slot needs `binds`, `region`, and `text`.
+After all changes, a theme needs at least one master, and each master needs one to eight slots.
+If a ninth slot remains, [E0110](../diagnostics.md#e0110) points to its name.
+
+Provide all four measurements when you replace a `region`.
+An `image` table replaces all the image settings for the slot.
+For example, setting `image = { fit = "contain" }` removes an inherited shadow.
+The `decor` array replaces the entire list of [decorations](#decor).
+
+Use `"none"` to remove an inherited slot, master, decoration list, or optional slot field.
+For example, the following child removes the `statement` master, the title slot in `bullets`, and the limit on list depth in its body.
+
+```toml
+schema = 1
+extends = "plain"
+
+[masters]
+statement = "none"
+
+[masters.bullets.slots]
+title = "none"
+
+[masters.bullets.slots.body]
+max_depth = "none"
+```
+
+Removing a declaration that the parent lacks triggers [E0502](../diagnostics.md#e0502).
+If two slots overlap after a change, the diagnostic can point to both the change and the inherited region.
 
 ## Units and names
 

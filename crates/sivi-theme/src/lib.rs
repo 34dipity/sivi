@@ -5,6 +5,7 @@
 pub mod catalog;
 pub mod design;
 pub mod faces;
+mod inheritance;
 pub mod load;
 mod locations;
 pub mod schema;
@@ -28,7 +29,14 @@ struct Declaration<'src> {
     value: &'src Spanned<DeValue<'src>>,
 }
 
+struct MasterSources<'src> {
+    original: Option<Spanned<DeValue<'src>>>,
+    parent: &'static str,
+    lines: LineStarts,
+    resolved: DeTable<'src>,
+}
 struct Locations<'src> {
+    masters: Option<&'src MasterSources<'src>>,
     declaration: Option<Declaration<'src>>,
     lines: &'src LineStarts,
     table: &'src DeTable<'src>,
@@ -100,12 +108,16 @@ fn toml_error(lines: &LineStarts, code: Code, error: &toml::de::Error) -> Diagno
     ))
 }
 
-struct Layers {
+struct Layers<'src> {
+    masters: Option<MasterSources<'src>>,
     file: schema::ThemeFile,
     child: Option<schema::ChildTheme>,
     fonts: FontLocations,
 }
-fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Vec<Diagnostic>> {
+fn layers<'src>(
+    table: &Spanned<DeTable<'src>>,
+    lines: &LineStarts,
+) -> Result<Layers<'src>, Vec<Diagnostic>> {
     let schema_error = |error| vec![toml_error(lines, Code::ThemeSchema, &error)];
     let source = Locations::new(lines, table.get_ref());
     let input = table.clone().into_deserializer();
@@ -115,6 +127,7 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
         return Ok(Layers {
             file,
             child: None,
+            masters: None,
             fonts,
         });
     };
@@ -141,7 +154,22 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
             .note(error.to_string()),
         )
     };
-    let root = DeTable::parse(base.text).map_err(broken)?;
+    let mut root = DeTable::parse(base.text).map_err(broken)?;
+    let mut original = None;
+    if !child.masters.is_empty()
+        && let Some(changes) = table.get_ref().get("masters")
+        && let Some(masters) = root.get_mut().get_mut("masters")
+    {
+        original = Some(masters.clone());
+        MasterSources::merge(masters, changes).map_err(|range| {
+            let error = Diagnostic::new(
+                Code::ThemeSchema,
+                String::from("the parent does not declare the setting marked for removal"),
+            )
+            .help(String::from("check the name or omit the removal"));
+            vec![lines.locate(error, Some(range))]
+        })?;
+    }
     let mut file =
         schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
     let starts = LineStarts::new(base.text);
@@ -154,6 +182,12 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
     );
     Ok(Layers {
         file,
+        masters: Some(MasterSources {
+            original,
+            parent: base.name,
+            lines: starts,
+            resolved: root.into_inner(),
+        }),
         child: Some(child),
         fonts,
     })
@@ -233,7 +267,12 @@ pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Di
     let lines = LineStarts::new(text);
     let table =
         DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
-    let Layers { file, child, fonts } = layers(&table, &lines)?;
+    let Layers {
+        file,
+        child,
+        fonts,
+        masters,
+    } = layers(&table, &lines)?;
     let version = child.as_ref().map_or(file.schema, |over| over.schema);
     if version != schema::SCHEMA {
         let diagnostic = Diagnostic::new(
@@ -244,7 +283,8 @@ pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Di
         let range = table.get_ref().get("schema").map(Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
-    let locations = Locations::new(&lines, table.get_ref());
+    let mut locations = Locations::new(&lines, table.get_ref());
+    locations.masters = masters.as_ref();
     let theme = load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
         sivi_core::diagnostic::sort_by_position(&mut errors);
         errors
@@ -1263,6 +1303,337 @@ mod tests {
                 LineColumn::new(line, column)
             );
         }
+    }
+
+    #[test]
+    fn a_child_changes_one_region_and_keeps_every_other_slot_setting() {
+        let child = r#"schema = 1
+extends = "plain"
+
+[masters.blank.slots.body]
+region = { x = "124pt", y = "85pt", width = "686pt", height = "320pt" }
+"#;
+        let old = "[masters.blank.slots.body]\nbinds = \"flow\"\naccepts = [\"paragraph\", \"list\", \"table\", \"image\", \"code\", \"quote\"]\n";
+        let original = r#"region = { x = "60pt", y = "40pt", width = "840pt", height = "440pt" }"#;
+        let value = child.lines().last().unwrap();
+        let standalone = PLAIN.replace(&format!("{old}{original}"), &format!("{old}{value}"));
+        assert_ne!(standalone, PLAIN);
+        let found = parse(child);
+        assert!(found.is_ok());
+        assert_eq!(found.unwrap(), parse(&standalone).unwrap());
+    }
+
+    #[test]
+    fn a_child_removes_masters_slots_and_optional_settings_in_document_order() {
+        let src = r#"schema = 1
+extends = "plain"
+[masters]
+statement = "none"
+[masters.bullets]
+decor = "none"
+[masters.bullets.slots]
+title = "none"
+[masters.bullets.slots.zebra]
+binds = "title"
+text = "display"
+region = { x = "60pt", y = "40pt", width = "300pt", height = "100pt" }
+[masters.bullets.slots.body]
+max_depth = "none"
+[masters.bullets.slots.apple]
+binds = "subtitle"
+text = "caption"
+region = { x = "400pt", y = "40pt", width = "300pt", height = "100pt" }
+[masters.appended.slots.custom]
+binds = "title"
+text = "display"
+region = { x = "60pt", y = "40pt", width = "300pt", height = "100pt" }
+"#;
+        let found = parse(src);
+        assert!(found.is_ok());
+        let theme = found.unwrap();
+        assert!(
+            theme
+                .master(&Identifier::new("statement").unwrap())
+                .is_none()
+        );
+        assert_eq!(theme.masters.len(), MASTERS);
+        assert_eq!(theme.masters.last().unwrap().name.as_str(), "appended");
+        let bullets = theme.master(&Identifier::new("bullets").unwrap()).unwrap();
+        assert_eq!(bullets.decor, []);
+        let names: Vec<_> = bullets
+            .slots
+            .iter()
+            .map(|slot| slot.name.as_str())
+            .collect();
+        assert_eq!(names, ["body", "zebra", "apple"]);
+        assert_eq!(bullets.slots[0].capacity.depth, None);
+    }
+
+    #[test]
+    fn a_child_cannot_clear_a_setting_the_parent_did_not_supply() {
+        let child = r#"schema = 1
+extends = "plain"
+[masters.grid-2.slots.left]
+follows = "none"
+"#;
+        let problems = parse(child).unwrap_err();
+        assert_eq!(problems[0].code, Code::ThemeSchema);
+        let span = problems[0].primary.as_ref().unwrap().span;
+        assert_eq!(span.start.line, 4);
+        assert_eq!(span.start.column, 11);
+    }
+
+    #[test]
+    fn an_overlap_points_to_the_changed_region_and_the_other_region_in_the_parent() {
+        use sivi_core::span::Source;
+        let child = r#"schema = 1
+extends = "plain"
+[masters.bullets.slots.title]
+region = { x = "180pt", y = "120pt", width = "420pt", height = "80pt" }
+"#;
+        let errors = parse(child).unwrap_err();
+        let fault = errors
+            .iter()
+            .find(|d| d.code == Code::RegionOverlap)
+            .unwrap();
+        let primary = fault.primary.as_ref().unwrap();
+        assert_eq!(primary.span.start, LineColumn::new(4, 10));
+        assert_eq!(primary.span.source, Source::Theme);
+        let other = &fault.secondary[0];
+        assert_eq!(other.span.source, Source::ParentTheme("plain"));
+        assert_eq!(other.text, "masters.bullets.slots.body.region");
+        assert_eq!(other.span.start, LineColumn::new(208, 10));
+    }
+
+    #[test]
+    fn a_child_can_see_both_sources_of_a_binding_conflict() {
+        use sivi_core::span::Source;
+        for (slot, setting, other) in [
+            (
+                "title.slots.title",
+                r#"binds = "subtitle""#,
+                "title.slots.subtitle.binds",
+            ),
+            (
+                "title.slots.subtitle",
+                r#"binds = "title""#,
+                "title.slots.title.binds",
+            ),
+            (
+                "comparison.slots.left",
+                r#"binds = "flow""#,
+                "comparison.slots.left.section",
+            ),
+            (
+                "comparison.slots.left",
+                r#"section = "none""#,
+                "comparison.slots.left.binds",
+            ),
+            (
+                "image-full.slots.backdrop",
+                "max_blocks = 2",
+                "image-full.slots.backdrop.layer",
+            ),
+        ] {
+            let child = format!("schema = 1\nextends = \"plain\"\n[masters.{slot}]\n{setting}\n");
+            let errors = parse(&child).unwrap_err();
+            let code = if slot.starts_with("comparison.") {
+                Code::ThemeValue
+            } else {
+                Code::BindingConflict
+            };
+            let fault = errors.iter().find(|d| d.code == code).unwrap();
+            let primary = fault.primary.as_ref().unwrap();
+            assert_eq!(primary.span.start.line, 4, "{slot}");
+            let label = &fault.secondary[0];
+            assert_eq!(label.span.source, Source::ParentTheme("plain"));
+            assert_eq!(label.text, format!("masters.{other}"));
+        }
+    }
+
+    #[test]
+    fn a_broken_chain_names_the_changed_slot_and_an_inherited_link() {
+        use sivi_core::span::Source;
+        for (setting, actual) in [
+            (r#"figure = "none""#, "masters.figure.slots.figure"),
+            (
+                r#"figure.follows = "caption""#,
+                "masters.figure.slots.figure.follows",
+            ),
+        ] {
+            let child =
+                format!("schema = 1\nextends = \"plain\"\n[masters.figure.slots]\n{setting}\n");
+            let errors = parse(&child).unwrap_err();
+            let fault = errors
+                .iter()
+                .find(|d| d.code == Code::BindingConflict)
+                .unwrap();
+            let primary = fault.primary.as_ref().unwrap();
+            assert_eq!(primary.span.start.line, 4, "{setting}");
+            assert_eq!(primary.text, actual);
+            let label = &fault.secondary[0];
+            assert_eq!(label.span.source, Source::ParentTheme("plain"));
+            assert_eq!(label.text, "masters.figure.slots.caption.follows");
+        }
+    }
+
+    #[test]
+    fn bringing_a_backdrop_to_the_front_cites_the_layer_and_the_title_region() {
+        use sivi_core::span::Source;
+        for setting in ["none", "front"] {
+            let child = format!(
+                "schema = 1\nextends = \"plain\"\n[masters.hero.slots.backdrop]\nlayer = \"{setting}\"\n"
+            );
+            let errors = parse(&child).unwrap_err();
+            let fault = errors
+                .iter()
+                .find(|d| d.code == Code::RegionOverlap)
+                .unwrap();
+            let changed = fault.primary.as_ref().unwrap();
+            assert_eq!(changed.span.start, LineColumn::new(4, 9));
+            assert_eq!(changed.text, "masters.hero.slots.backdrop.layer");
+            assert_eq!(fault.secondary[0].span.source, Source::ParentTheme("plain"));
+            assert_eq!(fault.secondary[0].text, "masters.hero.slots.title.region");
+        }
+    }
+
+    #[test]
+    fn a_gap_in_section_numbers_locates_the_removal_or_renumbering() {
+        use sivi_core::span::Source;
+        for (setting, changed, other) in [
+            (r#"left = "none""#, "left", "right"),
+            ("left.section = 2", "left.section", "right"),
+            ("right.section = 1", "right.section", "left"),
+        ] {
+            let child =
+                format!("schema = 1\nextends = \"plain\"\n[masters.comparison.slots]\n{setting}\n");
+            let errors = parse(&child).unwrap_err();
+            let fault = errors
+                .iter()
+                .find(|d| d.code == Code::BindingConflict)
+                .unwrap();
+            let primary = fault.primary.as_ref().unwrap();
+            assert_eq!(primary.span.start.line, 4, "{setting}");
+            assert_eq!(primary.text, format!("masters.comparison.slots.{changed}"));
+            let label = &fault.secondary[0];
+            assert_eq!(label.span.source, Source::ParentTheme("plain"));
+            assert_eq!(
+                label.text,
+                format!("masters.comparison.slots.{other}.section")
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_slot_removal_marks_the_value_that_emptied_the_master() {
+        let child = r#"schema = 1
+extends = "plain"
+[masters.bullets.slots]
+body = "none"
+title = "none"
+"#;
+        let errors = parse(child).unwrap_err();
+        let fault = errors
+            .iter()
+            .find(|d| d.code == Code::NoMasterOrSlot)
+            .unwrap();
+        let primary = fault.primary.as_ref().unwrap();
+        assert_eq!(primary.span.start, LineColumn::new(5, 9));
+        assert_eq!(primary.span.end, LineColumn::new(5, 14));
+    }
+
+    #[test]
+    fn the_slot_limit_counts_inherited_and_added_slots_after_removals() {
+        use std::fmt::Write as _;
+        let start = "schema = 1\nextends = \"plain\"\n[masters.bullets.slots]\n";
+        let extra = |count| {
+            let mut slots = String::new();
+            for i in 0..count {
+                writeln!(
+                    slots,
+                    r#"[masters.bullets.slots.box-{i}]
+binds = "flow"
+accepts = ["paragraph"]
+region = {{ x = "{}pt", y = "485pt", width = "70pt", height = "20pt" }}
+text = "body""#,
+                    60 + i * 90
+                )
+                .unwrap();
+            }
+            slots
+        };
+        for (removed, n) in [
+            ("", 6),
+            ("title = \"none\"\n", 7),
+            ("title = \"none\"\nbody = \"none\"\n", 8),
+        ] {
+            let full = format!("{start}{removed}{}", extra(n));
+            let theme = parse(&full).unwrap();
+            assert_eq!(
+                theme
+                    .master(&Identifier::new("bullets").unwrap())
+                    .unwrap()
+                    .slots
+                    .len(),
+                8
+            );
+            let too_many = format!("{start}{removed}{}", extra(n + 1));
+            let errors = parse(&too_many).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, Code::LimitExceeded);
+            let span = errors[0].primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(full.lines().count() + 1, 24));
+        }
+    }
+
+    #[test]
+    fn the_child_replaces_an_entire_image_style_and_requires_a_whole_region() {
+        let child = "schema = 1\nextends = \"plain\"\n[masters.image-left.slots.picture]\n";
+        let replacement = r#"image = { fit = "contain" }"#;
+        let inherited = r#"image = { fit = "cover", radius = "16pt", shadow = true }"#;
+        let standalone = PLAIN.replacen(inherited, replacement, 1);
+        assert_ne!(standalone, PLAIN);
+        assert_eq!(
+            parse(&format!("{child}{replacement}")).unwrap(),
+            parse(&standalone).unwrap()
+        );
+        for bad in [
+            "region = { width = \"400pt\" }",
+            "region = 12",
+            "TYPO = true",
+            "required = 1",
+            "image = { clip = true }",
+            "max_blocks = false",
+        ] {
+            let errors = parse(&format!("{child}{bad}")).unwrap_err();
+            let error = errors.iter().find(|d| d.code == Code::ThemeSchema).unwrap();
+            let span = error.primary.as_ref().unwrap().span;
+            assert_eq!(span.start.line, 4, "{bad}");
+            assert!(span.end.column <= bad.len(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_copy_of_an_inherited_master_cites_both_declarations() {
+        use sivi_core::span::Source;
+        let start = PLAIN.find("[masters.section.slots.title]").unwrap();
+        let end = PLAIN.find("[masters.bullets.slots.title]").unwrap();
+        let copy = PLAIN
+            .get(start..end)
+            .unwrap()
+            .replace("masters.section.", "masters.dupe.");
+        let child = format!("schema = 1\nextends = \"plain\"\n{copy}");
+        let errors = parse(&child).unwrap_err();
+        let fault = errors
+            .iter()
+            .find(|d| d.code == Code::BindingConflict)
+            .unwrap();
+        assert_eq!(fault.primary.as_ref().unwrap().span.start.line, 3);
+        assert_eq!(fault.secondary.len(), 1);
+        let other = &fault.secondary[0];
+        assert_eq!(other.text, "masters.section");
+        assert_eq!(other.span.source, Source::ParentTheme("plain"));
+        assert_eq!(other.span.start.line, 184);
     }
 
     #[test]

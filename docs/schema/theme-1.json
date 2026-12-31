@@ -6,8 +6,11 @@
   "required": ["schema"],
   "if": { "required": ["extends"] },
   "then": {
-    "propertyNames": { "enum": ["schema", "extends", "palette", "colors", "typography", "text"] },
+    "propertyNames": { "enum": ["schema", "extends", "palette", "colors", "typography", "text", "masters"] },
     "properties": {
+      "masters": {
+        "additionalProperties": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/masterPatch" }] }
+      },
       "typography": { "propertyNames": { "enum": ["font"] } },
       "text": {
         "properties": {
@@ -38,6 +41,10 @@
   "else": {
     "required": ["theme", "page", "typography", "text", "inline", "lists", "code", "tables", "quotes", "masters"],
     "properties": {
+      "masters": {
+        "minProperties": 1,
+        "additionalProperties": { "$ref": "#/definitions/master" }
+      },
       "typography": { "required": ["min_size", "paragraph_gap"] },
       "text": {
         "additionalProperties": {
@@ -128,6 +135,36 @@
         "color": { "$ref": "#/definitions/styleName" },
         "line_height": { "type": "number", "minimum": 0 },
         "align": { "oneOf": [{ "$ref": "#/definitions/align" }, { "const": "none" }] }
+      }
+    },
+    "masterPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "slots": {
+          "type": "object",
+          "additionalProperties": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slotPatch" }] }
+        },
+        "decor": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/master/properties/decor" }] }
+      }
+    },
+    "slotPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "binds": { "$ref": "#/definitions/slot/properties/binds" },
+        "section": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/section" }] },
+        "accepts": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/accepts" }] },
+        "required": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/required" }] },
+        "follows": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/follows" }] },
+        "region": { "$ref": "#/definitions/slot/properties/region" },
+        "text": { "$ref": "#/definitions/slot/properties/text" },
+        "valign": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/valign" }] },
+        "align": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/align" }] },
+        "max_blocks": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/max_blocks" }] },
+        "max_depth": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/max_depth" }] },
+        "layer": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/layer" }] },
+        "image": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/image" }] }
       }
     },
     "slot": {
@@ -336,10 +373,6 @@
         }
       }
     },
-    "masters": {
-      "type": "object",
-      "minProperties": 1,
-      "additionalProperties": { "$ref": "#/definitions/master" }
-    }
+    "masters": { "type": "object" }
   }
 }

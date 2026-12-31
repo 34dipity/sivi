@@ -21,6 +21,8 @@ pub(crate) struct ChildTheme {
     pub(crate) typography: ChildTypography,
     #[serde(default)]
     pub(crate) text: BTreeMap<String, ChildTextStyle>,
+    #[serde(default)]
+    pub(crate) masters: toml::Table,
 }
 
 #[derive(Debug, Deserialize)]

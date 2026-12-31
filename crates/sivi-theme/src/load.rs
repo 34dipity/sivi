@@ -103,7 +103,7 @@ impl Loader<'_> {
         let decoded = self
             .locations
             .as_ref()
-            .and_then(|source| source.value(path))
+            .and_then(|source| source.resolved(path))
             .map_or_else(
                 || raw.clone().try_into(),
                 |value| T::deserialize(value.clone().into_deserializer()),
@@ -122,10 +122,53 @@ impl Loader<'_> {
         }
     }
 
+    fn has_parent(&self) -> bool {
+        self.locations
+            .as_ref()
+            .is_some_and(|source| source.masters.is_some())
+    }
+
+    fn related(&mut self, path: &str, other: &str, fault: Fault) {
+        if let Some(source) = &self.locations
+            && source.masters.is_some()
+        {
+            for (primary, second) in [(path, other), (other, path)] {
+                if let Some(field) = source.value(primary)
+                    && let Some(at) = source.inherited(second)
+                {
+                    let diagnostic = Diagnostic::new(fault.code, fault.message)
+                        .help(String::from(fault.help))
+                        .note(format!("at `{primary}` in the theme"))
+                        .at(source.lines.span(field.span()), String::from(primary))
+                        .also_at(at, String::from(second));
+                    self.diagnostics.push(diagnostic);
+                    return;
+                }
+            }
+        }
+        self.refuse(path, fault);
+    }
     fn refuse(&mut self, path: &str, fault: Fault) {
         self.refuse_at(path, fault, None);
     }
 
+    fn last_removal(&self, path: &str) -> Option<Range<usize>> {
+        let source = self.locations.as_ref()?;
+        source.masters?;
+        crate::MasterSources::last_removal(source.value(path)?)
+    }
+    fn overlap_field(&self, path: &str, name: &str) -> String {
+        let region = format!("{path}.slots.{name}.region");
+        let layer = format!("{path}.slots.{name}.layer");
+        if let Some(source) = &self.locations
+            && source.masters.is_some()
+            && source.value(&region).is_none()
+            && source.value(&layer).is_some()
+        {
+            return layer;
+        }
+        region
+    }
     fn slot_field(&self, path: &str, slot: &Slot, key: &str) -> Option<Range<usize>> {
         let source = self.locations.as_ref()?;
         source.range(&format!("{path}.slots.{}.{key}", slot.name))
@@ -934,8 +977,8 @@ fn binding(loader: &mut Loader<'_>, path: &str, section: &SlotSection) -> Option
         ("flow", None) => Some(Binding::Flow),
         ("section", Some(number)) => Some(Binding::Section(number)),
         ("section", None) => {
-            loader.refuse(
-                &format!("{path}.section"),
+            loader.related(
+                &format!("{path}.section"), &format!("{path}.binds"),
                 value(
                     String::from("a section slot names no section number"),
                     "set `section = 1` for the first `##` of the slide, `2` for the second, and so on",
@@ -944,8 +987,9 @@ fn binding(loader: &mut Loader<'_>, path: &str, section: &SlotSection) -> Option
             None
         }
         ("title" | "subtitle" | "flow", Some(_)) => {
-            loader.refuse(
+            loader.related(
                 &format!("{path}.section"),
+                &format!("{path}.binds"),
                 value(
                     String::from("only a section slot carries a section number"),
                     "remove `section`, or set `binds = \"section\"`",
@@ -1080,8 +1124,9 @@ fn backdrop_fault(loader: &mut Loader<'_>, path: &str, slot: &Slot) {
         Some(BackdropFault::Accepts) => ("accepts", "accepts something other than an image alone"),
         Some(BackdropFault::Blocks) => ("max_blocks", "holds other than one block"),
     };
-    loader.refuse(
+    loader.related(
         &format!("{path}.{key}"),
+        &format!("{path}.layer"),
         conflict(
             format!("the backdrop `{}` {why}", slot.name),
             "a backdrop is a flow slot with `accepts = [\"image\"]` and `max_blocks = 1`",
@@ -1287,7 +1332,30 @@ fn follows_indices(master: &Master) -> Vec<Option<usize>> {
         .collect()
 }
 
-fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
+/// A cycle can start in the parent and return through an override, or vice versa.
+fn other_link(loader: &Loader<'_>, path: &str, master: &Master, index: usize) -> Option<String> {
+    let source = loader.locations.as_ref()?;
+    source.masters?;
+    let mut at = master.slots.get(index)?;
+    let original = source
+        .value(&format!("{path}.slots.{}.follows", at.name))
+        .is_some();
+    for _ in 0..master.slots.len() {
+        let target = at.follows.as_ref()?;
+        let field = format!("{path}.slots.{target}");
+        let Some(next) = master.slots.iter().find(|slot| slot.name == *target) else {
+            return (source.value(&field)?.get_ref().as_str() == Some("none")).then_some(field);
+        };
+        let edge = format!("{field}.follows");
+        if source.value(&edge).is_some() != original {
+            return Some(edge);
+        }
+        at = next;
+    }
+    None
+}
+
+fn heading_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
     let mut title = false;
     let mut subtitle = false;
     let repeated = master.slots.iter().find(|slot| match slot.binds {
@@ -1296,15 +1364,25 @@ fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
         Binding::Section(_) | Binding::Flow => false,
     });
     if let Some(slot) = repeated {
-        loader.refuse_at(
-            path,
-            conflict(
-                String::from("two slots bind the same heading"),
-                "keep one `title` slot and one `subtitle` slot per master",
-            ),
-            loader.slot_field(path, slot, "binds"),
+        let fault = conflict(
+            String::from("two slots bind the same heading"),
+            "keep one `title` slot and one `subtitle` slot per master",
         );
+        if loader.has_parent()
+            && let Some(first) = master.slots.iter().find(|first| first.binds == slot.binds)
+        {
+            loader.related(
+                &format!("{path}.slots.{}.binds", slot.name),
+                &format!("{path}.slots.{}.binds", first.name),
+                fault,
+            );
+        } else {
+            loader.refuse_at(path, fault, loader.slot_field(path, slot, "binds"));
+        }
     }
+}
+fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
+    heading_fault(loader, path, master);
     let numbers = sections(master);
     if let Some(missing) = theme_rules::missing_section(&numbers) {
         let mut used = BTreeSet::new();
@@ -1315,14 +1393,32 @@ fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
             }
             Binding::Title | Binding::Subtitle | Binding::Flow => false,
         });
-        loader.refuse_at(
-            path,
-            conflict(
-                format!("the section slots skip section {missing}"),
-                "number the section slots from one without gaps or repeats",
-            ),
-            invalid.and_then(|slot| loader.slot_field(path, slot, "section")),
+        let fault = conflict(
+            format!("the section slots skip section {missing}"),
+            "number the section slots from one without gaps or repeats",
         );
+        if let Some(slot) = invalid
+            && let Some(source) = &loader.locations
+            && source.masters.is_some()
+            && let Some(other) = master
+                .slots
+                .iter()
+                .find(|s| s.name != slot.name && s.binds == slot.binds)
+                .map(|s| format!("{path}.slots.{}.section", s.name))
+                .or_else(|| source.removed_section(path, missing))
+        {
+            loader.related(
+                &format!("{path}.slots.{}.section", slot.name),
+                &other,
+                fault,
+            );
+        } else {
+            loader.refuse_at(
+                path,
+                fault,
+                invalid.and_then(|slot| loader.slot_field(path, slot, "section")),
+            );
+        }
     }
     if let Some(fault) = theme_rules::follows_fault(&follows_indices(master)) {
         let (index, why) = match fault {
@@ -1334,13 +1430,16 @@ fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
             .slots
             .get(index)
             .map_or("?", |slot| slot.name.as_str());
-        loader.refuse(
-            &format!("{path}.slots.{name}.follows"),
-            conflict(
-                format!("the slot `{name}` {why}"),
-                "name another slot of the same master, so the chain ends",
-            ),
+        let field = format!("{path}.slots.{name}.follows");
+        let error = conflict(
+            format!("the slot `{name}` {why}"),
+            "name another slot of the same master, so the chain ends",
         );
+        if let Some(other) = other_link(loader, path, master, index) {
+            loader.related(&field, &other, error);
+        } else {
+            loader.refuse(&field, error);
+        }
     }
 }
 
@@ -1368,8 +1467,9 @@ fn geometry_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
                 help: INSIDE_HELP,
             },
         ),
-        Err(GeometryError::Overlap(first, second)) => loader.refuse(
-            &format!("{path}.slots.{}.region", name(second)),
+        Err(GeometryError::Overlap(first, second)) => loader.related(
+&loader.overlap_field(path,name(second)),
+&loader.overlap_field(path,name(first)),
             Fault {
                 code: Code::RegionOverlap,
                 message: format!("the slots `{}` and `{}` overlap", name(first), name(second)),
@@ -1415,9 +1515,14 @@ fn ambiguity_fault(loader: &mut Loader<'_>, masters: &[Master]) {
                     ),
                     "make a slot differ in what it binds, accepts, requires, holds, or where it lies, or merge the masters",
                 );
-                loader.named("masters", other.name.as_str(), |reader| {
-                    reader.bad_name(&format!("masters.{}", other.name), fault);
-                });
+                let path = format!("masters.{}", other.name);
+                if loader.has_parent() {
+                    loader.related(&path, &format!("masters.{}", master.name), fault);
+                } else {
+                    loader.named("masters", other.name.as_str(), |reader| {
+                        reader.bad_name(&path, fault);
+                    });
+                }
             }
         }
     }
@@ -1465,13 +1570,14 @@ fn master(loader: &mut Loader<'_>, name: &str, raw: &toml::Value) -> Option<Mast
         );
     }
     if section.slots.is_empty() {
-        loader.refuse(
+        loader.refuse_at(
             &path,
             Fault {
                 code: Code::NoMasterOrSlot,
                 message: String::from("the master has no slot"),
                 help: "give the master at least one slot",
             },
+            loader.last_removal(&slots_path),
         );
     }
     if slots.is_empty() {
@@ -1683,13 +1789,14 @@ fn masters(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<Master> {
         }
     }
     if file.masters.is_empty() {
-        loader.refuse(
+        loader.refuse_at(
             "masters",
             Fault {
                 code: Code::NoMasterOrSlot,
                 message: String::from("the theme has no master"),
                 help: "define at least one master with a slot",
             },
+            loader.last_removal("masters"),
         );
     }
     ambiguity_fault(loader, &masters);
