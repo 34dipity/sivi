@@ -1,6 +1,6 @@
 //! The theme file read into the model, with every refused value named by its path in the file.
 
-use crate::locations::Locations;
+use crate::Locations;
 use crate::schema::{
     CodeSection, DecorSection, FontSection, FontSpec, ImageSection, InlineSection, ListsSection,
     MarkSection, MarkerSection, MasterSection, PaletteSection, QuotesSection, RegionSection,
@@ -99,14 +99,14 @@ impl Loader<'_> {
         raw: &toml::Value,
         kind: &str,
     ) -> Option<T> {
-        let decoded = match self
+        let decoded = self
             .locations
             .as_ref()
             .and_then(|source| source.value(path))
-        {
-            Some(value) => T::deserialize(value.clone().into_deserializer()),
-            None => raw.clone().try_into(),
-        };
+            .map_or_else(
+                || raw.clone().try_into(),
+                |value| T::deserialize(value.clone().into_deserializer()),
+            );
         match decoded {
             Ok(section) => Some(section),
             Err(error) => {
@@ -1290,10 +1290,12 @@ fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
     }
     let numbers = sections(master);
     if let Some(missing) = theme_rules::missing_section(&numbers) {
-        let count = u32::try_from(numbers.len()).unwrap_or(u32::MAX);
         let mut used = BTreeSet::new();
         let invalid = master.slots.iter().find(|slot| match slot.binds {
-            Binding::Section(number) => !(1..=count).contains(&number) || !used.insert(number),
+            Binding::Section(number) => {
+                !usize::try_from(number).is_ok_and(|n| (1..=numbers.len()).contains(&n))
+                    || !used.insert(number)
+            }
             Binding::Title | Binding::Subtitle | Binding::Flow => false,
         });
         loader.refuse_at(
@@ -1389,16 +1391,16 @@ fn ambiguity_fault(loader: &mut Loader<'_>, masters: &[Master]) {
     for (index, master) in masters.iter().enumerate() {
         for other in masters.iter().skip(index.saturating_add(1)) {
             if same_master(master, other) {
-                loader.refuse(
-                    &format!("masters.{}", other.name),
-                    conflict(
-                        format!(
-                            "the masters `{}` and `{}` bind and lay out every slide the same way",
-                            master.name, other.name
-                        ),
-                        "make a slot differ in what it binds, accepts, requires, holds, or where it lies, or merge the masters",
+                let fault = conflict(
+                    format!(
+                        "the masters `{}` and `{}` bind and lay out every slide the same way",
+                        master.name, other.name
                     ),
+                    "make a slot differ in what it binds, accepts, requires, holds, or where it lies, or merge the masters",
                 );
+                loader.named("masters", other.name.as_str(), |reader| {
+                    reader.bad_name(&format!("masters.{}", other.name), fault);
+                });
             }
         }
     }

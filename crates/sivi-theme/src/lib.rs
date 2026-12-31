@@ -11,12 +11,27 @@ pub mod schema;
 pub mod schemes;
 pub mod units;
 
-use locations::{LineStarts, Locations};
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::theme::Theme;
-use toml::de::DeTable;
+use std::ops::Range;
+use toml::Spanned;
+use toml::de::{DeTable, DeValue};
+
+struct LineStarts(Vec<usize>);
+
+struct Declaration<'src> {
+    path: String,
+    key: Range<usize>,
+    value: &'src Spanned<DeValue<'src>>,
+}
+
+struct Locations<'src> {
+    declaration: Option<Declaration<'src>>,
+    lines: &'src LineStarts,
+    table: &'src DeTable<'src>,
+}
 
 /// The themes the binary carries, as their files spell them.
 pub const PLAIN: &str = include_str!("../../../themes/plain/theme.toml");
@@ -116,7 +131,7 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
             ),
         )
         .help(format!("set `schema = {}`", schema::SCHEMA));
-        let range = table.get_ref().get("schema").map(toml::Spanned::span);
+        let range = table.get_ref().get("schema").map(Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
     load::build_at(&file, Some(Locations::new(&lines, table.get_ref()))).map_err(|mut errors| {
@@ -297,7 +312,7 @@ mod tests {
             assert_eq!(span.start, LineColumn::new(line, first));
             assert_eq!(span.end, LineColumn::new(line, last));
         }
-        let lines = super::locations::LineStarts::new("ab\ncd");
+        let lines = super::LineStarts::new("ab\ncd");
         assert_eq!(lines.position(4), LineColumn::new(2, 2));
         assert_eq!(lines.position(0), LineColumn::new(1, 1));
     }
@@ -1054,6 +1069,23 @@ mod tests {
             let span = errors[0].primary.as_ref().map(|label| label.span);
             assert_eq!(span.map(|s| s.start), Some(LineColumn::new(59, 21)));
             assert_eq!(span.map(|s| s.end), Some(LineColumn::new(59, 24)));
+        }
+    }
+
+    #[test]
+    fn masters_with_identical_slots_point_to_the_later_name() {
+        let (_, body) = SMALL.split_once("[masters.only.slots.body]").unwrap();
+        for (table, last) in [
+            ("[masters.twin.slots.body]", 13),
+            ("[masters.\"twin\".slots.body]", 15),
+            ("[masters.\"twin\"]\n[masters.twin.slots.body]", 15),
+        ] {
+            let errors = parse(&format!("{SMALL}{table}{body}")).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, Code::BindingConflict);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(64, 10)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(64, last)));
         }
     }
 }

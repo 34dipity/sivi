@@ -1,12 +1,11 @@
 //! Byte positions in the TOML source of a theme.
 
+use crate::{Declaration, LineStarts, Locations};
 use sivi_core::diagnostic::Diagnostic;
 use sivi_core::span::{LineColumn, Source, Span};
 use std::ops::Range;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
-
-pub(crate) struct LineStarts(Vec<usize>);
 
 impl LineStarts {
     pub(crate) fn new(text: &str) -> Self {
@@ -35,18 +34,6 @@ impl LineStarts {
         let span = Span::new(self.position(range.start), self.position(last));
         diagnostic.at(span.in_source(Source::Theme), String::from("here"))
     }
-}
-
-struct Declaration<'src> {
-    path: String,
-    key: Range<usize>,
-    value: &'src Spanned<DeValue<'src>>,
-}
-
-pub(crate) struct Locations<'src> {
-    declaration: Option<Declaration<'src>>,
-    pub(crate) lines: &'src LineStarts,
-    table: &'src DeTable<'src>,
 }
 
 impl<'src> Locations<'src> {
@@ -86,7 +73,9 @@ impl<'src> Locations<'src> {
         let mut fields = path.split('.').peekable();
         while let Some(field) = fields.next() {
             let value = if let Some((name, suffix)) = field.split_once('[') {
-                let index = suffix.strip_suffix(']')?.parse::<usize>().ok()?;
+                let Ok(index) = suffix.strip_suffix(']')?.parse::<usize>() else {
+                    return None;
+                };
                 table.get(name)?.get_ref().get(index)?
             } else {
                 table.get(field)?
