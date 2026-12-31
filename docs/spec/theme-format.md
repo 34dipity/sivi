@@ -30,7 +30,7 @@ accent = "#173e72"
 
 Set `extends` before the first table to `plain`, `blank`, `editorial`, or `studio`.
 A path or an unknown name triggers [E0514](../diagnostics.md#e0514).
-Alongside `schema` and `extends`, a child theme accepts the optional `palette`, `colors`, and `typography` tables.
+A child theme accepts the optional `palette`, `colors`, `typography`, and `text` tables alongside `schema` and `extends`.
 The child inherits the parent's fonts, masters, and other settings.
 A [palette](#fonts-and-colors) in the child replaces the inherited colors for the roles it defines.
 A color under `colors` in the child takes precedence over both the palette and the parent.
@@ -49,19 +49,41 @@ font = ["Montserrat", "Zen Kaku Gothic New"]
 ```
 
 In a child, the only setting that `typography` accepts is `font`.
-A child keeps the parent's sizes, weights, and line heights.
+Each text style keeps the size, weight, and line height of its parent unless you [override a property](#overriding-a-text-style).
 Run `sivi theme check <directory>` to check the line heights.
 The command reports [E0511](../diagnostics.md#e0511) if a font needs more space.
 Inline marks and code blocks keep their own explicit fonts.
 
 If the primary family lacks a face, [E0510](../diagnostics.md#e0510) points to the family.
 If a fallback lacks the requested weight, [W0502](../diagnostics.md#w0502) points to its entry in the list.
-For a child theme, the report shows the font override alongside the weight, italic style, or line height in the bundled parent.
+If a child changes the font, the report points to the selected family and shows the weight, italic style, or line height that the font must support.
+If only the weight or line height changes, the report points to the changed setting and shows the font in the parent.
 For a standalone theme, the report points to the font in the style or to the default that supplies it.
 
 In a standalone theme, `typography.font` supplies the default for every text style without a `font`.
 A font under `text.<name>` overrides the default for that style.
 If a style has neither a font nor a default, the loader reports [E0502](../diagnostics.md#e0502).
+
+## Overriding a text style
+
+To change the title size in `plain`, save the following five lines as `theme.toml`.
+
+```toml
+schema = 1
+extends = "plain"
+
+[text.title]
+size = "34pt"
+```
+
+A child inherits each style by name.
+Set any of `font`, `size`, `weight`, `color`, `line_height`, and `align` under `text.<name>`.
+For example, set `align = "none"` under `[text.caption]` to remove the inherited alignment and use the default left alignment.
+The loader looks for the font in the child style, then in the child's `typography.font`, then in the parent.
+
+If the parent has no style of that name, set `size`, `weight`, `color`, and `line_height`.
+Also supply `font` in the style or set `typography.font` in the child.
+If a required setting is missing, [E0502](../diagnostics.md#e0502) points to the style name.
 
 ## Units and names
 
@@ -80,7 +102,7 @@ Typst tries the families in order when it needs a character.
 For a standalone theme, set `theme.name` to an identifier and give `page` a `width`, `height`, and a color name for `background`.
 Define colors by name under `colors` or use a `palette`.
 In `typography`, set `min_size`, `paragraph_gap`, and the `fallback` family list.
-Each `text.<name>` specifies `size`, `weight`, `color`, `line_height`, and optional `align`.
+Each standalone style under `text.<name>` specifies `size`, `weight`, `color`, `line_height`, and optional `align`.
 Set `font` to a family name or a nonempty list of names, or use the [default font](#a-default-font-for-text).
 The `inline` table gives a mark for `emphasis`, `strong`, `code`, `link`, and `mark`.
 
