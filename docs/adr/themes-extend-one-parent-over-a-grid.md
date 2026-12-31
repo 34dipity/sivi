@@ -13,7 +13,8 @@ Authors need to trace inherited errors.
 
 A theme can extend one bundled theme.
 Resolve files from the root.
-Within each file, named colors override the palette.
+Apply `[palette]` before `[colors]` per file.
+Children override colors by name and inherit the rest.
 Merge masters, slots, and styles by key.
 Replace regions, marks, decorations, and image settings as units.
 Use `"none"` to remove optional settings, slots, or masters.
@@ -31,7 +32,7 @@ Try the slide, deck default, first-page master on page one, then theme default.
 
 ## Alternatives
 
-Two parents can supply competing values.
+Two parents can conflict.
 Templates can bypass measurement.
 
 ## Consequences

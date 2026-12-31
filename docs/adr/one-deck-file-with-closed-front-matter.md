@@ -27,7 +27,8 @@ Inferring the master from the blocks could change the layout when a writer adds 
 
 ## Consequences
 
-Replace front matter with spaces of equal byte length to preserve positions.
+Replace the text on each slide front matter line with one space per byte.
+Keep each line break as LF to preserve the positions of later blocks.
 Distinguish separators from Setext underlines and fenced code.
 
 ## Confirmation
