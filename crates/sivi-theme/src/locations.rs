@@ -42,14 +42,19 @@ impl LineStarts {
 #[derive(Debug, Default)]
 pub struct FontLocations {
     fields: BTreeMap<String, Span>,
+    members: BTreeMap<String, Vec<Span>>,
     extends: Option<Span>,
     override_font: Option<Span>,
 }
 impl FontLocations {
     pub(crate) fn read(file: &crate::schema::ThemeFile, locations: &Locations<'_>) -> Self {
         let mut fields = BTreeMap::new();
+        let mut members = BTreeMap::new();
         let mut record = |key: String| {
             if let Some(range) = locations.range(&key) {
+                if let Some(items) = locations.members(&key) {
+                    members.insert(key.clone(), items);
+                }
                 fields.insert(key, locations.lines.span(range));
             }
         };
@@ -63,6 +68,7 @@ impl FontLocations {
         }
         Self {
             fields,
+            members,
             ..Self::default()
         }
     }
@@ -77,6 +83,10 @@ impl FontLocations {
         }
         self.extends = Some(child.lines.span(extends));
         self.override_font = child.range("typography.font").map(|r| child.lines.span(r));
+        self.members.clear();
+        if let Some(items) = child.members("typography.font") {
+            self.members.insert(String::from("typography.font"), items);
+        }
         self
     }
 
@@ -88,20 +98,29 @@ impl FontLocations {
         }
         self.extends.map(|span| (span, "extends"))
     }
-    pub(crate) fn face(&self, style: &str, diagnostic: Diagnostic) -> Diagnostic {
+    pub(crate) fn face(&self, style: &str, index: usize, diagnostic: Diagnostic) -> Diagnostic {
+        let family = |key: &str, span| {
+            self.members
+                .get(key)
+                .and_then(|rows| rows.get(index))
+                .copied()
+                .unwrap_or(span)
+        };
         let weight = format!("{style}.weight");
         let Some(constraint) = self.fields.get(&weight) else {
             return diagnostic;
         };
         if let Some((span, key)) = self.overridden(style) {
             return diagnostic
-                .at(span, String::from(key))
+                .at(family(key, span), String::from(key))
                 .also_at(*constraint, weight);
         }
         let Some((name, span)) = self.font(style) else {
             return diagnostic;
         };
-        diagnostic.at(span, name).also_at(*constraint, weight)
+        diagnostic
+            .at(family(&name, span), name)
+            .also_at(*constraint, weight)
     }
 
     fn font(&self, style: &str) -> Option<(String, Span)> {
@@ -196,6 +215,15 @@ impl<'src> Locations<'src> {
         (path == item.path).then(|| item.key.clone())
     }
 
+    fn members(&self, key: &str) -> Option<Vec<Span>> {
+        let values = self.value(key)?.get_ref().as_array()?;
+        Some(
+            values
+                .iter()
+                .map(|item| self.lines.span(item.span()))
+                .collect(),
+        )
+    }
     pub(crate) fn range(&self, path: &str) -> Option<Range<usize>> {
         if let Some(value) = self.value(path) {
             return Some(value.span());

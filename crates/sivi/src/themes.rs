@@ -580,6 +580,28 @@ mod tests {
     }
 
     #[test]
+    fn repeated_fallback_warnings_point_to_separate_family_names() {
+        use sivi_core::span::LineColumn;
+        let text = "schema = 1\nextends = \"studio\"\n\n[typography]\nfont = [\"Playfair Display\", \"BIZ UDPGothic\", \"BIZ UDPGothic\"]\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let (_, warnings) = load(&choice, None).unwrap();
+        let sites: Vec<_> = warnings
+            .iter()
+            .filter(|d| d.code == Code::FallbackWeight)
+            .take(2)
+            .map(|d| d.primary.as_ref().unwrap().span.start)
+            .collect();
+        assert_eq!(sites, [LineColumn::new(5, 29), LineColumn::new(5, 46)]);
+    }
+
+    #[test]
     fn the_system_can_refuse_a_declared_or_an_installed_font() {
         let name = "Zen Maru Gothic";
         let (root, theme) = theme_in(name);
