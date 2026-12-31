@@ -11,4 +11,4 @@ error[E0222]: the image needs a name with a supported extension
   = note: slide 1
   = help: use a file name with one of the lowercase extensions `.png`, `.jpg`, `.jpeg`, `.svg`
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

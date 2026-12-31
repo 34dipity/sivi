@@ -11,4 +11,4 @@ error[E0607]: the image `assets/not.png` is not a png file
   = note: slide 1
   = help: name the file by the kind it holds: png, jpg, jpeg, or svg
 
-error: aborting due to 1 errors
+error: aborting due to 1 error
