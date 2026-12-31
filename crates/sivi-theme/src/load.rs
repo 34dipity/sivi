@@ -146,6 +146,18 @@ impl Loader<'_> {
         self.refuse_at(path, fault, None);
     }
 
+    fn overlap_field(&self, path: &str, name: &str) -> String {
+        let region = format!("{path}.slots.{name}.region");
+        let layer = format!("{path}.slots.{name}.layer");
+        if let Some(source) = &self.locations
+            && source.masters.is_some()
+            && source.value(&region).is_none()
+            && source.value(&layer).is_some()
+        {
+            return layer;
+        }
+        region
+    }
     fn slot_field(&self, path: &str, slot: &Slot, key: &str) -> Option<Range<usize>> {
         let source = self.locations.as_ref()?;
         source.range(&format!("{path}.slots.{}.{key}", slot.name))
@@ -1427,8 +1439,8 @@ fn geometry_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
             },
         ),
         Err(GeometryError::Overlap(first, second)) => loader.related(
-            &format!("{path}.slots.{}.region", name(second)),
-            &format!("{path}.slots.{}.region", name(first)),
+&loader.overlap_field(path,name(second)),
+&loader.overlap_field(path,name(first)),
             Fault {
                 code: Code::RegionOverlap,
                 message: format!("the slots `{}` and `{}` overlap", name(first), name(second)),

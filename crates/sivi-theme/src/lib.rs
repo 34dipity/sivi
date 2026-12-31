@@ -1474,6 +1474,26 @@ region = { x = "180pt", y = "120pt", width = "420pt", height = "80pt" }
     }
 
     #[test]
+    fn bringing_a_backdrop_to_the_front_cites_the_layer_and_the_title_region() {
+        use sivi_core::span::Source;
+        for setting in ["none", "front"] {
+            let child = format!(
+                "schema = 1\nextends = \"plain\"\n[masters.hero.slots.backdrop]\nlayer = \"{setting}\"\n"
+            );
+            let errors = parse(&child).unwrap_err();
+            let fault = errors
+                .iter()
+                .find(|d| d.code == Code::RegionOverlap)
+                .unwrap();
+            let changed = fault.primary.as_ref().unwrap();
+            assert_eq!(changed.span.start, LineColumn::new(4, 9));
+            assert_eq!(changed.text, "masters.hero.slots.backdrop.layer");
+            assert_eq!(fault.secondary[0].span.source, Source::ParentTheme("plain"));
+            assert_eq!(fault.secondary[0].text, "masters.hero.slots.title.region");
+        }
+    }
+
+    #[test]
     fn a_child_overrides_one_color_without_changing_any_other_setting() {
         let accent = "#173e72";
         let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");
