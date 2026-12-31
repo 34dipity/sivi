@@ -133,9 +133,12 @@ Use `sivi fonts list` to see the catalog and `sivi fonts install` to add a famil
 
 The `palette` table derives ten colors in the [OkLCh color space](https://www.w3.org/TR/css-color-4/#ok-lab).
 The roles are `paper`, `ink`, `muted`, `rule`, `code_bg`, `accent`, `accent2`, `accent3`, `highlight`, and `soft`.
-The `mode` of `light` or `dark` sets lightness and chroma, targeting 7:1 contrast for ink and 3:1 for accents on paper.
+The `mode` of `light` or `dark` sets lightness and chroma.
+On the generated `paper`, `ink` has a contrast ratio of at least 7:1.
+Each of `accent`, `accent2`, and `accent3` has a contrast ratio of at least 4.5:1 on the same paper, so you can use any accent for body text.
 Choose a `harmony` for up to three hue families from `mono`, `analogous`, `complementary`, `split`, or `triadic`.
 A color named under `colors` wins over the role of the same name.
+If you override the text or paper color, check the contrast of the pair with `sivi theme check <directory>`.
 Give a `seed` color or a palette `name` from `ink`, `indigo`, `sakura`, `matcha`, `sunset`, `ocean`, `wine`, `sand`, `slate-night`, `neon-night`, `forest`, and `coral`.
 Explicit `mode` and `harmony` settings override the named defaults.
 For a seed, `mode` defaults to `light` and `harmony` to `complementary`.

@@ -5,16 +5,16 @@ expression: "render::human(&diagnostics, &sources, false)"
 error[E0513]: `muted` reads at 1.9 to one on the paper, below 4.5 to one
  |
  = note: at `text.caption.color` in the theme
- = help: darken the text or lighten the paper; a palette grown from a seed keeps seven to one
+ = help: increase text contrast to at least 4.5:1 (a generated palette gives at least 7:1 for `ink` and 4.5:1 for accents on its `paper`)
 
 error[E0513]: `muted` reads at 1.9 to one on the paper, below 4.5 to one
  |
  = note: at `text.meta.color` in the theme
- = help: darken the text or lighten the paper; a palette grown from a seed keeps seven to one
+ = help: increase text contrast to at least 4.5:1 (a generated palette gives at least 7:1 for `ink` and 4.5:1 for accents on its `paper`)
 
 error[E0513]: `muted` reads at 1.9 to one on the paper, below 4.5 to one
  |
  = note: at `text.subtitle.color` in the theme
- = help: darken the text or lighten the paper; a palette grown from a seed keeps seven to one
+ = help: increase text contrast to at least 4.5:1 (a generated palette gives at least 7:1 for `ink` and 4.5:1 for accents on its `paper`)
 
 error: aborting due to 3 errors
