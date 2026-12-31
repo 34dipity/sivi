@@ -1104,4 +1104,17 @@ mod tests {
         let ring: Vec<_> = (0..TURN).step_by(301).collect();
         assert_eq!(hue_families(&ring), 11);
     }
+
+    #[test]
+    fn closed_arcs_can_start_at_the_limit_or_closer_to_zero() {
+        assert_eq!(hue_families(&[299, 3599]), 1);
+        assert_eq!(hue_families(&[300, 3599]), 2);
+        for first in [0, 1, 3040, 3300, 3450] {
+            assert_eq!(
+                hue_families(&[first, 0, 1, 3040, 3300, 3450]),
+                2,
+                "the arcs start at 3040 and 3450, with {first} first"
+            );
+        }
+    }
 }
