@@ -793,6 +793,18 @@ fn code(
     let line_height = loader.ratio("code.line_height", section.line_height);
     let background = loader.color_ref("code.background", &section.background);
     let padding = loader.points("code.padding", &section.padding);
+    if !(1..=16).contains(&section.tab_width) {
+        loader.refuse(
+            "code.tab_width",
+            value(
+                format!(
+                    "`{}` is outside the range for a code tab",
+                    section.tab_width
+                ),
+                "set `tab_width` to an integer from 1 to 16",
+            ),
+        );
+    }
     if let (Some(size), Some(min_size)) = (size, min_size)
         && size < min_size
     {

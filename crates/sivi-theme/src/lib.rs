@@ -1088,4 +1088,29 @@ mod tests {
             assert_eq!(span.map(|s| s.end), Some(LineColumn::new(64, last)));
         }
     }
+
+    #[test]
+    fn the_code_tab_width_stays_between_one_and_sixteen_spaces() {
+        let source = |raw: &str| SMALL.replace("tab_width = 2", &format!("tab_width = {raw}"));
+        for width in [1_u8, 8, 15, 16] {
+            let text = width.to_string();
+            assert_eq!(parse(&source(&text)).unwrap().code.tab_width, width);
+        }
+        for (value, last) in [("0", 13), ("17", 14), ("255", 15), ("0x11", 16)] {
+            let errors = parse(&source(value)).err().unwrap_or_default();
+            assert_eq!(errors.len(), 1, "{value}");
+            let error = &errors[0];
+            assert_eq!(error.code, Code::ThemeValue);
+            assert!(
+                error
+                    .notes
+                    .iter()
+                    .any(|note| note.contains("code.tab_width"))
+            );
+            assert!(error.helps.iter().any(|help| help.contains("1 to 16")));
+            let span = error.primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(46, 13));
+            assert_eq!(span.end, LineColumn::new(46, last));
+        }
+    }
 }
