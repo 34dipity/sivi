@@ -1094,6 +1094,10 @@ mod tests {
         let found = bind(&input, &theme).unwrap_err();
         assert_eq!(found[0].primary.as_ref().unwrap().span, value);
         assert_eq!(found[0].slide.as_ref().unwrap().number, 1);
+        assert_eq!(
+            found[0].slide.as_ref().unwrap().master,
+            input.slides[0].master
+        );
         assert_eq!(found[0].code, Code::UnknownMaster);
         assert_eq!(found[0].helps, vec!["did you mean `page`?"]);
     }
