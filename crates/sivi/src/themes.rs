@@ -630,6 +630,25 @@ mod tests {
     }
 
     #[test]
+    fn a_fallback_label_includes_the_index_in_the_default_font_list() {
+        let text = "schema = 1\nextends = \"studio\"\n\n[typography]\nfont = [\"Playfair Display\", \"BIZ UDPGothic\"]\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let (_, warnings) = load(&choice, None).unwrap();
+        let first = warnings
+            .iter()
+            .find(|d| d.code == Code::FallbackWeight)
+            .unwrap();
+        assert_eq!(first.primary.as_ref().unwrap().text, "typography.font[1]");
+    }
+
+    #[test]
     fn the_system_can_refuse_a_declared_or_an_installed_font() {
         let name = "Zen Maru Gothic";
         let (root, theme) = theme_in(name);

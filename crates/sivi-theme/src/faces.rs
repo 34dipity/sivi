@@ -144,25 +144,28 @@ struct Want<'a> {
     constraint: Option<&'a str>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FaceSource<'a> {
+    pub style: &'a str,
+    pub constraint: Option<&'a str>,
+    pub index: usize,
+}
+
 /// The requested face of each family in the stack.
-fn stack_needs(stack: &FontStack, want: Want<'_>) -> Vec<Need> {
-    let mut needs = vec![Need {
-        family: stack.primary().clone(),
-        weight: want.weight,
-        italic: want.italic,
-        by: String::from(want.by),
-        fallback: false,
-    }];
-    for family in stack.fallbacks() {
-        needs.push(Need {
+fn stack_needs<'a>(
+    stack: &'a FontStack,
+    want: Want<'a>,
+) -> impl Iterator<Item = (usize, Need)> + 'a {
+    stack.families().enumerate().map(move |(index, family)| {
+        let need = Need {
             family: family.clone(),
             weight: want.weight,
             italic: want.italic,
             by: String::from(want.by),
-            fallback: true,
-        });
-    }
-    needs
+            fallback: index != 0,
+        };
+        (index, need)
+    })
 }
 
 /// Every face `theme` needs.
@@ -172,9 +175,10 @@ pub fn needs(theme: &Theme) -> Vec<Need> {
     each_need(theme, |_, need, _| needs.push(need));
     needs
 }
+
 fn each_need(theme: &Theme, mut visit: impl FnMut(usize, Need, Want<'_>)) {
     let mut add = |stack: &FontStack, want: Want<'_>| {
-        for (index, need) in stack_needs(stack, want).into_iter().enumerate() {
+        for (index, need) in stack_needs(stack, want) {
             visit(index, need, want);
         }
     };
@@ -293,6 +297,7 @@ pub fn check_availability_except(
 ) -> Vec<Diagnostic> {
     check_availability_at(theme, provided, absent, &crate::FontLocations::default())
 }
+
 /// Check available faces and cite the font and weight declarations in the source.
 #[must_use]
 pub fn check_availability_at(
@@ -312,7 +317,12 @@ pub fn check_availability_at(
                 && face.italic == need.italic
         });
         if !found && let Some(diagnostic) = unmet(&need, provided) {
-            diagnostics.push(locations.face(want.style, want.constraint, index, diagnostic));
+            let site = FaceSource {
+                style: want.style,
+                constraint: want.constraint,
+                index,
+            };
+            diagnostics.push(locations.face(site, diagnostic));
         }
     });
     diagnostics

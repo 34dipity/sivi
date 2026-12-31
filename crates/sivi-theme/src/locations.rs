@@ -33,11 +33,13 @@ impl LineStarts {
         };
         diagnostic.at(self.span(range), String::from("here"))
     }
+
     fn span(&self, range: Range<usize>) -> Span {
         let last = range.end.saturating_sub(1).max(range.start);
         Span::new(self.position(range.start), self.position(last)).in_source(Source::Theme)
     }
 }
+
 /// Theme declarations that the font checks can cite after parsing.
 #[derive(Debug, Default)]
 pub struct FontLocations {
@@ -46,6 +48,7 @@ pub struct FontLocations {
     extends: Option<Span>,
     override_font: Option<Span>,
 }
+
 impl FontLocations {
     pub(crate) fn read(file: &crate::schema::ThemeFile, locations: &Locations<'_>) -> Self {
         let mut fields = BTreeMap::new();
@@ -79,6 +82,7 @@ impl FontLocations {
             ..Self::default()
         }
     }
+
     pub(crate) fn inherited(
         mut self,
         parent: &'static str,
@@ -105,20 +109,17 @@ impl FontLocations {
         }
         self.extends.map(|span| (span, "extends"))
     }
+
     pub(crate) fn face(
         &self,
-        style: &str,
-        constraint: Option<&str>,
-        index: usize,
+        source: crate::faces::FaceSource<'_>,
         diagnostic: Diagnostic,
     ) -> Diagnostic {
-        let family = |key: &str, span| {
-            self.members
-                .get(key)
-                .and_then(|rows| rows.get(index))
-                .copied()
-                .unwrap_or(span)
-        };
+        let crate::faces::FaceSource {
+            style,
+            constraint,
+            index,
+        } = source;
         let site = self
             .overridden(style)
             .map(|(span, key)| (String::from(key), span))
@@ -126,7 +127,11 @@ impl FontLocations {
         let Some((name, span)) = site else {
             return diagnostic;
         };
-        let issue = diagnostic.at(family(&name, span), name);
+        let issue = if let Some(item) = self.members.get(&name).and_then(|rows| rows.get(index)) {
+            diagnostic.at(*item, format!("{name}[{index}]"))
+        } else {
+            diagnostic.at(span, name)
+        };
         if let Some(path) = constraint
             && let Some(at) = self.fields.get(path)
         {
@@ -145,6 +150,7 @@ impl FontLocations {
             .get("typography.font")
             .map(|span| (String::from("typography.font"), *span))
     }
+
     /// Locate the short line height and the font of the affected style.
     #[must_use]
     pub fn line_height(&self, style: &str, diagnostic: Diagnostic) -> Diagnostic {
@@ -237,6 +243,7 @@ impl<'src> Locations<'src> {
                 .collect(),
         )
     }
+
     pub(crate) fn range(&self, path: &str) -> Option<Range<usize>> {
         if let Some(value) = self.value(path) {
             return Some(value.span());
