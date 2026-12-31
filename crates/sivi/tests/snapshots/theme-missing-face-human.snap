@@ -3,7 +3,14 @@ source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&diagnostics, &sources, false)"
 ---
 error[E0510]: no font provides `BIZ UDPGothic` at weight 300 upright, which `text.body` needs
- |
- = help: add a font file with that face under `[[fonts]]`, or set the style to a face the fonts provide
+  --> ../../fixtures/themes/missing-face/theme.toml:21:8
+   |
+21 | font = "BIZ UDPGothic"
+   |        ^^^^^^^^^^^^^^^ text.body.font
+22 | size = "24pt"
+23 | weight = 300
+   |          --- text.body.weight
+   |
+   = help: add a font file with that face under `[[fonts]]`, or set the style to a face the fonts provide
 
 error: aborting due to 1 error
