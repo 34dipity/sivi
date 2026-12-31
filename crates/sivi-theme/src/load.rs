@@ -1651,3 +1651,27 @@ pub fn build(file: &ThemeFile) -> Result<Theme, Vec<Diagnostic>> {
         masters,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Code, Loader, Size, master};
+
+    #[test]
+    fn a_master_needs_at_least_one_resolved_slot() {
+        for (definition, expected) in [
+            ("[slots]", Code::NoMasterOrSlot),
+            ("[slots.body]\nbinds = false", Code::ThemeSchema),
+        ] {
+            let mut loader = Loader {
+                diagnostics: Vec::new(),
+                colors: Vec::new(),
+                styles: Vec::new(),
+                page: Size::default(),
+            };
+            let raw: toml::Value = toml::from_str(definition).unwrap();
+            assert!(master(&mut loader, "page", &raw).is_none());
+            assert_eq!(loader.diagnostics.len(), 1);
+            assert_eq!(loader.diagnostics[0].code, expected);
+        }
+    }
+}

@@ -314,7 +314,7 @@ pub(crate) fn with_rejected(text: &str) -> (Scan, BTreeSet<usize>, LayoutKeys) {
     let mut keys = LayoutKeys::default();
     scanner.head_matter(&mut keys);
     let mut excluded = BTreeSet::new();
-    loop {
+    for _ in scanner.at..lines.len() {
         let index = scanner.scan.slides.len();
         let count = scanner.scan.diagnostics.len();
         if !scanner.slide() {
@@ -335,6 +335,25 @@ mod tests {
 
     fn codes(scan: &Scan) -> Vec<Code> {
         scan.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn each_remaining_line_can_start_a_slide() {
+        for source in ["", "---\nlang: ja\n---\n"] {
+            let scan = parse(source);
+            assert_eq!(scan.slides, Vec::<super::RawSlide>::new());
+            assert_eq!(codes(&scan), Vec::<Code>::new());
+        }
+        for end in ["", "\n"] {
+            let scan = parse(&format!("---\nlang: ja\n---\n---\n---\ntail{end}"));
+            assert_eq!(codes(&scan), Vec::<Code>::new());
+            let slides: Vec<_> = scan
+                .slides
+                .iter()
+                .map(|slide| (slide.first_line, slide.text.as_str()))
+                .collect();
+            assert_eq!(slides, [(4, ""), (5, ""), (6, "tail\n")]);
+        }
     }
 
     #[test]
