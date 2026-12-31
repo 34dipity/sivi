@@ -5,6 +5,7 @@
 pub mod catalog;
 pub mod design;
 pub mod faces;
+mod inheritance;
 pub mod load;
 mod locations;
 pub mod schema;
@@ -100,12 +101,16 @@ fn toml_error(lines: &LineStarts, code: Code, error: &toml::de::Error) -> Diagno
     ))
 }
 
-struct Layers {
+struct Layers<'src> {
+    masters: Option<Spanned<DeValue<'src>>>,
     file: schema::ThemeFile,
     child: Option<schema::ChildTheme>,
     fonts: FontLocations,
 }
-fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Vec<Diagnostic>> {
+fn layers<'src>(
+    table: &Spanned<DeTable<'src>>,
+    lines: &LineStarts,
+) -> Result<Layers<'src>, Vec<Diagnostic>> {
     let schema_error = |error| vec![toml_error(lines, Code::ThemeSchema, &error)];
     let source = Locations::new(lines, table.get_ref());
     let input = table.clone().into_deserializer();
@@ -115,6 +120,7 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
         return Ok(Layers {
             file,
             child: None,
+            masters: None,
             fonts,
         });
     };
@@ -141,7 +147,13 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
             .note(error.to_string()),
         )
     };
-    let root = DeTable::parse(base.text).map_err(broken)?;
+    let mut root = DeTable::parse(base.text).map_err(broken)?;
+    if !child.masters.is_empty()
+        && let Some(changes) = table.get_ref().get("masters")
+        && let Some(masters) = root.get_mut().get_mut("masters")
+    {
+        inheritance::merge(inheritance::Level::Masters, masters, changes);
+    }
     let mut file =
         schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
     let starts = LineStarts::new(base.text);
@@ -154,6 +166,7 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
     );
     Ok(Layers {
         file,
+        masters: root.get_mut().remove("masters"),
         child: Some(child),
         fonts,
     })
@@ -231,9 +244,19 @@ pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Di
         ]);
     }
     let lines = LineStarts::new(text);
-    let table =
+    let mut table =
         DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
-    let Layers { file, child, fonts } = layers(&table, &lines)?;
+    let Layers {
+        file,
+        child,
+        fonts,
+        masters,
+    } = layers(&table, &lines)?;
+    if let Some(resolved) = masters
+        && let Some(source) = table.get_mut().get_mut("masters")
+    {
+        *source = resolved;
+    }
     let version = child.as_ref().map_or(file.schema, |over| over.schema);
     if version != schema::SCHEMA {
         let diagnostic = Diagnostic::new(
@@ -1263,6 +1286,24 @@ mod tests {
                 LineColumn::new(line, column)
             );
         }
+    }
+
+    #[test]
+    fn a_child_changes_one_region_and_keeps_every_other_slot_setting() {
+        let child = r#"schema = 1
+extends = "plain"
+
+[masters.blank.slots.body]
+region = { x = "124pt", y = "85pt", width = "686pt", height = "320pt" }
+"#;
+        let old = "[masters.blank.slots.body]\nbinds = \"flow\"\naccepts = [\"paragraph\", \"list\", \"table\", \"image\", \"code\", \"quote\"]\n";
+        let original = r#"region = { x = "60pt", y = "40pt", width = "840pt", height = "440pt" }"#;
+        let value = child.lines().last().unwrap();
+        let standalone = PLAIN.replace(&format!("{old}{original}"), &format!("{old}{value}"));
+        assert_ne!(standalone, PLAIN);
+        let found = parse(child);
+        assert!(found.is_ok());
+        assert_eq!(found.unwrap(), parse(&standalone).unwrap());
     }
 
     #[test]
