@@ -146,6 +146,24 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
         schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
     let starts = LineStarts::new(base.text);
     let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref()));
+    inherit_text(&mut file, &mut child, &source)?;
+    let fonts = fonts.inherited(
+        base.name,
+        lines.span(parent.span()),
+        FontLocations::read(&file, &source),
+    );
+    Ok(Layers {
+        file,
+        child: Some(child),
+        fonts,
+    })
+}
+
+fn inherit_text(
+    file: &mut schema::ThemeFile,
+    child: &mut schema::ChildTheme,
+    source: &Locations<'_>,
+) -> Result<(), Vec<Diagnostic>> {
     if child.typography.font.is_some() {
         for style in file.text.values_mut() {
             style.font = None;
@@ -159,22 +177,22 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
                 file.text.insert(name, style);
             }
             Err(key) => {
-                let range = source
-                    .named("text", &name)
-                    .and_then(|s| s.key(&format!("text.{name}")));
+                let path = format!("text.{name}");
+                let range = source.named("text", &name).and_then(|s| s.key(&path));
                 let problem = Diagnostic::new(
                     Code::ThemeSchema,
                     format!("the text style `{name}` lacks `{key}`"),
                 )
+                .note(format!("at `{path}` in the theme"))
                 .help(if key == "font" {
                     format!("set `font` under `text.{name}` or set `typography.font`")
                 } else {
                     format!(
                         "set `{key}` under `text.{name}` or use a style from `{}`",
-                        base.name
+                        child.extends
                     )
                 });
-                missing.push(lines.locate(problem, range));
+                missing.push(source.lines.locate(problem, range));
             }
         }
     }
@@ -182,12 +200,8 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
         sivi_core::diagnostic::sort_by_position(&mut missing);
         return Err(missing);
     }
-    let fonts = fonts.inherited(base.name, &source, parent.span(), &file);
-    Ok(Layers {
-        file,
-        child: Some(child),
-        fonts,
-    })
+
+    Ok(())
 }
 
 /// The theme `text` describes, or every diagnostic that keeps it from being one.
@@ -1481,6 +1495,28 @@ align = "none"
             .find(|(name, _)| name.as_str() == "aside")
             .unwrap();
         assert_eq!(aside.font.primary().as_str(), "Montserrat");
+    }
+
+    #[test]
+    fn a_child_preserves_the_path_of_each_incomplete_style() {
+        let source = r#"schema = 1
+extends = "plain"
+# 日本語
+[text.summary]
+size = "28pt"
+[text.badge]
+weight = 400
+"#;
+        let errors = parse(source).unwrap_err();
+        assert_eq!(errors.len(), 2);
+        for (error, (path, row)) in errors.iter().zip([("text.summary", 4), ("text.badge", 6)]) {
+            assert_eq!(error.code, Code::ThemeSchema);
+            assert_eq!(
+                error.primary.as_ref().unwrap().span.start,
+                LineColumn::new(row, 7)
+            );
+            assert!(error.notes.contains(&format!("at `{path}` in the theme")));
+        }
     }
 
     #[test]

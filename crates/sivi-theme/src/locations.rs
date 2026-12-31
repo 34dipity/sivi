@@ -34,7 +34,7 @@ impl LineStarts {
         diagnostic.at(self.span(range), String::from("here"))
     }
 
-    fn span(&self, range: Range<usize>) -> Span {
+    pub(crate) fn span(&self, range: Range<usize>) -> Span {
         let last = range.end.saturating_sub(1).max(range.start);
         Span::new(self.position(range.start), self.position(last)).in_source(Source::Theme)
     }
@@ -82,13 +82,7 @@ impl FontLocations {
         }
     }
 
-    pub(crate) fn inherited(
-        mut self,
-        parent: &'static str,
-        child: &Locations<'_>,
-        extends: Range<usize>,
-        file: &crate::schema::ThemeFile,
-    ) -> Self {
+    pub(crate) fn inherited(mut self, parent: &'static str, extends: Span, local: Self) -> Self {
         for field in self
             .fields
             .values_mut()
@@ -96,8 +90,7 @@ impl FontLocations {
         {
             *field = field.in_source(Source::ParentTheme(parent));
         }
-        self.extends = Some(child.lines.span(extends));
-        let local = Self::read(file, child);
+        self.extends = Some(extends);
         for name in local.fields.keys() {
             self.members.remove(name);
         }
