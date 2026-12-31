@@ -2,9 +2,10 @@
 
 A theme is one `theme.toml` of at most one mebibyte.
 Put the `schema` key before the first table as `schema = 1`.
+The [JSON Schema](../schema/theme-1.json) describes the keys and types.
 The loader reports [E0501](../diagnostics.md#e0501) for malformed TOML.
 It reports [E0502](../diagnostics.md#e0502) for an unsupported schema version, an unknown or missing key, or a value of the wrong type.
-For example, `tab_width = 256` under `[code]` is valid TOML but exceeds the range of the setting.
+For example, `tab_width = 256` under `[code]` exceeds the range of an unsigned byte.
 A value outside its grammar reports [E0503](../diagnostics.md#e0503) with its path, such as `masters.bullets.slots.body.region.x`.
 
 Run `sivi theme check <directory>` to see the source line for each rejected setting.
@@ -16,12 +17,14 @@ The range includes the last byte of the token.
 
 ## Units and names
 
-A measure accepts a length in `pt` with up to three decimal places or a value in `em` relative to the font size.
+A measure accepts a length in `pt` or a value in `em` relative to the font size.
+Use at least one digit in the number and at most three after the decimal point.
+For example, `.5em` and `1.pt` are valid, but `pt` and `.em` lack a digit.
 Positions and extents accept lengths or percentages of the page side with a `%` suffix.
 Use a decimal such as `1.45` for a ratio, `#rrggbb` for a color, and 100 to 900 for a weight.
 A style name starts with a lowercase letter and continues with lowercase letters, digits, or underscores.
 An identifier starts with a lowercase letter followed by up to 31 lowercase letters, digits, or dashes.
-For `font`, give a Typst family name without style words, such as `Shippori Mincho`, or a list of names.
+For `font`, give a Typst family name without style words, such as `Shippori Mincho`, or a nonempty list of names.
 Typst tries the families in order when it needs a character.
 
 ## Tables
@@ -29,11 +32,14 @@ Typst tries the families in order when it needs a character.
 Set `theme.name` to an identifier and give `page` a `width`, `height`, and a color name for `background`.
 Define colors by name under `colors` or use a `palette`.
 In `typography`, set `min_size`, `paragraph_gap`, and the `fallback` family list.
-Each `text.<name>` sets `font` to a font list and specifies `size`, `weight`, `color`, `line_height`, and optional `align`.
+Each `text.<name>` sets `font` to a family name or a list of names and specifies `size`, `weight`, `color`, `line_height`, and optional `align`.
 The `inline` table gives a mark for `emphasis`, `strong`, `code`, `link`, and `mark`.
 
 Use `lists` for `bullets`, `ordered`, `indent`, and `gap`.
 In `code`, set `font`, `size`, `line_height`, `background`, `padding`, `highlight`, `tab_width`, and optional `theme`.
+Set `tab_width` to an integer from 1 to 16 for the number of spaces per tab.
+For example, `tab_width = 17` triggers `E0503`.
+The optional `theme` names a [bundled scheme](#code-colors).
 Use `tables` for `text`, `header_weight`, `rule`, and `padding`, and `quotes` for `bar`, `bar_width`, and `indent`.
 The `fonts` array lists the `family`, `path`, and `sha256` of each font file beside the theme.
 Each master under `masters` declares one to eight slots in a `slots` table.

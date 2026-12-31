@@ -542,6 +542,89 @@ fn a_ninth_slot_stops_the_theme_before_the_binder_sees_the_deck() {
 }
 
 #[test]
+fn the_theme_schema_and_reader_agree_on_fonts_code_and_units() {
+    use serde_json::{Value, json};
+
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let definitions = &schema["definitions"];
+    let code = &schema["properties"]["code"];
+    let settings = &code["properties"];
+    for props in [
+        &definitions["textStyle"]["properties"],
+        &definitions["mark"]["properties"],
+        settings,
+    ] {
+        assert_eq!(props["font"]["$ref"], "#/definitions/font");
+    }
+    let name = json!({"type": "string", "minLength": 1});
+    let choices = definitions["font"]["oneOf"].as_array().unwrap();
+    assert_eq!(choices.len(), 2);
+    assert!(choices.contains(&name));
+    assert!(choices.contains(&json!({"type": "array", "minItems": 1, "items": name})));
+    assert_eq!(settings["theme"], name);
+    assert!(
+        !code["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("theme"))
+    );
+    assert_eq!(
+        settings["tab_width"],
+        json!({"type": "integer", "minimum": 1, "maximum": 16})
+    );
+
+    let decimal = r"([0-9]+(\.[0-9]{0,3})?|\.[0-9]{1,3})";
+    for (key, unit) in [
+        ("length", "pt"),
+        ("measure", "(pt|em)"),
+        ("along", "(pt|%)"),
+    ] {
+        assert_eq!(definitions[key]["pattern"], format!("^{decimal}{unit}$"));
+    }
+
+    let theme_with_bundled_faces = include_str!("../../../fuzz/corpus/theme_toml/minimal.toml")
+        .replace("\"JetBrains Mono\"", "[\"JetBrains Mono\"]")
+        .replace("\"BIZ UDPGothic\"", "[\"BIZ UDPGothic\"]")
+        .replace("style = \"italic\"", "weight = 700")
+        .replace("0.5em", ".5em")
+        .replace("padding = \"4pt\"", "padding = \"4.pt\"")
+        .replace("[code]", "[code]\ntheme = \"dracula\"");
+    let check = |theme: &str| {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("theme.toml");
+        let mut disk = sivi::publish::Disk::default();
+        sivi::publish::publish(&mut disk, &file, theme.as_bytes()).unwrap();
+        sivi()
+            .args(["theme", "check"])
+            .arg(directory.path())
+            .assert()
+    };
+    check(&theme_with_bundled_faces).code(SUCCESS);
+    for (field, invalid, expected) in [
+        ("[\"BIZ UDPGothic\"]", "[]", "E0503"),
+        (
+            "[\"JetBrains Mono\"] }",
+            "[\"JetBrains Mono\", 0] }",
+            "E0502",
+        ),
+        ("[\"JetBrains Mono\"]\n", "[\"\"]\n", "E0503"),
+        ("\"dracula\"", "42", "E0502"),
+        ("\"4.pt\"", "\"pt\"", "E0503"),
+        (".5em", ".em", "E0503"),
+        ("100%", "%", "E0503"),
+        ("tab_width = 2", "tab_width = 17", "E0503"),
+    ] {
+        let error = check(&theme_with_bundled_faces.replacen(field, invalid, 1)).code(DIAGNOSTIC);
+        let text = String::from_utf8_lossy(&error.get_output().stderr);
+        assert!(
+            text.contains(&format!("error[{expected}]")),
+            "{invalid}\n{text}"
+        );
+    }
+}
+
+#[test]
 fn the_schema_and_theme_check_agree_on_the_range_of_slot_limits() {
     let schema: serde_json::Value =
         serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
