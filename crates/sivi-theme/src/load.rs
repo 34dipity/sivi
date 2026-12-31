@@ -14,6 +14,7 @@ use sivi_core::length::{Length, Point, Rect, Size};
 use sivi_core::mark_rules;
 use sivi_core::master_rules::closest_text;
 use sivi_core::palette_rules::{self, Harmony, Mode, Palette, Seed};
+use sivi_core::slot_rules::MAX_SLOTS;
 use sivi_core::syntax_theme::Scheme;
 use sivi_core::text::Identifier;
 use sivi_core::theme::{
@@ -1374,6 +1375,20 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
         if let Some(found) = decor(loader, &format!("{path}.decor[{index}]"), decor_section) {
             decors.push(found);
         }
+    }
+    let count = section.slots.len();
+    if count > MAX_SLOTS {
+        loader.refuse(
+            &format!("{path}.slots"),
+            Fault {
+                code: Code::LimitExceeded,
+                message: format!(
+                    "master `{name}` declares {count} slots, beyond the limit of {MAX_SLOTS}"
+                ),
+                help: "combine slots or remove unused slots from the master",
+            },
+        );
+        return None;
     }
     if section.slots.is_empty() {
         loader.refuse(

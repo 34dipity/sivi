@@ -671,6 +671,37 @@ mod tests {
     }
 
     #[test]
+    fn the_slot_limit_counts_declarations_in_each_master() {
+        use std::fmt::Write as _;
+
+        let (head, body) = SMALL.split_once("[masters.only.slots.body]").unwrap();
+        let row = body.replace("height = \"100%\"", "height = \"10pt\"");
+        let slots = |name: &str, count: u16| {
+            let mut text = String::new();
+            for index in 0..count {
+                let top = index.saturating_mul(10);
+                let slot = row.replace("y = \"0pt\"", &format!("y = \"{top}pt\""));
+                write!(text, "[masters.{name}.slots.row-{index}]{slot}").unwrap();
+            }
+            text
+        };
+        let one = |count| format!("{head}{}", slots("one", count));
+        let two = |a, b| format!("{}{}", one(a), slots("two", b));
+        assert_eq!(parse(&one(8)).unwrap().masters[0].slots.len(), 8);
+        assert_eq!(master_names(&two(5, 6)), ["one", "two"]);
+        assert_eq!(codes(&one(9)), [Code::LimitExceeded]);
+        assert_eq!(codes(&one(10)), [Code::LimitExceeded]);
+        assert_eq!(codes(&two(8, 9)), [Code::LimitExceeded]);
+        assert_eq!(
+            codes(&two(9, 10)),
+            [Code::LimitExceeded, Code::LimitExceeded]
+        );
+
+        let malformed = format!("{}\nmax_rows = 1\n", one(9));
+        assert_eq!(codes(&malformed), [Code::ThemeSchema, Code::LimitExceeded]);
+    }
+
+    #[test]
     fn a_rejected_slot_still_counts_as_a_declaration() {
         let (head, body) = SMALL.split_once("[masters.only.slots.body]").unwrap();
         let empty = format!("{head}[masters.only]\nslots = {{}}\n");
