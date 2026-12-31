@@ -115,18 +115,18 @@ impl DecorExcess {
         let Size { width, height } = self.size;
         if let Some(edge) = self.ink {
             let ink =
-                format!("the {shown} in the decor extends {height} past the {edge} of its box");
+                format!("the {shown} in the decor extends {height:#} past the {edge} of its box");
             if width > EPSILON {
-                return format!("{ink} and exceeds its width by {width}");
+                return format!("{ink} and exceeds its width by {width:#}");
             }
             return ink;
         }
         let excess = if height <= EPSILON {
-            format!("{width} wider")
+            format!("{width:#} wider")
         } else if width <= EPSILON {
-            format!("{height} taller")
+            format!("{height:#} taller")
         } else {
-            format!("{height} taller and {width} wider")
+            format!("{height:#} taller and {width:#} wider")
         };
         format!("the {shown} in the decor is {excess} than its box")
     }
@@ -803,7 +803,7 @@ impl<'a> Reporter<'a> {
                 .block(part)
                 .map_or_else(|| site.first_span(), |block| block.span);
             let message = format!(
-                "a mark in slot `{}` extends {by} past the edge of the page",
+                "a mark in slot `{}` extends {by:#} past the edge of the page",
                 site.slot.name
             );
             self.diagnostics.push(
@@ -943,7 +943,8 @@ impl<'a> Reporter<'a> {
         }
         if let Some((held, by)) = displaced {
             let Point { x, y } = held.bounds.origin;
-            let message = format!("a shape or a picture passes its box at ({x}, {y}) by {by}");
+            let message =
+                format!("a shape or a picture passes its box at ({x:#}, {y:#}) by {by:#}");
             let found = Diagnostic::new(Code::OracleDisagreement, message);
             self.show(Some(held.slide), found.help(String::from(DEFECT)));
         }
@@ -973,7 +974,7 @@ impl<'a> Reporter<'a> {
             let by = overrun(text.extent, placed.frame).height;
             let y = text.extent.origin.y;
             if by > EPSILON && reported.insert((index, y)) {
-                let message = format!("a text baseline at y = {y} lies {by} outside its frame");
+                let message = format!("a text baseline at y = {y:#} lies {by:#} outside its frame");
                 let found = Diagnostic::new(Code::OracleDisagreement, message);
                 self.show(Some(held.slide), found.help(String::from(DEFECT)));
             }
@@ -994,7 +995,7 @@ impl<'a> Reporter<'a> {
             return;
         };
         let Point { x, y } = item.bounds.origin;
-        let message = format!("an item at ({x}, {y}) belongs to no block and to no decor");
+        let message = format!("an item at ({x:#}, {y:#}) belongs to no block and to no decor");
         let found = Diagnostic::new(Code::MarkerMissing, message).help(String::from(DEFECT));
         self.show(self.landed_on(item.page), found);
     }
@@ -1010,21 +1011,21 @@ impl<'a> Reporter<'a> {
             )
             .at(site.first_span(), String::from("the content measured here"))
             .note(format!(
-                "the frame is {} wide at x = {} and the region is {} wide at x = {}",
+                "the frame is {:#} wide at x = {:#} and the region is {:#} wide at x = {:#}",
                 site.frame.size.width,
                 site.frame.origin.x,
                 site.bounds.size.width,
                 site.bounds.origin.x
             ))
             .note(format!(
-                "content needs {} in height, the frame is {} tall at y = {} and the region is {} tall at y = {}",
+                "content needs {:#} in height, the frame is {:#} tall at y = {:#} and the region is {:#} tall at y = {:#}",
                 site.measure.required,
                 site.frame.size.height,
                 site.frame.origin.y,
                 site.bounds.size.height,
                 site.bounds.origin.y
             ))
-            .note(format!("expected y = {} for the slot's vertical alignment", site.expected_top()))
+            .note(format!("expected y = {:#} for the slot's vertical alignment", site.expected_top()))
             .help(String::from(DEFECT))
             .on_slide(site.reference()),
         );
@@ -1062,7 +1063,7 @@ impl<'a> Reporter<'a> {
             Diagnostic::new(
                 Code::HorizontalOverflow,
                 format!(
-                    "{subject} in slot `{}` exceeds its available width by {by}",
+                    "{subject} in slot `{}` exceeds its available width by {by:#}",
                     site.slot.name
                 ),
             )
@@ -1563,7 +1564,7 @@ mod tests {
             assert_eq!(found[0].code, Code::VerticalOverflow);
             assert_eq!(found[0].notes[1], count);
             assert_eq!(found[1].code, Code::HorizontalOverflow);
-            assert!(found[1].message.ends_with("0.300pt"));
+            assert!(found[1].message.ends_with("0.3pt"));
             assert_eq!(found[1].primary.as_ref().unwrap().span, Span::line(2, 6));
         }
     }
@@ -1812,7 +1813,7 @@ mod tests {
             assert_eq!(found[0].code, Code::VerticalOverflow);
             assert_eq!(found[0].notes[1], format!("{count} below the header"));
             assert_eq!(found[1].code, Code::HorizontalOverflow);
-            assert!(found[1].message.ends_with("0.300pt"));
+            assert!(found[1].message.ends_with("0.3pt"));
             assert_eq!(found[1].primary.as_ref().unwrap().span, Span::line(3, 8));
         }
     }
@@ -1924,16 +1925,13 @@ mod tests {
             line(0, -60_000, 460_000),
             line(1, -100_000, 400_000),
         ];
-        assert_eq!(
-            found(three),
-            vec![wider("120.000pt", 1), wider("100.000pt", 3)]
-        );
+        assert_eq!(found(three), vec![wider("120pt", 1), wider("100pt", 3)]);
         assert_eq!(found(vec![line(0, 0, 400_010)]), Vec::new());
         let barely = found(vec![line(0, 0, 400_011)]);
         assert_eq!(barely, vec![wider("0.011pt", 1)]);
         assert_eq!(found(vec![rule(0, 400_250)]), Vec::new());
         let bled = found(vec![rule(-1_250, 401_250)]);
-        assert_eq!(bled, vec![wider("2.000pt", 1)]);
+        assert_eq!(bled, vec![wider("2pt", 1)]);
     }
 
     #[test]
@@ -1983,9 +1981,9 @@ mod tests {
         let high = mark(0, -1_000, 1_000);
         let side = mark(-4_000, 0, 2_000);
         for (item, code, by) in [
-            (low.clone(), Code::VerticalOverflow, "2.000pt"),
-            (high, Code::VerticalOverflow, "1.000pt"),
-            (side, Code::HorizontalOverflow, "4.000pt"),
+            (low.clone(), Code::VerticalOverflow, "2pt"),
+            (high, Code::VerticalOverflow, "1pt"),
+            (side, Code::HorizontalOverflow, "4pt"),
         ] {
             let result = found(vec![item]);
             assert_eq!(result.len(), 1);
@@ -2009,7 +2007,7 @@ mod tests {
         let found = report(&deck, &measurement(vec![content], runs));
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].code, Code::HorizontalOverflow);
-        assert!(found[0].message.contains("14.000pt"));
+        assert!(found[0].message.contains("14pt"));
 
         let decor = Decor::PageNumber {
             region: leaf((0, 0), (400_000, 20_000)).bounds,
@@ -2024,7 +2022,7 @@ mod tests {
         let number = report_on_decor(&decor, [20_000; 3], digits);
         assert_eq!(number.len(), 1);
         assert_eq!(number[0].code, Code::DecorOverflow);
-        assert!(number[0].message.contains("14.000pt"));
+        assert!(number[0].message.contains("14pt"));
     }
 
     #[test]
@@ -2047,8 +2045,32 @@ mod tests {
             let result = found(x, width);
             assert_eq!(result.len(), 1);
             assert_eq!(result[0].code, Code::OracleDisagreement);
-            assert!(result[0].notes[0].contains("400.000pt wide"));
+            assert!(result[0].notes[0].contains("400pt wide"));
         }
+    }
+
+    #[test]
+    fn a_frame_note_preserves_negative_coordinates_and_each_millipoint() {
+        let deck = deck(vec![paragraph(1, "a")]);
+        let mut measured = measurement(vec![region(40_129)], Vec::new());
+        let frame = leaf((-20, 30_000), (399_010, 40_123)).bounds;
+        let page = PageNumber(1);
+        measured.boxes = vec![PlacedBox { page, frame }; 2];
+        let found = report(&deck, &measured);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].code, Code::OracleDisagreement);
+        assert_eq!(
+            found[0].notes[0],
+            "the frame is 399.01pt wide at x = -0.02pt and the region is 400pt wide at x = 0pt"
+        );
+        assert_eq!(
+            found[0].notes[1],
+            "content needs 40.129pt in height, the frame is 40.123pt tall at y = 30pt and the region is 100pt tall at y = 0pt"
+        );
+        assert_eq!(
+            found[0].notes[2],
+            "expected y = 29.935pt for the slot's vertical alignment"
+        );
     }
 
     #[test]
@@ -2091,7 +2113,7 @@ mod tests {
                     assert!(found[0].message.contains("slot `body`"));
                     assert_eq!(found[0].slide.as_ref().unwrap().number, 1);
                     assert!(found[0].notes.iter().any(|note| {
-                        note.contains(&format!("expected y = {}", mp(17_000 + shift)))
+                        note.contains(&format!("expected y = {:#}", mp(17_000 + shift)))
                     }));
                 } else if height > REGION_HEIGHT {
                     assert_eq!(found[0].code, Code::VerticalOverflow);
@@ -2201,7 +2223,7 @@ mod tests {
             assert_eq!(found.len(), 1, "{owner:?}: {found:?}");
             assert_eq!(found[0].code, Code::MarkerMissing);
             let (x, y) = (mp(x), mp(y));
-            let message = format!("an item at ({x}, {y}) belongs to no block and to no decor");
+            let message = format!("an item at ({x:#}, {y:#}) belongs to no block and to no decor");
             assert_eq!(found[0].message, message);
             assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
         }
@@ -2242,7 +2264,7 @@ mod tests {
         assert_eq!(found[0].code.as_str(), "E0404");
         assert_eq!(
             found[0].message,
-            "the title in the decor is 24.000pt taller than its box"
+            "the title in the decor is 24pt taller than its box"
         );
         assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
         assert_eq!(
@@ -2274,7 +2296,7 @@ mod tests {
         assert_eq!(found[0].slide.as_ref().unwrap().number, 2);
         assert_eq!(
             found[0].message,
-            "the title in the decor is 10.000pt taller and 26.000pt wider than its box"
+            "the title in the decor is 10pt taller and 26pt wider than its box"
         );
     }
 
@@ -2300,7 +2322,7 @@ mod tests {
             assert_eq!(found[0].code, Code::DecorOverflow);
             assert_eq!(
                 found[0].message,
-                "the page number in the decor is 12.000pt wider than its box"
+                "the page number in the decor is 12pt wider than its box"
             );
             assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(3));
             assert_eq!(found[0].helps, ["use a theme with more room for it"]);
@@ -2320,7 +2342,7 @@ mod tests {
         assert_eq!(found[0].code, Code::OracleDisagreement);
         assert_eq!(
             found[0].message,
-            "a shape or a picture passes its box at (500.000pt, 500.000pt) by 12.000pt"
+            "a shape or a picture passes its box at (500pt, 500pt) by 12pt"
         );
         assert_eq!(found[0].slide.as_ref().map(|slide| slide.number), Some(2));
     }
@@ -2630,7 +2652,7 @@ mod tests {
             let found = report_on(&theme, &deck, &measured);
             assert_eq!(found.len(), 1);
             assert_eq!(found[0].code, code);
-            assert!(found[0].message.contains("12.000pt"));
+            assert!(found[0].message.contains("12pt"));
             let slide = found[0].slide.as_ref().unwrap();
             assert_eq!(slide.number, 2);
             assert_eq!(slide.master.as_ref().unwrap().as_str(), "wide");
@@ -2659,7 +2681,7 @@ mod tests {
             let found = report(&deck, &measurement(vec![content], items));
             assert_eq!(found.len(), 1);
             assert_eq!(found[0].code, code);
-            assert!(found[0].message.contains("2.000pt"));
+            assert!(found[0].message.contains("2pt"));
         }
     }
 
@@ -2770,10 +2792,7 @@ mod tests {
             align: Align::Right,
             format: String::from("{n}"),
         };
-        for (height, slide, excess) in [
-            (45_000, 1, "25.000pt wider"),
-            (45_001, 2, "25.001pt taller"),
-        ] {
+        for (height, slide, excess) in [(45_000, 1, "25pt wider"), (45_001, 2, "25.001pt taller")] {
             let first = leaf((0, 0), (125_000, 0));
             let found = report_on_decor(&number, [20_010, height, 20_000], vec![first]);
             assert_eq!(found.len(), 1);
