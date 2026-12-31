@@ -699,6 +699,26 @@ mod tests {
 
         let malformed = format!("{}\nmax_rows = 1\n", one(9));
         assert_eq!(codes(&malformed), [Code::ThemeSchema, Code::LimitExceeded]);
+
+        assert_eq!(
+            codes(&two(9, 9)),
+            [Code::LimitExceeded, Code::LimitExceeded]
+        );
+    }
+
+    #[test]
+    fn a_master_beyond_the_slot_limit_still_reports_binding_and_geometry_faults() {
+        let rows = include_str!("../../../fixtures/themes/ninth-slot/theme.toml");
+        let outside = rows.replace("y = \"400pt\"", "y = \"510pt\"");
+        let broken = format!("{outside}\nfollows = \"missing\"\n");
+        assert_eq!(
+            codes(&broken),
+            [
+                Code::LimitExceeded,
+                Code::BindingConflict,
+                Code::RegionOutsidePage
+            ]
+        );
     }
 
     #[test]

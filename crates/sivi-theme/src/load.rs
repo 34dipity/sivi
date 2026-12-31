@@ -1377,7 +1377,8 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
         }
     }
     let count = section.slots.len();
-    if count > MAX_SLOTS {
+    let within_limit = count <= MAX_SLOTS;
+    if !within_limit {
         loader.refuse(
             &format!("{path}.slots"),
             Fault {
@@ -1388,7 +1389,6 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
                 help: "combine slots or remove unused slots from the master",
             },
         );
-        return None;
     }
     if section.slots.is_empty() {
         loader.refuse(
@@ -1410,7 +1410,7 @@ fn master(loader: &mut Loader, name: &str, raw: &toml::Value) -> Option<Master> 
     };
     bindings_fault(loader, &path, &master);
     geometry_fault(loader, &path, &master);
-    Some(master)
+    within_limit.then_some(master)
 }
 
 /// The colors of the file, which every color reference is checked against.
