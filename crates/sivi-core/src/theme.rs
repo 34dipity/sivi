@@ -89,7 +89,8 @@ impl fmt::Display for FamilyName {
     }
 }
 
-/// The families a run of text is set in: the primary for every glyph it has, then each fallback for the glyphs the earlier ones lack.
+/// The primary font family and its fallbacks in order.
+///
 /// Styles that inherit a long default share the family names and the fallback list.
 #[derive(Clone, Eq, PartialEq, Hash)]
 pub struct FontStack {
