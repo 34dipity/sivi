@@ -146,6 +146,11 @@ impl Loader<'_> {
         self.refuse_at(path, fault, None);
     }
 
+    fn last_removal(&self, path: &str) -> Option<Range<usize>> {
+        let source = self.locations.as_ref()?;
+        source.masters?;
+        crate::MasterSources::last_removal(source.value(path)?)
+    }
     fn overlap_field(&self, path: &str, name: &str) -> String {
         let region = format!("{path}.slots.{name}.region");
         let layer = format!("{path}.slots.{name}.layer");
@@ -1344,7 +1349,7 @@ fn other_link(loader: &Loader<'_>, path: &str, master: &Master, index: usize) ->
     None
 }
 
-fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
+fn heading_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
     let mut title = false;
     let mut subtitle = false;
     let repeated = master.slots.iter().find(|slot| match slot.binds {
@@ -1372,6 +1377,9 @@ fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
             loader.refuse_at(path, fault, loader.slot_field(path, slot, "binds"));
         }
     }
+}
+fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
+    heading_fault(loader, path, master);
     let numbers = sections(master);
     if let Some(missing) = theme_rules::missing_section(&numbers) {
         let mut used = BTreeSet::new();
@@ -1554,13 +1562,14 @@ fn master(loader: &mut Loader<'_>, name: &str, raw: &toml::Value) -> Option<Mast
         );
     }
     if section.slots.is_empty() {
-        loader.refuse(
+        loader.refuse_at(
             &path,
             Fault {
                 code: Code::NoMasterOrSlot,
                 message: String::from("the master has no slot"),
                 help: "give the master at least one slot",
             },
+            loader.last_removal(&slots_path),
         );
     }
     if slots.is_empty() {
@@ -1772,13 +1781,14 @@ fn masters(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<Master> {
         }
     }
     if file.masters.is_empty() {
-        loader.refuse(
+        loader.refuse_at(
             "masters",
             Fault {
                 code: Code::NoMasterOrSlot,
                 message: String::from("the theme has no master"),
                 help: "define at least one master with a slot",
             },
+            loader.last_removal("masters"),
         );
     }
     ambiguity_fault(loader, &masters);

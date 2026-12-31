@@ -161,7 +161,7 @@ fn layers<'src>(
         && let Some(masters) = root.get_mut().get_mut("masters")
     {
         original = Some(masters.clone());
-        inheritance::merge(inheritance::Level::Masters, masters, changes).map_err(|range| {
+        MasterSources::merge(masters, changes).map_err(|range| {
             let error = Diagnostic::new(
                 Code::ThemeSchema,
                 String::from("the parent does not declare the setting marked for removal"),
@@ -1522,6 +1522,24 @@ region = { x = "180pt", y = "120pt", width = "420pt", height = "80pt" }
                 format!("masters.comparison.slots.{other}.section")
             );
         }
+    }
+
+    #[test]
+    fn the_last_slot_removal_marks_the_value_that_emptied_the_master() {
+        let child = r#"schema = 1
+extends = "plain"
+[masters.bullets.slots]
+body = "none"
+title = "none"
+"#;
+        let errors = parse(child).unwrap_err();
+        let fault = errors
+            .iter()
+            .find(|d| d.code == Code::NoMasterOrSlot)
+            .unwrap();
+        let primary = fault.primary.as_ref().unwrap();
+        assert_eq!(primary.span.start, LineColumn::new(5, 9));
+        assert_eq!(primary.span.end, LineColumn::new(5, 14));
     }
 
     #[test]

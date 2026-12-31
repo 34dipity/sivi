@@ -3,7 +3,7 @@ use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
 #[derive(Clone, Copy)]
-pub(super) enum Level {
+enum Level {
     Masters,
     Master,
     Slots,
@@ -40,9 +40,23 @@ impl Level {
     }
 }
 
+impl<'s> crate::MasterSources<'s> {
+    pub(super) fn last_removal(table: &Spanned<DeValue<'_>>) -> Option<Range<usize>> {
+        let last = table.get_ref().as_table()?.values().next_back()?;
+        (last.get_ref().as_str() == Some("none")).then(|| last.span())
+    }
+
+    pub(super) fn merge(
+        parent: &mut Spanned<DeValue<'s>>,
+        child: &Spanned<DeValue<'s>>,
+    ) -> Result<(), Range<usize>> {
+        merge(Level::Masters, parent, child)
+    }
+}
+
 /// Merge named entries in place so a slot keeps its position in the layout.
 /// Regions, image settings, and decoration lists replace the entire value.
-pub(super) fn merge<'s>(
+fn merge<'s>(
     level: Level,
     parent: &mut Spanned<DeValue<'s>>,
     child: &Spanned<DeValue<'s>>,
