@@ -2,7 +2,7 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0402]: content in slot `body` exceeds its available width by 22.480pt
+error[E0402]: content in slot `body` exceeds its available width by 22.48pt
  --> ../../fixtures/decks/fail-column-width/deck.md:7:1
   |
 7 | > an_identifier_wider_than_its_column
@@ -29,7 +29,7 @@ error[E0402]: a list item in slot `body` exceeds its available width by 51.039pt
    = note: slide 1, master `right`
    = help: shorten the item or use a master with a wider slot
 
-error[E0402]: content in slot `body` exceeds its available width by 22.480pt
+error[E0402]: content in slot `body` exceeds its available width by 22.48pt
   --> ../../fixtures/decks/fail-column-width/deck.md:16:1
    |
 16 | > an_identifier_wider_than_its_column
@@ -65,7 +65,7 @@ error[E0402]: content in slot `body` exceeds its available width by 106.516pt
    = note: slide 2, master `center`
    = help: shorten the text, resize the image, or use a master with a wider slot
 
-error[E0402]: a mark in slot `body` extends 30.000pt past the edge of the page
+error[E0402]: a mark in slot `body` extends 30pt past the edge of the page
   --> ../../fixtures/decks/fail-column-width/deck.md:27:1
    |
 27 | ==The mark== crosses the left edge.
@@ -74,7 +74,7 @@ error[E0402]: a mark in slot `body` extends 30.000pt past the edge of the page
    = note: slide 3, master `edge`
    = help: remove the mark or use a theme with more space around the text
 
-error[E0401]: a mark in slot `body` extends 9.120pt past the edge of the page
+error[E0401]: a mark in slot `body` extends 9.12pt past the edge of the page
   --> ../../fixtures/decks/fail-column-width/deck.md:29:1
    |
 29 | The [underline](https://example.test/) crosses the bottom edge.
