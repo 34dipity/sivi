@@ -1283,9 +1283,9 @@ mod tests {
         assert_eq!(actual.unwrap(), expected);
         let missing = PLAIN.replace("[text.body]\nfont = \"BIZ UDPGothic\"\n", "[text.body]\n");
         assert_ne!(PLAIN, missing);
-        let errors = parse(&missing).unwrap_err();
-        assert_eq!(errors[0].code, Code::ThemeSchema);
-        assert!(errors[0].primary.is_some());
+        let absent = parse(&missing).unwrap_err();
+        assert_eq!(absent[0].code, Code::ThemeSchema);
+        assert!(absent[0].primary.is_some());
         let declared = missing.replace("[typography]", "[typography]\nfont = \"Shippori Mincho\"");
         let explicit = PLAIN.replace(
             &format!("[text.body]\n{line}"),
