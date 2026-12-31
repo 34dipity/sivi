@@ -10,6 +10,7 @@ sivi build <DECK> [-o <OUT.pdf> | -o -] [--theme <NAME|DIR>] [--format human|jso
 sivi check <DECK> [--theme <NAME|DIR>] [--format human|json] [--deny-warnings] [--color auto|always|never]
 sivi explain <CODE>
 sivi theme check <NAME|DIR> [--format human|json] [--deny-warnings] [--color auto|always|never]
+sivi theme show <NAME|DIR> [--format human|json] [--deny-warnings] [--color auto|always|never]
 sivi theme list [--format human|json]
 sivi ui [<DECK>]
 sivi fonts list [--script <SCRIPT>] [--installed] [--format human|json]
@@ -30,6 +31,7 @@ The command writes the severity, code, and meaning to standard output and exits 
 A missing, unknown, or retired code gives status `2` with a message on standard error and no standard output.
 
 `theme check` accepts a built-in name or a directory with `theme.toml` and its assets.
+`theme show` checks the same input and prints the [effective settings](theme-format.md#tracing-a-setting) with their sources.
 `theme list` describes the [built-in themes](../themes.md) and lists the masters of each.
 `--theme` overrides the deck's `theme:` setting for a build or check.
 
@@ -46,6 +48,22 @@ Use the interface to preview slides, inspect diagnostics, watch for changes, or 
 Omit the seed to list the available palettes.
 Both commands can show swatches in terminals that support color.
 
+## Theme settings
+
+Run `sivi theme show plain` to see one setting per line on standard output.
+Each line gives the path, value, file, line number, and byte column.
+Values and filenames use JSON notation.
+A built-in theme uses its name as the filename.
+
+With `--format json`, the command writes one document in version `1` of the `sivi.theme` format.
+The `settings` array preserves the order of masters, slots, and decorations.
+Each entry gives the `path`, `value`, `file`, `start`, and `end`.
+Each position counts `line` and byte `column` from one.
+The range includes the last byte of the value.
+The `diagnostics` array contains the same entries as `theme check`.
+
+If validation fails or `--deny-warnings` rejects a warning, human output omits the settings and JSON reports an empty `settings` array.
+
 ## Streams
 
 `-o -` and `--format json` both require standard output.
@@ -61,7 +79,7 @@ Diagnostics without a primary span come last in their original order.
 
 ## Exit status
 
-Use the [exit status](../adr/exit-status-names-who-acts.md) to choose a remedy for `build`, `check`, or `theme check`.
+Use the [exit status](../adr/exit-status-names-who-acts.md) to choose a remedy for `build`, `check`, `theme check`, or `theme show`.
 
 Status `0` means the command succeeded.
 Status `1` means the deck or theme needs a change.

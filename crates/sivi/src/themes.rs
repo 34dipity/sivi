@@ -313,6 +313,14 @@ pub fn inspect(
     choice: &Choice,
     fonts_dir: Option<&Path>,
 ) -> Result<(LoadedTheme, Vec<Diagnostic>), RejectedTheme> {
+    inspect_with_settings(choice, fonts_dir, None)
+}
+
+pub(crate) fn inspect_with_settings(
+    choice: &Choice,
+    fonts_dir: Option<&Path>,
+    rows: Option<&mut Vec<sivi_theme::Setting>>,
+) -> Result<(LoadedTheme, Vec<Diagnostic>), RejectedTheme> {
     let (text, label, dir) = text_of(choice).map_err(|diagnostics| RejectedTheme {
         text: String::new(),
         label: match choice {
@@ -321,7 +329,7 @@ pub fn inspect(
         },
         diagnostics,
     })?;
-    let parsed = sivi_theme::parse_with_locations(&text).and_then(|(theme, locations)| {
+    let parsed = sivi_theme::inspect(&text, rows).and_then(|(theme, locations)| {
         fonts::bundled_faces()
             .map(|faces| (theme, locations, faces))
             .map_err(|message| vec![Diagnostic::builtin_font_failure(message)])

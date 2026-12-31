@@ -10,6 +10,9 @@ pub mod load;
 mod locations;
 pub mod schema;
 pub mod schemes;
+mod settings;
+
+pub use settings::Setting;
 pub mod units;
 
 pub use locations::FontLocations;
@@ -252,6 +255,18 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
 ///
 /// Returns the same diagnostics as [`parse`].
 pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Diagnostic>> {
+    inspect(text, None)
+}
+
+/// Read a theme and optionally append each setting and its source to `rows`.
+///
+/// # Errors
+///
+/// Returns the same diagnostics as [`parse`].
+pub fn inspect(
+    text: &str,
+    rows: Option<&mut Vec<Setting>>,
+) -> Result<(Theme, FontLocations), Vec<Diagnostic>> {
     if text.len() > THEME_LIMIT {
         return Err(vec![
             Diagnostic::new(
@@ -283,12 +298,20 @@ pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Di
         let range = table.get_ref().get("schema").map(Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
-    let mut locations = Locations::new(&lines, table.get_ref());
-    locations.masters = masters.as_ref();
-    let theme = load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
-        sivi_core::diagnostic::sort_by_position(&mut errors);
-        errors
-    })?;
+    let locations = || Locations {
+        masters: masters.as_ref(),
+        ..Locations::new(&lines, table.get_ref())
+    };
+    let mut child_colors = std::collections::BTreeSet::new();
+    let trace = rows.as_ref().map(|_| &mut child_colors);
+    let theme =
+        load::build_at(&file, Some(locations()), child.as_ref(), trace).map_err(|mut errors| {
+            sivi_core::diagnostic::sort_by_position(&mut errors);
+            errors
+        })?;
+    if let Some(rows) = rows {
+        rows.extend(locations().settings(&file, &theme, &child_colors)?);
+    }
     Ok((theme, fonts))
 }
 
@@ -1634,6 +1657,126 @@ text = "body""#,
         assert_eq!(other.text, "masters.section");
         assert_eq!(other.span.source, Source::ParentTheme("plain"));
         assert_eq!(other.span.start.line, 184);
+    }
+
+    #[test]
+    fn an_inherited_page_setting_retains_the_span_of_its_parent_value() {
+        use sivi_core::span::{Source, Span};
+        let text = "schema = 1\nextends = \"plain\"\n";
+        let lines = super::LineStarts::new(text);
+        let table = super::DeTable::parse(text).unwrap();
+        let layers = super::layers(&table, &lines).unwrap();
+        let mut source = super::Locations::new(&lines, table.get_ref());
+        source.masters = layers.masters.as_ref();
+        assert_eq!(
+            source.inherited("page.width"),
+            Some(
+                Span::new(LineColumn::new(8, 9), LineColumn::new(8, 15))
+                    .in_source(Source::ParentTheme("plain"))
+            )
+        );
+        assert_eq!(source.inherited("schema"), None);
+        assert_eq!(source.inherited("page.depth"), None);
+    }
+
+    #[test]
+    fn the_origin_of_each_decoration_field_survives_replacement() {
+        use sivi_core::span::Source;
+        let mut rows = Vec::new();
+        let text = "schema = 1\nextends = 'plain'\n[[masters.title.decor]]\nkind = 'page_number'\nregion = { x = '796pt', y = '496pt', width = '110pt', height = '24pt' }\ntext = 'meta'\nalign = 'right'\nformat = '海 {n}'\n";
+        super::inspect(text, Some(&mut rows)).unwrap();
+        let find = |path: &str| rows.iter().find(|row| row.path == path);
+        let field = find("masters.title.decor[0].format");
+        assert_eq!(field.map(|row| row.span.source), Some(Source::Theme));
+        let field = field.unwrap();
+        assert_eq!(field.value.as_str(), Some("海 {n}"));
+        assert_eq!(field.span.start, LineColumn::new(8, 10));
+        assert_eq!(field.span.end, LineColumn::new(8, 18));
+        assert!(find("masters.title.decor[1].field").is_none());
+        let inherited = find("masters.section.decor[0].region.height").unwrap();
+        assert_eq!(inherited.span.source, Source::ParentTheme("plain"));
+        assert_eq!(inherited.value.as_str(), Some("24pt"));
+        assert!(find("lists.bullets").unwrap().value.is_array());
+    }
+
+    #[test]
+    fn only_effective_style_settings_have_a_source() {
+        use sivi_core::span::Source;
+        let text = "schema = 1\nextends = 'plain'\n[typography]\nfont = ['Montserrat', 'BIZ UDPGothic']\n[text.title]\nfont = 'BIZ UDPGothic'\nalign = 'none'\n";
+        let mut rows = Vec::new();
+        super::inspect(text, Some(&mut rows)).unwrap();
+        let seen = |path: &str| {
+            rows.iter()
+                .filter(|row| row.path == path)
+                .map(|row| (row.span.source, row.span.start.line))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(seen("text.body.font"), []);
+        assert_eq!(seen("text.title.align"), []);
+        assert_eq!(seen("typography.font"), [(Source::Theme, 4)]);
+        assert_eq!(seen("text.title.font"), [(Source::Theme, 6)]);
+        assert_eq!(
+            seen("text.body.align"),
+            [(Source::ParentTheme("plain"), 64)]
+        );
+        assert_eq!(seen("code.font"), [(Source::ParentTheme("plain"), 138)]);
+    }
+
+    #[test]
+    fn generated_colors_point_to_the_seed_unless_a_color_is_explicit() {
+        let mut rows = Vec::new();
+        let text = "schema = 1\nextends = 'plain'\n[palette]\nseed = '#0b57d0'\n[colors]\naccent = '#ABCD00'\n";
+        let (theme, _) = super::inspect(text, Some(&mut rows)).unwrap();
+        let seen = rows
+            .iter()
+            .filter(|row| row.path.starts_with("colors."))
+            .collect::<Vec<_>>();
+        assert_eq!(seen.len(), theme.colors.len());
+        for ((name, color), row) in theme.colors.iter().zip(&seen) {
+            assert_eq!(row.path, format!("colors.{name}"));
+            assert_eq!(row.value.as_str(), Some(color.to_string().as_str()));
+            let line = if name.as_str() == "accent" { 6 } else { 4 };
+            assert_eq!(row.span.source, sivi_core::span::Source::Theme);
+            assert_eq!(row.span.start.line, line);
+        }
+    }
+
+    #[test]
+    fn only_settings_that_shape_the_decoration_appear() {
+        for (kind, expected) in [
+            ("rect", &["kind", "color"][..]),
+            ("image", &["kind", "path"]),
+            ("page_number", &["kind", "text", "align", "format"]),
+            ("field", &["kind", "text", "align", "field"]),
+        ] {
+            let text = format!(
+                r"schema = 1
+extends = 'plain'
+[[masters.title.decor]]
+kind = '{kind}'
+region = {{ x = '60pt', y = '60pt', width = '40pt', height = '40pt' }}
+color = 'accent'
+path = 'assets/wave.svg'
+text = 'meta'
+align = 'left'
+format = '{{n}}'
+field = 'date'
+"
+            );
+            let mut rows = Vec::new();
+            super::inspect(&text, Some(&mut rows)).unwrap();
+            let region = rows
+                .iter()
+                .filter(|row| row.path.starts_with("masters.title.decor[0].region."))
+                .count();
+            assert_eq!(region, 4);
+            let fields = rows
+                .iter()
+                .filter_map(|row| row.path.strip_prefix("masters.title.decor[0]."))
+                .filter(|name| !name.starts_with("region."))
+                .collect::<Vec<_>>();
+            assert_eq!(fields, expected, "{kind}");
+        }
     }
 
     #[test]

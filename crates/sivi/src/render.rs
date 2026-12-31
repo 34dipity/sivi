@@ -14,6 +14,8 @@ use std::ops::Range;
 pub const JSON_FORMAT: &str = "sivi.diagnostics";
 /// The version of the JSON document.
 pub const JSON_VERSION: u32 = 1;
+const THEME_FORMAT: &str = "sivi.theme";
+const THEME_VERSION: u32 = 1;
 
 /// The texts diagnostics quote and the names they carry.
 #[derive(Clone, Copy, Debug, Default)]
@@ -168,6 +170,32 @@ pub fn summary(diagnostics: &[Diagnostic]) -> String {
     }
 }
 
+pub(crate) fn theme_settings(rows: &[sivi_theme::Setting], sources: &Sources<'_>) -> String {
+    let mut output = String::new();
+    for row in rows {
+        let file = sources.get(row.span.source).0;
+        let start = row.span.start;
+        let line = format!(
+            "{} = {}  {}:{}:{}",
+            row.path,
+            json!(row.value),
+            json!(file),
+            start.line,
+            start.column
+        );
+        for ch in line.chars() {
+            if ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}') {
+                let escaped = format!("\\u{:04x}", u32::from(ch));
+                output.push_str(&escaped);
+            } else {
+                output.push(ch);
+            }
+        }
+        output.push('\n');
+    }
+    output
+}
+
 /// Every diagnostic rendered for a person, each with its source lines, then the summary.
 #[must_use]
 pub fn human(diagnostics: &[Diagnostic], sources: &Sources<'_>, styled: bool) -> String {
@@ -236,6 +264,39 @@ fn diagnostic_value(diagnostic: &Diagnostic, sources: &Sources<'_>) -> Value {
     })
 }
 
+fn diagnostic_values(diagnostics: &[Diagnostic], sources: &Sources<'_>) -> Vec<Value> {
+    diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic_value(diagnostic, sources))
+        .collect()
+}
+
+pub(crate) fn theme_json(
+    rows: &[sivi_theme::Setting],
+    diagnostics: &[Diagnostic],
+    sources: &Sources<'_>,
+) -> String {
+    let settings = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "path": row.path,
+                "value": row.value,
+                "file": sources.get(row.span.source).0,
+                "start": position(row.span.start),
+                "end": position(row.span.end),
+            })
+        })
+        .collect::<Vec<_>>();
+    let document = json!({
+        "format":THEME_FORMAT,
+        "version":THEME_VERSION,
+        "settings":settings,
+        "diagnostics":diagnostic_values(diagnostics,sources),
+    });
+    format!("{document}\n")
+}
+
 /// The one JSON document of a run.
 #[must_use]
 pub fn json(
@@ -254,7 +315,7 @@ pub fn json(
         "format": JSON_FORMAT,
         "version": JSON_VERSION,
         "deck": sources.deck_path,
-        "diagnostics": diagnostics.iter().map(|diagnostic| diagnostic_value(diagnostic, sources)).collect::<Vec<_>>(),
+        "diagnostics": diagnostic_values(diagnostics,sources),
         "output": output,
     });
     let mut text = document.to_string();

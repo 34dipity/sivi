@@ -420,6 +420,57 @@ fn the_interface_refuses_a_terminal_it_cannot_take_and_a_directory_without_one_d
 }
 
 #[test]
+fn theme_show_matches_theme_check_and_withholds_rejected_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("theme.toml");
+    let mut disk = sivi::publish::Disk::default();
+    let extra = "red = '#ff0000'\ngreen = '#00ff00'\nblue = '#0000ff'\nyellow = '#ffff00'\nmagenta = '#ff00ff'";
+    for (source, deny, code, status) in [
+        (extra, false, "W0503", SUCCESS),
+        (extra, true, "W0503", DIAGNOSTIC),
+        ("accent = 1", false, "E0502", DIAGNOSTIC),
+    ] {
+        let text = format!("schema = 1\nextends = 'plain'\n[colors]\n{source}\n");
+        sivi::publish::publish(&mut disk, &path, text.as_bytes()).unwrap();
+        let mut check = sivi();
+        let mut show = sivi();
+        for (command, action) in [(&mut check, "check"), (&mut show, "show")] {
+            command.args(["theme", action]).arg(dir.path());
+            if deny {
+                command.arg("--deny-warnings");
+            }
+        }
+        let expected = check.assert().code(status);
+        let human = show.assert().code(status);
+        assert_eq!(expected.get_output().stderr, human.get_output().stderr);
+        assert_eq!(human.get_output().stdout.is_empty(), status != SUCCESS);
+        let json = |command: &mut Command| -> serde_json::Value {
+            let output = command.args(["--format", "json"]).assert().code(status);
+            assert_eq!(output.get_output().stderr, Vec::<u8>::new());
+            serde_json::from_slice(&output.get_output().stdout).unwrap()
+        };
+        let report = json(&mut show);
+        assert_eq!(report["diagnostics"], json(&mut check)["diagnostics"]);
+        assert_eq!(report["diagnostics"][0]["code"], code);
+        let rows = report["settings"].as_array().unwrap();
+        assert_eq!(rows.is_empty(), status != SUCCESS);
+        if status == SUCCESS {
+            let child = rows
+                .iter()
+                .find(|item| item["path"] == "colors.red")
+                .unwrap();
+            assert_eq!(child["file"], sivi::io::path_label(&path));
+            assert_eq!(child["start"], serde_json::json!({"line":4,"column":7}));
+            let inherited = rows
+                .iter()
+                .find(|item| item["path"] == "colors.paper")
+                .unwrap();
+            assert_eq!(inherited["file"], "plain");
+        }
+    }
+}
+
+#[test]
 fn a_theme_error_keeps_the_filename_and_the_original_line() {
     let dir = tempfile::tempdir().unwrap();
     let theme = dir.path().join("theme.toml");

@@ -115,7 +115,12 @@ pub fn default_output(deck: &Path) -> PathBuf {
     deck.with_extension(PDF_EXTENSION)
 }
 
-fn rendered(outcome: &Outcome, deck: &Path, setting: Setting<'_>) -> Run {
+fn rendered(
+    outcome: &Outcome,
+    deck: &Path,
+    setting: Setting<'_>,
+    rows: Option<&[sivi_theme::Setting]>,
+) -> Run {
     let deck_path = crate::io::path_label(deck);
     let sources = Sources {
         deck_path: &deck_path,
@@ -124,13 +129,25 @@ fn rendered(outcome: &Outcome, deck: &Path, setting: Setting<'_>) -> Run {
         theme_text: &outcome.theme_text,
     };
     let code = exit_code(&outcome.diagnostics, setting.rendering.deny_warnings);
+    let rows = rows.map(|items| {
+        if code == SUCCESS_EXIT_CODE {
+            items
+        } else {
+            &[]
+        }
+    });
     match setting.rendering.format {
         Format::Human => Run {
-            stdout: outcome
-                .product
-                .as_ref()
-                .and_then(|product| product.bytes.clone())
-                .unwrap_or_default(),
+            stdout: rows.map_or_else(
+                || {
+                    outcome
+                        .product
+                        .as_ref()
+                        .and_then(|product| product.bytes.clone())
+                        .unwrap_or_default()
+                },
+                |items| render::theme_settings(items, &sources).into_bytes(),
+            ),
             stderr: render::human(
                 &outcome.diagnostics,
                 &sources,
@@ -139,7 +156,11 @@ fn rendered(outcome: &Outcome, deck: &Path, setting: Setting<'_>) -> Run {
             code,
         },
         Format::Json => Run {
-            stdout: render::json(&outcome.diagnostics, &sources, outcome.product.as_ref())
+            stdout: rows
+                .map_or_else(
+                    || render::json(&outcome.diagnostics, &sources, outcome.product.as_ref()),
+                    |items| render::theme_json(items, &outcome.diagnostics, &sources),
+                )
                 .into_bytes(),
             stderr: String::new(),
             code,
@@ -187,16 +208,18 @@ fn deck_run(deck: &Path, sink: Sink, theme: Option<&str>, setting: Setting<'_>) 
         Err(run) => return run,
     };
     let outcome = build::run(&request);
-    rendered(&outcome, deck, setting)
+    rendered(&outcome, deck, setting, None)
 }
 
-fn theme_run(theme: &str, setting: Setting<'_>) -> Run {
+fn theme_run(theme: &str, setting: Setting<'_>, show: bool) -> Run {
     let choice = themes::choose(Some(theme), None, Path::new("."));
     let fonts_dir = library::fonts_dir(setting.environment);
-    let (label, text, diagnostics) = match themes::inspect(&choice, fonts_dir.as_deref()) {
-        Ok((loaded, warnings)) => (loaded.label, loaded.text, warnings),
-        Err(failure) => (failure.label, failure.text, failure.diagnostics),
-    };
+    let mut rows = show.then(Vec::new);
+    let (label, text, diagnostics) =
+        match themes::inspect_with_settings(&choice, fonts_dir.as_deref(), rows.as_mut()) {
+            Ok((loaded, warnings)) => (loaded.label, loaded.text, warnings),
+            Err(failure) => (failure.label, failure.text, failure.diagnostics),
+        };
     let outcome = Outcome {
         deck_text: String::new(),
         theme_text: text,
@@ -205,7 +228,7 @@ fn theme_run(theme: &str, setting: Setting<'_>) -> Run {
         product: None,
         failure: None,
     };
-    rendered(&outcome, Path::new(theme), setting)
+    rendered(&outcome, Path::new(theme), setting, rows.as_deref())
 }
 
 fn explain(name: &str) -> Run {
@@ -261,6 +284,17 @@ pub fn run(arguments: Arguments, environment: &Environment) -> Run {
                 rendering: &rendering,
                 environment,
             },
+            false,
+        ),
+        Command::Theme {
+            command: ThemeCommand::Show { theme, rendering },
+        } => theme_run(
+            &theme,
+            Setting {
+                rendering: &rendering,
+                environment,
+            },
+            true,
         ),
         Command::Theme {
             command: ThemeCommand::List { rendering },
@@ -299,6 +333,74 @@ mod tests {
 
     fn diagnostic(code: Code) -> Diagnostic {
         Diagnostic::new(code, String::from("x"))
+    }
+
+    #[test]
+    fn show_prints_the_source_of_each_theme_setting() {
+        use clap::Parser as _;
+        let args = super::Arguments::try_parse_from(["sivi", "theme", "show", "plain"]);
+        assert_eq!(args.as_ref().err().map(clap::Error::kind), None);
+        let result = super::run(args.unwrap(), &Environment::default());
+        assert_eq!(result.code, SUCCESS_EXIT_CODE);
+        let text = String::from_utf8(result.stdout).unwrap();
+        assert!(
+            text.lines()
+                .any(|line| line == "page.width = \"960pt\"  \"plain\":8:9")
+        );
+        assert!(
+            text.lines()
+                .any(|line| line == "code.highlight = true  \"plain\":143:13")
+        );
+    }
+
+    #[test]
+    fn the_theme_document_has_typed_values_and_inclusive_byte_ranges() {
+        use clap::Parser as _;
+        use serde_json::{Value, json};
+        let args = super::Arguments::try_parse_from([
+            "sivi", "theme", "show", "plain", "--format", "json",
+        ])
+        .unwrap();
+        let output = super::run(args, &Environment::default());
+        assert_eq!(output.code, SUCCESS_EXIT_CODE);
+        assert_eq!(output.stderr, "");
+        let document: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(document["format"], "sivi.theme");
+        assert_eq!(document["version"], 1);
+        assert_eq!(document["diagnostics"], json!([]));
+        let settings = document["settings"].as_array().unwrap();
+        let find = |path: &str| settings.iter().find(|row| row["path"] == path).unwrap();
+        assert_eq!(
+            find("page.width"),
+            &json!({"path":"page.width","value":"960pt","file":"plain","start":{"line":8,"column":9},"end":{"line":8,"column":15}})
+        );
+        assert_eq!(find("code.highlight")["value"], true);
+        assert_eq!(find("code.tab_width")["value"], 4);
+        assert_eq!(find("lists.bullets")["value"], json!(["•", "–", "·"]));
+    }
+
+    #[test]
+    fn theme_settings_keep_one_line_per_value_with_control_characters() {
+        let source = sivi_theme::PLAIN.replacen(
+            "format = \"{n}\"",
+            r#"format = "海\u0085\u2028\u2029{n}""#,
+            1,
+        );
+        let mut rows = Vec::new();
+        sivi_theme::inspect(&source, Some(&mut rows)).unwrap();
+        let files = super::Sources {
+            theme_label: "\t森\n\u{0085}",
+            ..super::Sources::default()
+        };
+        let shown = super::render::theme_settings(&rows, &files);
+        assert_eq!(shown.lines().count(), rows.len());
+        assert!(
+            shown
+                .lines()
+                .all(|line| !line.contains(['\t', '\u{0085}', '\u{2028}', '\u{2029}']))
+        );
+        assert!(shown.contains(r#""海\u0085\u2028\u2029{n}""#));
+        assert!(shown.contains(r#""\t森\n\u0085""#));
     }
 
     #[test]
