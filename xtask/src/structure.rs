@@ -644,8 +644,7 @@ fn check() {
         }
     }
 
-    #[test]
-    fn point_formatting_uses_only_loops_with_an_explicit_end() {
+    fn assert_bounded_loops(item: &syn::Item) {
         use syn::visit::Visit;
 
         #[derive(Default)]
@@ -673,6 +672,13 @@ fn check() {
             assert!(rejected.open);
         }
 
+        let mut check = LoopCheck::default();
+        check.visit_item(item);
+        assert!(!check.open);
+    }
+
+    #[test]
+    fn point_formatting_uses_only_loops_with_an_explicit_end() {
         let source = include_str!("../../crates/sivi-core/src/length.rs");
         let file = syn::parse_file(source).unwrap();
         let formatter = file.items.iter().find(|item| {
@@ -681,9 +687,18 @@ fn check() {
                     && block.items.iter().any(|member| matches!(member,
                         syn::ImplItem::Fn(f) if f.sig.ident == "fmt")))
         });
-        let mut check = LoopCheck::default();
-        check.visit_item(formatter.unwrap());
-        assert!(!check.open);
+        assert_bounded_loops(formatter.unwrap());
+    }
+
+    #[test]
+    fn scanning_slides_stops_after_a_bounded_number_of_lines() {
+        let source = include_str!("../../crates/sivi-markdown/src/scanner.rs");
+        let file = syn::parse_file(source).unwrap();
+        let scan = file
+            .items
+            .iter()
+            .find(|item| matches!(item, syn::Item::Fn(f) if f.sig.ident == "with_rejected"));
+        assert_bounded_loops(scan.unwrap());
     }
 
     #[test]
