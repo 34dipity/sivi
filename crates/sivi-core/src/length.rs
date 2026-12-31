@@ -101,7 +101,10 @@ impl fmt::Display for Length {
             if fraction == 0 {
                 return write!(formatter, "{sign}{whole}pt");
             }
-            while fraction.is_multiple_of(RADIX) {
+            for _ in 1..DECIMALS {
+                if !fraction.is_multiple_of(RADIX) {
+                    break;
+                }
                 fraction /= RADIX;
                 digits = digits.saturating_sub(1);
             }
