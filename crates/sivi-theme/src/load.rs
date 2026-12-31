@@ -1628,6 +1628,7 @@ fn all_colors(
     loader: &mut Loader<'_>,
     file: &ThemeFile,
     child: Option<&crate::schema::ChildTheme>,
+    child_colors: Option<&mut BTreeSet<StyleName>>,
 ) -> Vec<(StyleName, Color)> {
     let mut colors = layer_colors(loader, &file.colors, file.palette.as_ref());
     if let Some(child) = child {
@@ -1635,6 +1636,9 @@ fn all_colors(
             layer_colors(loader, &child.colors, child.palette.as_ref())
                 .into_iter()
                 .collect();
+        if let Some(changed) = child_colors {
+            changed.extend(overrides.keys().cloned());
+        }
         for (name, color) in &mut colors {
             if let Some(replacement) = overrides.remove(name) {
                 *color = replacement;
@@ -1809,13 +1813,14 @@ fn masters(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<Master> {
 ///
 /// Returns every refused value, undefined reference, binding conflict, and geometry fault of the file.
 pub fn build(file: &ThemeFile) -> Result<Theme, Vec<Diagnostic>> {
-    build_at(file, None, None)
+    build_at(file, None, None, None)
 }
 
 pub(crate) fn build_at(
     file: &ThemeFile,
     at: Option<Locations<'_>>,
     child: Option<&crate::schema::ChildTheme>,
+    child_colors: Option<&mut BTreeSet<StyleName>>,
 ) -> Result<Theme, Vec<Diagnostic>> {
     let mut loader = Loader {
         locations: at,
@@ -1830,7 +1835,7 @@ pub(crate) fn build_at(
     if let (Some(width), Some(height)) = (width, height) {
         loader.page = Size { width, height };
     }
-    let colors = all_colors(&mut loader, file, child);
+    let colors = all_colors(&mut loader, file, child, child_colors);
     for style_key in file.text.keys() {
         if let Ok(style) = StyleName::new(style_key) {
             loader.styles.push(style);

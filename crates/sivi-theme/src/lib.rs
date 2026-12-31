@@ -302,13 +302,15 @@ pub fn inspect(
         masters: masters.as_ref(),
         ..Locations::new(&lines, table.get_ref())
     };
+    let mut child_colors = std::collections::BTreeSet::new();
+    let trace = rows.as_ref().map(|_| &mut child_colors);
     let theme =
-        load::build_at(&file, Some(locations()), child.as_ref()).map_err(|mut errors| {
+        load::build_at(&file, Some(locations()), child.as_ref(), trace).map_err(|mut errors| {
             sivi_core::diagnostic::sort_by_position(&mut errors);
             errors
         })?;
     if let Some(rows) = rows {
-        rows.extend(locations().settings(&file)?);
+        rows.extend(locations().settings(&file, &theme, &child_colors)?);
     }
     Ok((theme, fonts))
 }
@@ -1718,6 +1720,25 @@ text = "body""#,
             [(Source::ParentTheme("plain"), 64)]
         );
         assert_eq!(seen("code.font"), [(Source::ParentTheme("plain"), 138)]);
+    }
+
+    #[test]
+    fn generated_colors_point_to_the_seed_unless_a_color_is_explicit() {
+        let mut rows = Vec::new();
+        let text = "schema = 1\nextends = 'plain'\n[palette]\nseed = '#0b57d0'\n[colors]\naccent = '#ABCD00'\n";
+        let (theme, _) = super::inspect(text, Some(&mut rows)).unwrap();
+        let seen = rows
+            .iter()
+            .filter(|row| row.path.starts_with("colors."))
+            .collect::<Vec<_>>();
+        assert_eq!(seen.len(), theme.colors.len());
+        for ((name, color), row) in theme.colors.iter().zip(&seen) {
+            assert_eq!(row.path, format!("colors.{name}"));
+            assert_eq!(row.value.as_str(), Some(color.to_string().as_str()));
+            let line = if name.as_str() == "accent" { 6 } else { 4 };
+            assert_eq!(row.span.source, sivi_core::span::Source::Theme);
+            assert_eq!(row.span.start.line, line);
+        }
     }
 
     #[test]

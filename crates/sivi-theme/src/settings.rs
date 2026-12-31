@@ -3,7 +3,9 @@
 use super::{Locations, toml_error};
 use serde::{Deserialize, de::IntoDeserializer};
 use sivi_core::diagnostic::{Code, Diagnostic};
-use sivi_core::span::Span;
+use sivi_core::span::{Source, Span};
+use sivi_core::theme::{StyleName, Theme};
+use std::collections::BTreeSet;
 use toml::{Spanned, Value, de::DeValue};
 
 /// One declared setting and the token that supplied its value.
@@ -35,6 +37,8 @@ impl Locations<'_> {
     pub(super) fn settings(
         &self,
         file: &crate::schema::ThemeFile,
+        theme: &Theme,
+        child_colors: &BTreeSet<StyleName>,
     ) -> Result<Vec<Setting>, Vec<Diagnostic>> {
         let mut rows = Vec::new();
         if let Some(parent) = self.masters {
@@ -49,7 +53,37 @@ impl Locations<'_> {
             }
         }
         rows.retain(|row| row.is_effective(file));
+        for (name, color) in &theme.colors {
+            let path = format!("colors.{name}");
+            let span = if let Some(parent) = self.masters
+                && !child_colors.contains(name)
+            {
+                Self::new(&parent.lines, &parent.resolved)
+                    .color_source(&path)?
+                    .in_source(Source::ParentTheme(parent.parent))
+            } else {
+                self.color_source(&path)?
+            };
+            rows.push(Setting {
+                path,
+                value: Value::String(color.to_string()),
+                span,
+            });
+        }
         Ok(rows)
+    }
+
+    fn color_source(&self, path: &str) -> Result<Span, Vec<Diagnostic>> {
+        self.range(path)
+            .or_else(|| self.range("palette.seed"))
+            .or_else(|| self.range("palette.name"))
+            .map(|range| self.lines.span(range))
+            .ok_or_else(|| {
+                vec![Diagnostic::new(
+                    Code::Internal,
+                    format!("no declaration supplied the resolved color `{path}`"),
+                )]
+            })
     }
 
     fn visit(
@@ -58,6 +92,9 @@ impl Locations<'_> {
         inherited: bool,
         rows: &mut Vec<Setting>,
     ) -> Result<(), Vec<Diagnostic>> {
+        if path == "colors" {
+            return Ok(());
+        }
         if let Some(table) = item.get_ref().as_table() {
             for (name, child) in table {
                 let key = format!("{path}.{}", name.get_ref());
