@@ -17,7 +17,6 @@ sivi build deck.md
 sivi check deck.md --format json
 sivi theme list
 sivi theme check themes/plain
-sivi theme show plain
 sivi fonts install "Noto Sans JP"
 sivi code-themes --variant dark
 sivi palette "#0b57d0" --mode dark
