@@ -1669,24 +1669,23 @@ pub fn build(file: &ThemeFile) -> Result<Theme, Vec<Diagnostic>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Code, Loader, Size, master};
+    use super::{Code, ThemeFile, build};
 
     #[test]
-    fn a_master_needs_at_least_one_resolved_slot() {
+    fn a_theme_without_source_keeps_the_reason_a_master_has_no_slots() {
         for (definition, expected) in [
             ("[slots]", Code::NoMasterOrSlot),
             ("[slots.body]\nbinds = false", Code::ThemeSchema),
         ] {
-            let mut loader = Loader {
-                diagnostics: Vec::new(),
-                colors: Vec::new(),
-                styles: Vec::new(),
-                page: Size::default(),
-            };
-            let raw: toml::Value = toml::from_str(definition).unwrap();
-            assert!(master(&mut loader, "page", &raw).is_none());
-            assert_eq!(loader.diagnostics.len(), 1);
-            assert_eq!(loader.diagnostics[0].code, expected);
+            let text = include_str!("../../../fuzz/corpus/theme_toml/minimal.toml");
+            let mut file: ThemeFile = toml::from_str(text).unwrap();
+            let raw = toml::from_str(definition).unwrap();
+            file.masters.clear();
+            file.masters.insert(String::from("page"), raw);
+            let diagnostics = build(&file).unwrap_err();
+            assert_eq!(diagnostics.len(), 1);
+            assert_eq!(diagnostics[0].code, expected);
+            assert!(diagnostics[0].primary.is_none());
         }
     }
 }
