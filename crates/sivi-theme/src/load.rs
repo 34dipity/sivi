@@ -1429,8 +1429,12 @@ fn master(loader: &mut Loader<'_>, name: &str, raw: &toml::Value) -> Option<Mast
     let count = section.slots.len();
     let within_limit = count <= MAX_SLOTS;
     if !within_limit {
-        loader.refuse(
-            &format!("{path}.slots"),
+        let first_extra = loader
+            .locations
+            .as_ref()
+            .and_then(|source| source.key_at(&slots_path, MAX_SLOTS));
+        loader.refuse_at(
+            &slots_path,
             Fault {
                 code: Code::LimitExceeded,
                 message: format!(
@@ -1438,6 +1442,7 @@ fn master(loader: &mut Loader<'_>, name: &str, raw: &toml::Value) -> Option<Mast
                 ),
                 help: "combine slots or remove unused slots from the master",
             },
+            first_extra,
         );
     }
     if section.slots.is_empty() {

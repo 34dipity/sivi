@@ -1007,4 +1007,23 @@ mod tests {
             assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
         }
     }
+
+    #[test]
+    fn the_limit_points_at_the_first_extra_slot_even_if_it_is_invalid() {
+        let rows = include_str!("../../../fixtures/themes/ninth-slot/theme.toml");
+        for suffix in [
+            "",
+            "\nunknown = 1",
+            "\n[masters.rows.slots.more]\nbinds = false",
+        ] {
+            let errors = parse(&format!("{rows}{suffix}")).unwrap_err();
+            let limit = errors
+                .iter()
+                .find(|d| d.code == Code::LimitExceeded)
+                .unwrap();
+            let span = limit.primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(94, 21)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(94, 25)));
+        }
+    }
 }

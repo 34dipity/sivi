@@ -99,6 +99,11 @@ impl<'src> Locations<'src> {
         None
     }
 
+    pub(crate) fn key_at(&self, path: &str, index: usize) -> Option<Range<usize>> {
+        let table = self.value(path)?.get_ref().as_table()?;
+        table.keys().nth(index).map(Spanned::span)
+    }
+
     pub(crate) fn key(&self, path: &str) -> Option<Range<usize>> {
         let item = self.declaration.as_ref()?;
         (path == item.path).then(|| item.key.clone())
