@@ -1448,6 +1448,32 @@ region = { x = "180pt", y = "120pt", width = "420pt", height = "80pt" }
     }
 
     #[test]
+    fn a_broken_chain_names_the_changed_slot_and_an_inherited_link() {
+        use sivi_core::span::Source;
+        for (setting, actual) in [
+            (r#"figure = "none""#, "masters.figure.slots.figure"),
+            (
+                r#"figure.follows = "caption""#,
+                "masters.figure.slots.figure.follows",
+            ),
+        ] {
+            let child =
+                format!("schema = 1\nextends = \"plain\"\n[masters.figure.slots]\n{setting}\n");
+            let errors = parse(&child).unwrap_err();
+            let fault = errors
+                .iter()
+                .find(|d| d.code == Code::BindingConflict)
+                .unwrap();
+            let primary = fault.primary.as_ref().unwrap();
+            assert_eq!(primary.span.start.line, 4, "{setting}");
+            assert_eq!(primary.text, actual);
+            let label = &fault.secondary[0];
+            assert_eq!(label.span.source, Source::ParentTheme("plain"));
+            assert_eq!(label.text, "masters.figure.slots.caption.follows");
+        }
+    }
+
+    #[test]
     fn a_child_overrides_one_color_without_changing_any_other_setting() {
         let accent = "#173e72";
         let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");

@@ -1309,6 +1309,29 @@ fn follows_indices(master: &Master) -> Vec<Option<usize>> {
         .collect()
 }
 
+/// A cycle can start in the parent and return through an override, or vice versa.
+fn other_link(loader: &Loader<'_>, path: &str, master: &Master, index: usize) -> Option<String> {
+    let source = loader.locations.as_ref()?;
+    source.masters?;
+    let mut at = master.slots.get(index)?;
+    let original = source
+        .value(&format!("{path}.slots.{}.follows", at.name))
+        .is_some();
+    for _ in 0..master.slots.len() {
+        let target = at.follows.as_ref()?;
+        let field = format!("{path}.slots.{target}");
+        let Some(next) = master.slots.iter().find(|slot| slot.name == *target) else {
+            return (source.value(&field)?.get_ref().as_str() == Some("none")).then_some(field);
+        };
+        let edge = format!("{field}.follows");
+        if source.value(&edge).is_some() != original {
+            return Some(edge);
+        }
+        at = next;
+    }
+    None
+}
+
 fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
     let mut title = false;
     let mut subtitle = false;
@@ -1366,13 +1389,16 @@ fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
             .slots
             .get(index)
             .map_or("?", |slot| slot.name.as_str());
-        loader.refuse(
-            &format!("{path}.slots.{name}.follows"),
-            conflict(
-                format!("the slot `{name}` {why}"),
-                "name another slot of the same master, so the chain ends",
-            ),
+        let field = format!("{path}.slots.{name}.follows");
+        let error = conflict(
+            format!("the slot `{name}` {why}"),
+            "name another slot of the same master, so the chain ends",
         );
+        if let Some(other) = other_link(loader, path, master, index) {
+            loader.related(&field, &other, error);
+        } else {
+            loader.refuse(&field, error);
+        }
     }
 }
 
