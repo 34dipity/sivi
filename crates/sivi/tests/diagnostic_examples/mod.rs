@@ -1,5 +1,7 @@
 //! Decks that need temporary files, invalid bytes, or several mistakes in one slide.
 
+mod themes;
+
 use super::check;
 use sivi::build::{Request, Sink, run};
 use sivi::publish::{Disk, publish};
@@ -66,6 +68,8 @@ fn deck(seen: &mut Codes, bytes: &[u8], expected: Code) {
 }
 
 pub(super) fn collect(seen: &mut Codes) {
+    themes::settings(seen);
+    themes::resources(seen);
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let path = root.join("deck.md");
@@ -108,6 +112,6 @@ pub(super) fn collect(seen: &mut Codes) {
 }
 
 #[test]
-fn temporary_inputs_earn_their_diagnostics() {
+fn temporary_decks_and_themes_earn_their_diagnostics() {
     collect(&mut Codes::new());
 }
