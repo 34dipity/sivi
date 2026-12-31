@@ -522,18 +522,16 @@ pub fn hue_families(hues: &[u16]) -> usize {
 /// How many hue families the chromatic colors among `colors` form.
 #[must_use]
 pub fn hue_count(colors: &[Color]) -> Option<usize> {
-    let mut chromatic = [0; ROLES];
-    let mut found = 0;
+    let mut chromatic = alloc::vec::Vec::new();
     for color in colors {
         let lch = color::oklch(*color)?;
-        if lch.chroma >= NEUTRAL_CHROMA
-            && let Some(slot) = chromatic.get_mut(found)
-        {
-            *slot = lch.hue;
-            found = found.saturating_add(1);
+        if lch.chroma >= NEUTRAL_CHROMA {
+            chromatic.push(lch.hue);
         }
     }
-    Some(hue_families(chromatic.get(..found)?))
+    chromatic.sort_unstable();
+    chromatic.dedup();
+    Some(hue_families(&chromatic))
 }
 
 /// The color of a role at `tone` on `hue`, within the gamut.
