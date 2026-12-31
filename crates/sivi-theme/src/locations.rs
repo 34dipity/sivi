@@ -42,6 +42,8 @@ impl LineStarts {
 #[derive(Debug, Default)]
 pub struct FontLocations {
     fields: BTreeMap<String, Span>,
+    extends: Option<Span>,
+    override_font: Option<Span>,
 }
 impl FontLocations {
     pub(crate) fn read(file: &crate::schema::ThemeFile, locations: &Locations<'_>) -> Self {
@@ -58,7 +60,32 @@ impl FontLocations {
             record(format!("text.{name}.font"));
             record(format!("text.{name}.line_height"));
         }
-        Self { fields }
+        Self {
+            fields,
+            ..Self::default()
+        }
+    }
+    pub(crate) fn inherited(
+        mut self,
+        parent: &'static str,
+        child: &Locations<'_>,
+        extends: Range<usize>,
+    ) -> Self {
+        for field in self.fields.values_mut() {
+            *field = field.in_source(Source::ParentTheme(parent));
+        }
+        self.extends = Some(child.lines.span(extends));
+        self.override_font = child.range("typography.font").map(|r| child.lines.span(r));
+        self
+    }
+
+    fn overridden(&self, style: &str) -> Option<(Span, &'static str)> {
+        if style.starts_with("text.")
+            && let Some(font) = self.override_font
+        {
+            return Some((font, "typography.font"));
+        }
+        self.extends.map(|span| (span, "extends"))
     }
     /// Locate the short line height and the font of the affected style.
     #[must_use]
@@ -67,6 +94,11 @@ impl FontLocations {
         let Some(height) = self.fields.get(&path) else {
             return diagnostic;
         };
+        if let Some((span, key)) = self.overridden(style) {
+            return diagnostic
+                .at(span, String::from(key))
+                .also_at(*height, path);
+        }
         let issue = diagnostic.at(*height, path);
         let font = format!("{style}.font");
         let key = if self.fields.contains_key(&font) {

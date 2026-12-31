@@ -527,6 +527,32 @@ mod tests {
     }
 
     #[test]
+    fn the_child_font_points_back_to_the_parent_line_height() {
+        use sivi_core::span::{LineColumn, Source};
+        let text = "# ⏳\r\nschema = 1\r\nextends = \"plain\"\r\n[typography]\r\nfont = \"Shippori Mincho\"\r\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let errors = load(&choice, None).unwrap_err();
+        let first = errors
+            .iter()
+            .find(|d| d.code == Code::LineHeightBelowFace)
+            .unwrap();
+        assert_eq!(
+            first.primary.as_ref().map(|l| l.span.start),
+            Some(LineColumn::new(5, 8))
+        );
+        assert_eq!(first.secondary[0].span.source, Source::ParentTheme("plain"));
+        assert_eq!(first.secondary[0].span.start, LineColumn::new(31, 15));
+        assert_eq!(first.secondary[0].text, "text.display.line_height");
+    }
+
+    #[test]
     fn the_system_can_refuse_a_declared_or_an_installed_font() {
         let name = "Zen Maru Gothic";
         let (root, theme) = theme_in(name);
