@@ -176,6 +176,13 @@ pub enum ThemeCommand {
         #[command(flatten)]
         rendering: Rendering,
     },
+    /// Shows each effective setting with the file and line that supplied it.
+    Show {
+        /// A built-in theme name, or a directory holding `theme.toml`.
+        theme: String,
+        #[command(flatten)]
+        rendering: Rendering,
+    },
     /// Lists the themes the binary carries, each with its character and its masters.
     List {
         #[command(flatten)]

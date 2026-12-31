@@ -168,6 +168,23 @@ pub fn summary(diagnostics: &[Diagnostic]) -> String {
     }
 }
 
+pub(crate) fn theme_settings(rows: &[sivi_theme::Setting], sources: &Sources<'_>) -> String {
+    rows.iter()
+        .map(|row| {
+            let file = sources.get(row.span.source).0;
+            let start = row.span.start;
+            format!(
+                "{} = {}  {file:?}:{}:{}\n",
+                row.path,
+                json!(row.value),
+                start.line,
+                start.column
+            )
+        })
+        .collect::<Vec<_>>()
+        .concat()
+}
+
 /// Every diagnostic rendered for a person, each with its source lines, then the summary.
 #[must_use]
 pub fn human(diagnostics: &[Diagnostic], sources: &Sources<'_>, styled: bool) -> String {
