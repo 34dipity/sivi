@@ -380,6 +380,30 @@ mod tests {
     }
 
     #[test]
+    fn theme_settings_keep_one_line_per_value_with_control_characters() {
+        let source = sivi_theme::PLAIN.replacen(
+            "format = \"{n}\"",
+            r#"format = "海\u0085\u2028\u2029{n}""#,
+            1,
+        );
+        let mut rows = Vec::new();
+        sivi_theme::inspect(&source, Some(&mut rows)).unwrap();
+        let files = super::Sources {
+            theme_label: "\t森\n\u{0085}",
+            ..super::Sources::default()
+        };
+        let shown = super::render::theme_settings(&rows, &files);
+        assert_eq!(shown.lines().count(), rows.len());
+        assert!(
+            shown
+                .lines()
+                .all(|line| !line.contains(['\t', '\u{0085}', '\u{2028}', '\u{2029}']))
+        );
+        assert!(shown.contains(r#""海\u0085\u2028\u2029{n}""#));
+        assert!(shown.contains(r#""\t森\n\u0085""#));
+    }
+
+    #[test]
     fn the_exit_code_follows_the_worst_diagnostic_and_the_warning_policy() {
         assert_eq!(exit_code(&[], false), SUCCESS_EXIT_CODE);
         assert_eq!(

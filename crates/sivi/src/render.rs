@@ -171,20 +171,29 @@ pub fn summary(diagnostics: &[Diagnostic]) -> String {
 }
 
 pub(crate) fn theme_settings(rows: &[sivi_theme::Setting], sources: &Sources<'_>) -> String {
-    rows.iter()
-        .map(|row| {
-            let file = sources.get(row.span.source).0;
-            let start = row.span.start;
-            format!(
-                "{} = {}  {file:?}:{}:{}\n",
-                row.path,
-                json!(row.value),
-                start.line,
-                start.column
-            )
-        })
-        .collect::<Vec<_>>()
-        .concat()
+    let mut output = String::new();
+    for row in rows {
+        let file = sources.get(row.span.source).0;
+        let start = row.span.start;
+        let line = format!(
+            "{} = {}  {}:{}:{}",
+            row.path,
+            json!(row.value),
+            json!(file),
+            start.line,
+            start.column
+        );
+        for ch in line.chars() {
+            if ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}') {
+                let escaped = format!("\\u{:04x}", u32::from(ch));
+                output.push_str(&escaped);
+            } else {
+                output.push(ch);
+            }
+        }
+        output.push('\n');
+    }
+    output
 }
 
 /// Every diagnostic rendered for a person, each with its source lines, then the summary.
