@@ -1,7 +1,7 @@
 //! How a palette grows from one seed, and what a palette must keep.
 //!
-//! Every role a theme colors takes a lightness and a chroma the mode sets, on a hue the harmony sets from the seed,
-//! so a palette holds few hues, keeps the body on the paper at seven to one, and keeps every accent on the paper at three to one.
+//! The mode sets lightness and chroma for each role, and the harmony sets its hue.
+//! On the palette's paper, ink reaches at least 7:1 contrast and each accent reaches at least 4.5:1.
 
 use crate::color::{self, Oklch};
 use crate::length::Rect;
@@ -11,8 +11,8 @@ use crate::theme::{Color, ScrimEdge, Thousandths};
 pub const MIN_BODY_CONTRAST: Thousandths = Thousandths(4500);
 /// The contrast a generated palette keeps between its ink and its paper.
 pub const PALETTE_BODY_CONTRAST: Thousandths = Thousandths(7000);
-/// The contrast a generated palette keeps between an accent and its paper, as the guidelines ask of large text.
-pub const MIN_ACCENT_CONTRAST: Thousandths = Thousandths(3000);
+/// Each generated accent can serve as body text on the palette's paper.
+pub const MIN_ACCENT_CONTRAST: Thousandths = MIN_BODY_CONTRAST;
 /// How many hue families a palette may hold before it reads as a crowd.
 pub const MAX_HUES: usize = 3;
 /// The chroma a paper may carry before it tints every slide.
@@ -375,11 +375,11 @@ const LIGHT: [Tone; ROLES] = [
         chroma: 0,
     },
     Tone {
-        lightness: 560_000,
+        lightness: 480_000,
         chroma: 130_000,
     },
     Tone {
-        lightness: 600_000,
+        lightness: 440_000,
         chroma: 120_000,
     },
     Tone {
@@ -1174,6 +1174,37 @@ mod tests {
         }
         for other in [[3598, 0, 299], [3599, 1, 299], [3599, 0, 300]] {
             assert!(!super::proofs::one_family_across_zero(other, 1));
+        }
+    }
+
+    #[test]
+    fn each_generated_accent_meets_the_text_threshold_on_its_paper() {
+        let grown = palette(Seed { hue: 0, chroma: 0 }, Mode::Light, Harmony::Mono).unwrap();
+        for accent in [grown.accent, grown.accent2, grown.accent3] {
+            let ratio = color::contrast(accent, grown.paper).unwrap();
+            assert!(ratio >= super::MIN_BODY_CONTRAST);
+        }
+        assert_eq!(super::MIN_ACCENT_CONTRAST, super::MIN_BODY_CONTRAST);
+        let gray = Color {
+            red: 116,
+            green: 116,
+            blue: 116,
+        };
+        for faint in [
+            Palette {
+                accent: gray,
+                ..grown
+            },
+            Palette {
+                accent2: gray,
+                ..grown
+            },
+            Palette {
+                accent3: gray,
+                ..grown
+            },
+        ] {
+            assert_eq!(keeps(&faint), Some(false), "{faint:?}");
         }
     }
 }
