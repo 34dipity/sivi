@@ -21,6 +21,7 @@ const METADATA_GUARD: &str = ")]}'";
 const METADATA_FILE: &str = "METADATA.pb";
 /// Where fetched files are kept between runs.
 const CACHE: &str = "target/fonts-cache";
+const COMMIT_DIGITS: usize = 40;
 /// The license directories of google/fonts, each with its license identifier and its license file.
 const LICENSE_DIRECTORIES: [(&str, &str, &str); 3] = [
     ("ofl", "OFL-1.1", "OFL.txt"),
@@ -154,11 +155,15 @@ pub(crate) struct Fetcher {
 }
 
 impl Fetcher {
-    pub(crate) fn new(root: &Path, cache: &str) -> Self {
-        Self {
+    pub(crate) fn new(root: &Path, cache: &str, commit: &str) -> Result<Self> {
+        ensure!(
+            commit.len() == COMMIT_DIGITS && commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "the pinned commit must have {COMMIT_DIGITS} hexadecimal digits"
+        );
+        Ok(Self {
             agent: raw::agent(),
-            cache: root.join(cache),
-        }
+            cache: root.join(cache).join(commit),
+        })
     }
 
     /// The bytes at `url`, from the cache under `name` when present, or `None` when the server has no such file.
@@ -183,9 +188,9 @@ impl Fetcher {
     }
 }
 
-fn metadata(fetcher: &Fetcher) -> Result<Metadata> {
+fn metadata(fetcher: &Fetcher, url: &str) -> Result<Metadata> {
     let bytes = fetcher
-        .fetch(METADATA_URL, Path::new("metadata.json"))?
+        .fetch(url, Path::new("metadata.json"))?
         .context("Google Fonts publishes no metadata")?;
     let text = String::from_utf8(bytes).context("the metadata is not UTF-8")?;
     let json = text.strip_prefix(METADATA_GUARD).unwrap_or(&text);
@@ -327,8 +332,8 @@ fn family(
 pub fn generate(root: &Path) -> Result<()> {
     let families: Families = toml::from_str(&fs::read_to_string(&root.join(FAMILIES))?)
         .with_context(|| format!("parse {FAMILIES}"))?;
-    let fetcher = Fetcher::new(root, CACHE);
-    let metadata = metadata(&fetcher)?;
+    let fetcher = Fetcher::new(root, CACHE, &families.commit)?;
+    let metadata = metadata(&fetcher, METADATA_URL)?;
     let mut catalog = Catalog {
         commit: families.commit.clone(),
         family: Vec::new(),
