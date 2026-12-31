@@ -1690,7 +1690,27 @@ pub(crate) fn build_at(
 
 #[cfg(test)]
 mod tests {
-    use super::{Code, ThemeFile, build};
+    use super::{Code, Loader, Size, ThemeFile, build, master};
+
+    #[test]
+    fn a_master_needs_at_least_one_resolved_slot() {
+        for (definition, expected) in [
+            ("[slots]", Code::NoMasterOrSlot),
+            ("[slots.body]\nbinds = false", Code::ThemeSchema),
+        ] {
+            let mut loader = Loader {
+                locations: None,
+                diagnostics: Vec::new(),
+                colors: Vec::new(),
+                styles: Vec::new(),
+                page: Size::default(),
+            };
+            let raw: toml::Value = toml::from_str(definition).unwrap();
+            assert!(master(&mut loader, "page", &raw).is_none());
+            assert_eq!(loader.diagnostics.len(), 1);
+            assert_eq!(loader.diagnostics[0].code, expected);
+        }
+    }
 
     #[test]
     fn a_theme_without_source_keeps_the_reason_a_master_has_no_slots() {
