@@ -811,9 +811,35 @@ fn inline(loader: &mut Loader<'_>, section: &InlineSection) -> Option<InlineStyl
     })
 }
 
+/// Typst parses a pattern if it contains a numeral system shorthand from [Codex](https://github.com/typst/codex/blob/ed6d7a8e8cec7cca53d75656412aa32a43f1111a/src/numeral_systems.rs).
+const COUNTING_SYMBOLS: &str = concat!(
+    "1①⓵aAiI\u{3b1}\u{391}",
+    "\u{561}\u{531}\u{5d0}一壹あいアイ",
+    "\u{3131}\u{ac00}\u{661}\u{623}\u{6f1}",
+    "\u{967}\u{f21}\u{9e7}\u{995}*",
+);
+
+fn numbering(loader: &mut Loader<'_>, pattern: &str) -> Option<String> {
+    if pattern
+        .chars()
+        .any(|symbol| COUNTING_SYMBOLS.contains(symbol))
+    {
+        return Some(String::from(pattern));
+    }
+    loader.refuse(
+        "lists.ordered",
+        value(
+            String::from("the numbering pattern has no counting symbol"),
+            "include a counting symbol, as in `1.`, `a)`, or `一、`",
+        ),
+    );
+    None
+}
+
 fn lists(loader: &mut Loader<'_>, section: &ListsSection) -> Option<ListStyle> {
     let indent = loader.measure("lists.indent", &section.indent);
     let gap = loader.measure("lists.gap", &section.gap);
+    let ordered = numbering(loader, &section.ordered);
     if section.bullets.is_empty() {
         loader.refuse(
             "lists.bullets",
@@ -826,7 +852,7 @@ fn lists(loader: &mut Loader<'_>, section: &ListsSection) -> Option<ListStyle> {
     }
     Some(ListStyle {
         bullets: section.bullets.clone(),
-        ordered: section.ordered.clone(),
+        ordered: ordered?,
         indent: indent?,
         gap: gap?,
     })

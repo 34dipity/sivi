@@ -1265,6 +1265,47 @@ mod tests {
     }
 
     #[test]
+    fn ordered_lists_need_at_least_one_counting_symbol() {
+        let declaration = "ordered = \"1.\"";
+        let line = PLAIN
+            .lines()
+            .position(|entry| entry == declaration)
+            .unwrap()
+            .strict_add(1);
+        let with =
+            |pattern: &str| PLAIN.replacen(declaration, &format!("ordered = \"{pattern}\""), 1);
+        for invalid in ["", " ", "?", "0.", "2)", "数字", "②", "１．"] {
+            let errors = parse(&with(invalid)).err().unwrap_or_default();
+            assert_eq!(errors.len(), 1, "{invalid}");
+            let error = &errors[0];
+            assert_eq!(error.code, Code::ThemeValue);
+            let span = error.primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(line, 11));
+            assert_eq!(
+                span.end,
+                LineColumn::new(line, 12_usize.strict_add(invalid.len()))
+            );
+            assert!(error.message.contains("counting symbol"));
+            assert!(error.helps.iter().any(|help| help.contains("1.")));
+        }
+        for valid in [
+            "1.",
+            "1.a.i)",
+            "第16節",
+            "（一）",
+            "*",
+            "あ、",
+            "①",
+            "I – 1",
+        ] {
+            let theme = parse(&with(valid)).unwrap();
+            assert_eq!(theme.lists.ordered, valid);
+        }
+        let both = with("?").replace("bullets = [\"•\", \"–\", \"·\"]", "bullets = []");
+        assert_eq!(codes(&both), [Code::ThemeValue, Code::ThemeValue]);
+    }
+
+    #[test]
     fn the_code_tab_width_stays_between_one_and_sixteen_spaces() {
         let source = |raw: &str| SMALL.replace("tab_width = 2", &format!("tab_width = {raw}"));
         for width in [1_u8, 8, 15, 16] {
