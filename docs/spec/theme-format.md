@@ -27,7 +27,9 @@ Use `lists` for `bullets`, `ordered`, `indent`, and `gap`.
 In `code`, set `font`, `size`, `line_height`, `background`, `padding`, `highlight`, `tab_width`, and optional `theme`.
 Use `tables` for `text`, `header_weight`, `rule`, and `padding`, and `quotes` for `bar`, `bar_width`, and `indent`.
 The `fonts` array lists the `family`, `path`, and `sha256` of each font file beside the theme.
-Each master under `masters` has a `slots` table.
+Each master under `masters` declares one to eight slots in a `slots` table.
+The limit applies separately to each master.
+Declaring a ninth slot triggers [E0110](../diagnostics.md#e0110) even if the deck never uses the master.
 Define slots in `masters.<name>.slots.<slot>` and decorations in the `masters.<name>.decor` array.
 
 ### Baselines and gaps
