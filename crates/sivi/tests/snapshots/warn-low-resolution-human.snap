@@ -9,7 +9,7 @@ warning[W0103]: the image `assets/coarse.png` prints at 1 pixel per inch, below 
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this image names the file
   |
   = note: slide 1, master `figure`
-  = note: the image is 10 × 5 pixels, shown 552.000pt wide
+  = note: the image is 10 × 5 pixels, shown 552pt wide
   = help: use an image with more pixels or reduce its printed size
 
 warning: 1 warning emitted

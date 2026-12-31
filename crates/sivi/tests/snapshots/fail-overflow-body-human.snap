@@ -2,7 +2,7 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0401]: content bound to slot `body` is 508.800pt taller than its region
+error[E0401]: content bound to slot `body` is 508.8pt taller than its region
   --> ../../fixtures/decks/fail-overflow-body/deck.md:9:1
    |
  9 | / - Enterprise tier grew twelve percent year over year, driven by three new logos in the retail segment and two renewals that expanded their...
@@ -15,7 +15,7 @@ error[E0401]: content bound to slot `body` is 508.800pt taller than its region
    | |_______________________________________________________________________________________________________________________________________^ content bound to `body` starts here
    |
    = note: slide 1, master `bullets`
-   = note: region 840.000pt × 324.000pt at (60.000pt, 156.000pt); content needs 832.800pt
+   = note: region 840pt × 324pt at (60pt, 156pt); content needs 832.8pt
    = note: 3 of 8 list items fit
    = note: sivi never shrinks or splits content; see docs/diagnostics.md#e0401
    = help: shorten the first block, which alone overflows the region

@@ -2,7 +2,7 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0402]: a code line in slot `code` is 102.000pt wider than the space between the insets
+error[E0402]: a code line in slot `code` is 102pt wider than the space between the insets
   --> ../../fixtures/decks/fail-code-insets/deck.md:9:1
    |
  9 | / ```rust
@@ -13,11 +13,11 @@ error[E0402]: a code line in slot `code` is 102.000pt wider than the space betwe
    | |___^ this code block holds the line
    |
    = note: slide 1, master `code`
-   = note: line 3 of the block needs 918.000pt and has 816.000pt available
+   = note: line 3 of the block needs 918pt and has 816pt available
    = note: sivi never wraps or shrinks code; see docs/diagnostics.md#e0402
    = help: break the line, or use a master with a wider slot
 
-error[E0402]: a code line in slot `code` is 4.800pt wider than the space between the insets
+error[E0402]: a code line in slot `code` is 4.8pt wider than the space between the insets
   --> ../../fixtures/decks/fail-code-insets/deck.md:19:1
    |
 19 | / ```rust
@@ -27,7 +27,7 @@ error[E0402]: a code line in slot `code` is 4.800pt wider than the space between
    | |___^ this code block holds the line
    |
    = note: slide 2, master `code`
-   = note: line 2 of the block needs 820.800pt and has 816.000pt available
+   = note: line 2 of the block needs 820.8pt and has 816pt available
    = note: sivi never wraps or shrinks code; see docs/diagnostics.md#e0402
    = help: break the line, or use a master with a wider slot
 

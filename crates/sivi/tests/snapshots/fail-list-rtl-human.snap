@@ -2,7 +2,7 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0402]: a list item in slot `body` exceeds its available width by 34.430pt
+error[E0402]: a list item in slot `body` exceeds its available width by 34.43pt
  --> ../../fixtures/decks/fail-list-rtl/deck.md:9:1
   |
 9 | - aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai

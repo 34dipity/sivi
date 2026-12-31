@@ -274,14 +274,14 @@ mod tests {
     fn overflow() -> Diagnostic {
         Diagnostic::new(
             Code::VerticalOverflow,
-            String::from("content bound to slot `body` is 82.800pt taller than its region"),
+            String::from("content bound to slot `body` is 82.8pt taller than its region"),
         )
         .at(
             Span::new(LineColumn::new(3, 1), LineColumn::new(3, 5)),
             String::from("content starts here"),
         )
         .also_at(Span::line(4, 5), String::from("and ends here"))
-        .note(String::from("content needs 406.800pt"))
+        .note(String::from("content needs 406.8pt"))
         .help(String::from("remove 3 lines"))
         .on_slide(SlideRef {
             number: 1,
@@ -387,7 +387,7 @@ mod tests {
             text.contains("note: slide 1 (`intro`), master `bullets`"),
             "{text}"
         );
-        assert!(text.contains("note: content needs 406.800pt"), "{text}");
+        assert!(text.contains("note: content needs 406.8pt"), "{text}");
         assert!(text.contains("help: remove 3 lines"), "{text}");
         assert!(text.ends_with("error: aborting due to 1 error\n"), "{text}");
         assert_eq!(summary(&[]), "");

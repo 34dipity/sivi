@@ -114,12 +114,12 @@ Run `sivi check --format json fixtures/decks/fail-overflow-body/deck.md` from th
     {
       "code": "E0401",
       "severity": "error",
-      "message": "content bound to slot `body` is 508.800pt taller than its region",
+      "message": "content bound to slot `body` is 508.8pt taller than its region",
       "slide": { "number": 1, "id": null, "master": "bullets" },
       "spans": [
         { "file": "fixtures/decks/fail-overflow-body/deck.md", "start": { "line": 9, "column": 1 }, "end": { "line": 16, "column": 135 }, "text": "content bound to `body` starts here", "primary": true }
       ],
-      "notes": ["region 840.000pt × 324.000pt at (60.000pt, 156.000pt); content needs 832.800pt", "3 of 8 list items fit", "sivi never shrinks or splits content; see docs/diagnostics.md#e0401"],
+      "notes": ["region 840pt × 324pt at (60pt, 156pt); content needs 832.8pt", "3 of 8 list items fit", "sivi never shrinks or splits content; see docs/diagnostics.md#e0401"],
       "helps": ["shorten the first block, which alone overflows the region", "shorten the content or split the slide"],
       "doc": "docs/diagnostics.md#e0401"
     }
@@ -130,5 +130,6 @@ Run `sivi check --format json fixtures/decks/fail-overflow-body/deck.md` from th
 
 `output` holds the published path, the page count, and the SHA-256 of the PDF after a successful build.
 A check reports the page count alone.
-Every length is in points with three decimals, as the human rendering prints it.
+Human and JSON diagnostics show lengths in points with up to three decimal places.
+Both forms show `12pt`, `-0.01pt`, and `0.001pt` without rounding.
 Columns count bytes from one, as the human rendering does.

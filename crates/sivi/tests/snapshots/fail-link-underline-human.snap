@@ -2,7 +2,7 @@
 source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&outcome.diagnostics, &sources, false)"
 ---
-error[E0402]: content in slot `body` exceeds its available width by 521.040pt
+error[E0402]: content in slot `body` exceeds its available width by 521.04pt
  --> ../../fixtures/decks/fail-link-underline/deck.md:9:1
   |
 9 | [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa](https://example.test/)
