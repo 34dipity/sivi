@@ -270,6 +270,16 @@ pub fn check_availability_except(
     provided: &[Face],
     absent: &[FamilyName],
 ) -> Vec<Diagnostic> {
+    check_availability_at(theme, provided, absent, &crate::FontLocations::default())
+}
+/// Check available faces and cite the font and weight declarations in the source.
+#[must_use]
+pub fn check_availability_at(
+    theme: &Theme,
+    provided: &[Face],
+    absent: &[FamilyName],
+    locations: &crate::FontLocations,
+) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for need in needs(theme) {
         if absent.contains(&need.family) {
@@ -280,8 +290,8 @@ pub fn check_availability_except(
                 && face.weights.contains(need.weight)
                 && face.italic == need.italic
         });
-        if !found {
-            diagnostics.extend(unmet(&need, provided));
+        if !found && let Some(diagnostic) = unmet(&need, provided) {
+            diagnostics.push(locations.face(&need.by, diagnostic));
         }
     }
     diagnostics

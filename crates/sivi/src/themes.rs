@@ -357,10 +357,11 @@ pub fn inspect(
     }
     let from_catalog = catalog_fonts(&mut loaded, fonts_dir);
     diagnostics.extend(from_catalog.diagnostics);
-    diagnostics.extend(faces::check_availability_except(
+    diagnostics.extend(faces::check_availability_at(
         &loaded.theme,
         &loaded.faces,
         &from_catalog.absent,
+        &locations,
     ));
     diagnostics.extend(fonts::tight_lines_at(
         &loaded.theme,
@@ -550,6 +551,32 @@ mod tests {
         assert_eq!(first.secondary[0].span.source, Source::ParentTheme("plain"));
         assert_eq!(first.secondary[0].span.start, LineColumn::new(31, 15));
         assert_eq!(first.secondary[0].text, "text.display.line_height");
+    }
+
+    #[test]
+    fn a_missing_face_cites_the_weight_in_the_bundled_style() {
+        use sivi_core::span::{LineColumn, Source};
+        let text = "schema = 1\nextends = \"studio\"\n\n[typography]\nfont = \"BIZ UDPGothic\"\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let errors = load(&choice, None).unwrap_err();
+        let first = errors.iter().find(|d| d.code == Code::MissingFace).unwrap();
+        assert_eq!(
+            first.primary.as_ref().map(|l| l.span.start),
+            Some(LineColumn::new(5, 8))
+        );
+        assert_eq!(
+            first.secondary[0].span.source,
+            Source::ParentTheme("studio")
+        );
+        assert_eq!(first.secondary[0].span.start, LineColumn::new(30, 10));
+        assert_eq!(first.secondary[0].text, "text.display.weight");
     }
 
     #[test]

@@ -58,6 +58,7 @@ impl FontLocations {
         }
         for name in file.text.keys() {
             record(format!("text.{name}.font"));
+            record(format!("text.{name}.weight"));
             record(format!("text.{name}.line_height"));
         }
         Self {
@@ -87,6 +88,31 @@ impl FontLocations {
         }
         self.extends.map(|span| (span, "extends"))
     }
+    pub(crate) fn face(&self, style: &str, diagnostic: Diagnostic) -> Diagnostic {
+        let weight = format!("{style}.weight");
+        let Some(constraint) = self.fields.get(&weight) else {
+            return diagnostic;
+        };
+        if let Some((span, key)) = self.overridden(style) {
+            return diagnostic
+                .at(span, String::from(key))
+                .also_at(*constraint, weight);
+        }
+        let Some((name, span)) = self.font(style) else {
+            return diagnostic;
+        };
+        diagnostic.at(span, name).also_at(*constraint, weight)
+    }
+
+    fn font(&self, style: &str) -> Option<(String, Span)> {
+        let key = format!("{style}.font");
+        if let Some(span) = self.fields.get(&key) {
+            return Some((key, *span));
+        }
+        self.fields
+            .get("typography.font")
+            .map(|span| (String::from("typography.font"), *span))
+    }
     /// Locate the short line height and the font of the affected style.
     #[must_use]
     pub fn line_height(&self, style: &str, diagnostic: Diagnostic) -> Diagnostic {
@@ -100,14 +126,8 @@ impl FontLocations {
                 .also_at(*height, path);
         }
         let issue = diagnostic.at(*height, path);
-        let font = format!("{style}.font");
-        let key = if self.fields.contains_key(&font) {
-            &font
-        } else {
-            "typography.font"
-        };
-        if let Some(span) = self.fields.get(key) {
-            issue.also_at(*span, String::from(key))
+        if let Some((name, span)) = self.font(style) {
+            issue.also_at(span, name)
         } else {
             issue
         }
