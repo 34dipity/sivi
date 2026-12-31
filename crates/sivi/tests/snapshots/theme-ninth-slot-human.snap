@@ -3,8 +3,12 @@ source: crates/sivi/tests/snapshots.rs
 expression: "render::human(&diagnostics, &sources, false)"
 ---
 error[E0110]: master `rows` declares 9 slots, beyond the limit of 8
- |
- = note: at `masters.rows.slots` in the theme
- = help: combine slots or remove unused slots from the master
+  --> ../../fixtures/themes/ninth-slot/theme.toml:94:21
+   |
+94 | [masters.rows.slots.row-9]
+   |                     ^^^^^ here
+   |
+   = note: at `masters.rows.slots` in the theme
+   = help: combine slots or remove unused slots from the master
 
 error: aborting due to 1 error
