@@ -110,6 +110,11 @@ impl<'src> Locations<'src> {
     }
 
     pub(crate) fn range(&self, path: &str) -> Option<Range<usize>> {
-        self.value(path).map(Spanned::span)
+        if let Some(value) = self.value(path) {
+            return Some(value.span());
+        }
+        let item = self.declaration.as_ref()?;
+        path.strip_prefix(&item.path)?.strip_prefix('.')?;
+        Some(item.key.clone())
     }
 }

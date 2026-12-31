@@ -1026,4 +1026,18 @@ mod tests {
             assert_eq!(span.map(|s| s.end), Some(LineColumn::new(94, 25)));
         }
     }
+
+    #[test]
+    fn an_omitted_slot_setting_points_to_the_declaring_key() {
+        for text in [
+            SMALL.replace("binds = \"flow\"", "binds = \"section\""),
+            SMALL.replace("accepts = [\"paragraph\"]", ""),
+        ] {
+            let errors = parse(&text).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(59, 21)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(59, 24)));
+        }
+    }
 }
