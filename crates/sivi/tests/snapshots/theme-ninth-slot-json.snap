@@ -1,0 +1,5 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::json(&diagnostics, &sources, None)"
+---
+{"deck":"../../fixtures/themes/ninth-slot","diagnostics":[{"code":"E0110","doc":"docs/diagnostics.md#e0110","helps":["combine slots or remove unused slots from the master"],"message":"master `rows` declares 9 slots, beyond the limit of 8","notes":["at `masters.rows.slots` in the theme"],"severity":"error","slide":null,"spans":[]}],"format":"sivi.diagnostics","output":null,"version":1}
