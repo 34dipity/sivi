@@ -703,8 +703,40 @@ fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
     assert_eq!(schema["if"]["required"], json!(["extends"]));
     assert_eq!(
         schema["then"]["propertyNames"]["enum"],
-        json!(["schema", "extends", "palette", "colors", "typography"])
+        json!([
+            "schema",
+            "extends",
+            "palette",
+            "colors",
+            "typography",
+            "text"
+        ])
     );
+    let text = &schema["then"]["properties"]["text"];
+    let without_default = &schema["then"]["else"]["properties"]["text"];
+    for parent in sivi_theme::BUILTINS {
+        let mut names = json!({});
+        for (name, _) in sivi_theme::parse(parent.text).unwrap().text {
+            names[name.as_str()] = json!(true);
+        }
+        assert_eq!(text["properties"], names, "{}", parent.name);
+        assert_eq!(without_default["properties"], names, "{}", parent.name);
+    }
+    assert_eq!(
+        text["additionalProperties"]["$ref"],
+        "#/definitions/styleFields"
+    );
+    assert_eq!(
+        without_default["additionalProperties"]["required"],
+        json!(["font"])
+    );
+    assert_eq!(
+        schema["definitions"]["styleFields"]["required"],
+        json!(["size", "weight", "color", "line_height"])
+    );
+    assert!(schema["definitions"]["textStyle"].get("required").is_none());
+    let child = include_str!("../../../fuzz/corpus/theme_toml/inherited-style.toml");
+    assert!(sivi_theme::parse(child).is_ok());
     assert!(
         schema["else"]["required"]
             .as_array()
