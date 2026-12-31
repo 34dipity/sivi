@@ -106,18 +106,17 @@ impl FontLocations {
         self
     }
 
-    fn overridden(&self, style: &str) -> Option<(Span, String)> {
-        let parent = self.extends?;
-        if style.starts_with("text.") {
-            for key in [format!("{style}.font"), String::from("typography.font")] {
-                if let Some(span) = self.fields.get(&key)
-                    && span.source == Source::Theme
-                {
-                    return Some((*span, key));
-                }
-            }
+    fn selected_font(&self, style: &str) -> Option<(String, Span)> {
+        let site = self.font(style);
+        if style.starts_with("text.")
+            && let Some((_, span)) = &site
+            && matches!(span.source, Source::ParentTheme(_))
+            && let Some(default) = self.fields.get("typography.font")
+            && default.source == Source::Theme
+        {
+            return Some((String::from("typography.font"), *default));
         }
-        Some((parent, String::from("extends")))
+        site
     }
 
     pub(crate) fn face(
@@ -130,22 +129,28 @@ impl FontLocations {
             constraint,
             index,
         } = source;
-        let site = self
-            .overridden(style)
-            .map(|(span, key)| (key, span))
-            .or_else(|| self.font(style));
-        let Some((name, span)) = site else {
+        let Some((mut name, mut font)) = self.selected_font(style) else {
             return diagnostic;
         };
-        let issue = if let Some(item) = self.members.get(&name).and_then(|rows| rows.get(index)) {
-            diagnostic.at(*item, format!("{name}[{index}]"))
-        } else {
-            diagnostic.at(span, name)
-        };
-        if let Some(path) = constraint
-            && let Some(at) = self.fields.get(path)
+        if let Some(item) = self.members.get(&name).and_then(|rows| rows.get(index)) {
+            font = *item;
+            name = format!("{name}[{index}]");
+        }
+        let other = constraint.and_then(|key| self.fields.get(key).map(|at| (key, *at)));
+        if let Some(parent) = self.extends
+            && font.source != Source::Theme
         {
-            issue.also_at(*at, String::from(path))
+            if let Some((key, at)) = other
+                && at.source == Source::Theme
+            {
+                return diagnostic.at(at, String::from(key)).also_at(font, name);
+            }
+            font = parent;
+            name = String::from("extends");
+        }
+        let issue = diagnostic.at(font, name);
+        if let Some((path, at)) = other {
+            issue.also_at(at, String::from(path))
         } else {
             issue
         }
@@ -168,11 +173,17 @@ impl FontLocations {
         let Some(height) = self.fields.get(&path) else {
             return diagnostic;
         };
-        if let Some((span, key)) = self.overridden(style) {
-            return diagnostic.at(span, key).also_at(*height, path);
+        let site = self.selected_font(style);
+        if let Some(parent) = self.extends
+            && height.source != Source::Theme
+        {
+            let (name, span) = site
+                .filter(|(_, span)| span.source == Source::Theme)
+                .unwrap_or_else(|| (String::from("extends"), parent));
+            return diagnostic.at(span, name).also_at(*height, path);
         }
         let issue = diagnostic.at(*height, path);
-        if let Some((name, span)) = self.font(style) {
+        if let Some((name, span)) = site {
             issue.also_at(span, name)
         } else {
             issue

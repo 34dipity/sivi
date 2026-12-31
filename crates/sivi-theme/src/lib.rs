@@ -1339,6 +1339,39 @@ font = ["Montserrat", "BIZ UDPGothic"]
     }
 
     #[test]
+    fn a_child_weight_and_line_height_cite_the_font_in_the_parent() {
+        use sivi_core::diagnostic::Diagnostic;
+        use sivi_core::span::Source;
+        let child = r#"schema = 1
+extends = "plain"
+[text.title]
+weight = 500
+line_height = 1.1
+"#;
+        let (_, sites) = super::parse_with_locations(child).unwrap();
+        let request = crate::faces::FaceSource {
+            style: "text.title",
+            constraint: Some("text.title.weight"),
+            index: 0,
+        };
+        let face = sites.face(request, Diagnostic::new(Code::MissingFace, String::new()));
+        let line = sites.line_height(
+            "text.title",
+            Diagnostic::new(Code::LineHeightBelowFace, String::new()),
+        );
+        for (diagnostic, key, row) in [(face, "weight", 4), (line, "line_height", 5)] {
+            let primary = diagnostic.primary.unwrap();
+            assert_eq!(primary.text, format!("text.title.{key}"));
+            assert_eq!(primary.span.start.line, row);
+            assert_eq!(primary.span.source, Source::Theme);
+            let secondary = &diagnostic.secondary[0];
+            assert_eq!(secondary.text, "text.title.font");
+            assert_eq!(secondary.span.source, Source::ParentTheme("plain"));
+            assert_eq!(secondary.span.start.line, 35);
+        }
+    }
+
+    #[test]
     fn a_child_default_sets_each_text_font_and_keeps_marks_and_code() {
         use sivi_core::theme::{FamilyName, FontStack};
         let source = "schema = 1\nextends = \"plain\"\n\n[typography]\nfont = ";
