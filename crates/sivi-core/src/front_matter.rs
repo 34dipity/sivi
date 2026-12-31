@@ -271,6 +271,30 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_choice_fills_only_a_missing_error_location() {
+        use crate::diagnostic::Diagnostic;
+        use crate::span::Source;
+        let selected = Span::line(2, 7);
+        let internal = Span::line(5, 4).in_source(Source::Theme);
+        for code in [Code::UnknownTheme, Code::ThemeFile, Code::ThemeAccess] {
+            let plain = Diagnostic::new(code, String::from("unavailable"));
+            assert_eq!(super::locate_theme_error(plain.clone(), None), plain);
+            let here = super::locate_theme_error(plain.clone(), Some(selected));
+            assert_eq!(here.primary.unwrap().span, selected);
+            let located = plain.at(internal, String::from("problem here"));
+            assert_eq!(
+                super::locate_theme_error(located.clone(), Some(selected)),
+                located
+            );
+        }
+        let unrelated = Diagnostic::new(Code::UnknownMaster, String::new());
+        assert_eq!(
+            super::locate_theme_error(unrelated.clone(), Some(selected)),
+            unrelated
+        );
+    }
+
+    #[test]
     fn a_head_types_every_key_it_knows() {
         let entries = [
             entry(2, "theme", "plain"),

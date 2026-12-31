@@ -645,6 +645,48 @@ fn check() {
     }
 
     #[test]
+    fn point_formatting_uses_only_loops_with_an_explicit_end() {
+        use syn::visit::Visit;
+
+        #[derive(Default)]
+        struct LoopCheck {
+            open: bool,
+        }
+
+        impl Visit<'_> for LoopCheck {
+            fn visit_expr(&mut self, node: &syn::Expr) {
+                if matches!(node, syn::Expr::Loop(_) | syn::Expr::While(_)) {
+                    self.open = true;
+                }
+                if let syn::Expr::ForLoop(repeat) = node
+                    && !matches!(repeat.expr.as_ref(), syn::Expr::Range(range) if range.end.is_some())
+                {
+                    self.open = true;
+                }
+                syn::visit::visit_expr(self, node);
+            }
+        }
+
+        for source in ["{ loop {} }", "{ while n > 0 {} }", "{ for _ in 0.. {} }"] {
+            let mut rejected = LoopCheck::default();
+            rejected.visit_block(&syn::parse_str(source).unwrap());
+            assert!(rejected.open);
+        }
+
+        let source = include_str!("../../crates/sivi-core/src/length.rs");
+        let file = syn::parse_file(source).unwrap();
+        let formatter = file.items.iter().find(|item| {
+            matches!(item, syn::Item::Impl(block)
+                if matches!(block.self_ty.as_ref(), syn::Type::Path(ty) if ty.path.is_ident("Length"))
+                    && block.items.iter().any(|member| matches!(member,
+                        syn::ImplItem::Fn(f) if f.sig.ident == "fmt")))
+        });
+        let mut check = LoopCheck::default();
+        check.visit_item(formatter.unwrap());
+        assert!(!check.open);
+    }
+
+    #[test]
     fn the_public_split_reads_a_slice_of_prepared_lengths() {
         let source = include_str!("../../crates/sivi-core/src/split_rules.rs");
         let file = syn::parse_file(source).unwrap();

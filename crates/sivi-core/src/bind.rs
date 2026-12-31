@@ -1467,7 +1467,10 @@ mod tests {
         theme.masters.push(narrow);
         theme.masters.push(page);
         let needed = |block| bind(&deck(Some("pair"), vec![block]), &theme).unwrap_err();
-        assert!(needed(nested_list(1))[0].helps[0].contains("section 2"));
+        assert_eq!(
+            needed(nested_list(1))[0].helps,
+            ["move the block below the `##` heading for section 2"]
+        );
         assert!(needed(list(1, 4))[0].helps[0].contains("section 1"));
         let shallow = bind(&deck(Some("shallow"), vec![nested_list(1)]), &theme).unwrap_err();
         assert_eq!(

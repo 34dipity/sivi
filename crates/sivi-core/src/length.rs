@@ -101,7 +101,10 @@ impl fmt::Display for Length {
             if fraction == 0 {
                 return write!(formatter, "{sign}{whole}pt");
             }
-            while fraction.is_multiple_of(RADIX) {
+            for _ in 1..DECIMALS {
+                if !fraction.is_multiple_of(RADIX) {
+                    break;
+                }
                 fraction /= RADIX;
                 digits = digits.saturating_sub(1);
             }
@@ -166,6 +169,20 @@ mod tests {
     extern crate alloc;
     use super::{EPSILON, Length, MILLIPOINTS_PER_POINT, Point, Rect, Size};
     use alloc::format;
+
+    #[test]
+    fn the_short_form_preserves_every_fraction_of_a_point() {
+        for value in -MILLIPOINTS_PER_POINT..=MILLIPOINTS_PER_POINT {
+            let length = Length(value);
+            let fixed = format!("{length}");
+            let number = fixed
+                .strip_suffix("pt")
+                .unwrap()
+                .trim_end_matches('0')
+                .trim_end_matches('.');
+            assert_eq!(format!("{length:#}"), format!("{number}pt"));
+        }
+    }
 
     #[test]
     fn diagnostics_drop_only_trailing_fractional_zeros() {
