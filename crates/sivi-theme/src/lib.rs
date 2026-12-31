@@ -151,9 +151,10 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
             style.font = None;
         }
     }
+    let has_default_font = child.typography.font.is_some() || file.typography.font.is_some();
     let mut missing = Vec::new();
     for (name, patch) in std::mem::take(&mut child.text) {
-        match patch.resolve(file.text.remove(&name)) {
+        match patch.resolve(file.text.remove(&name), has_default_font) {
             Ok(style) => {
                 file.text.insert(name, style);
             }
@@ -165,10 +166,14 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
                     Code::ThemeSchema,
                     format!("the text style `{name}` lacks `{key}`"),
                 )
-                .help(format!(
-                    "set `{key}` under `text.{name}` or use a style from `{}`",
-                    base.name
-                ));
+                .help(if key == "font" {
+                    format!("set `font` under `text.{name}` or set `typography.font`")
+                } else {
+                    format!(
+                        "set `{key}` under `text.{name}` or use a style from `{}`",
+                        base.name
+                    )
+                });
                 missing.push(lines.locate(problem, range));
             }
         }
@@ -1412,6 +1417,70 @@ line_height = 1.1
                 .iter()
                 .any(|(name, _)| name.as_str() == "aside")
         );
+    }
+
+    #[test]
+    fn the_child_clears_caption_alignment_and_picks_a_different_title_font() {
+        use sivi_core::theme::{Align, FamilyName, FontStack};
+        for parent in BUILTINS {
+            let child = format!(
+                r#"schema = 1
+extends = "{}"
+[typography]
+font = "Shippori Mincho"
+[text.title]
+font = "Montserrat"
+[text.caption]
+align = "none"
+"#,
+                parent.name
+            );
+            let mut expected = parse(parent.text).unwrap();
+            for (name, style) in &mut expected.text {
+                let family = if name.as_str() == "title" {
+                    "Montserrat"
+                } else {
+                    "Shippori Mincho"
+                };
+                style.font = FontStack::new(vec![FamilyName::new(family).unwrap()]).unwrap();
+                if name.as_str() == "caption" {
+                    assert_eq!(style.align, Align::Center);
+                    style.align = Align::Left;
+                }
+            }
+            assert_eq!(parse(&child).unwrap(), expected, "{}", parent.name);
+        }
+    }
+
+    #[test]
+    fn a_style_outside_the_parent_can_take_the_child_default_font() {
+        let root = "schema = 1\nextends = \"plain\"\n";
+        let style =
+            "[text.aside]\nsize = \"25pt\"\ncolor = \"ink\"\nline_height = 1.6\nweight = 400\n";
+        let errors = parse(&format!("{root}{style}")).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, Code::ThemeSchema);
+        assert_eq!(
+            errors[0].primary.as_ref().unwrap().span.start,
+            LineColumn::new(3, 7)
+        );
+        let incomplete = format!("{root}{style}[text.breakout]\nweight = 400\n");
+        let both = parse(&incomplete).unwrap_err();
+        assert_eq!(both.len(), 2);
+        assert!(both[0].message.contains("`font`"));
+        assert!(both[1].message.contains("`size`"));
+        assert_eq!(
+            both[1].primary.as_ref().unwrap().span.start,
+            LineColumn::new(8, 7)
+        );
+        let full = format!("{root}[typography]\nfont = \"Montserrat\"\n{style}");
+        let theme = parse(&full).unwrap();
+        let (_, aside) = theme
+            .text
+            .iter()
+            .find(|(name, _)| name.as_str() == "aside")
+            .unwrap();
+        assert_eq!(aside.font.primary().as_str(), "Montserrat");
     }
 
     #[test]

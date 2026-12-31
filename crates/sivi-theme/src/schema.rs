@@ -35,7 +35,11 @@ pub(crate) struct ChildTextStyle {
 }
 
 impl ChildTextStyle {
-    pub(crate) fn resolve(self, parent: Option<TextSection>) -> Result<TextSection, &'static str> {
+    pub(crate) fn resolve(
+        self,
+        parent: Option<TextSection>,
+        has_default_font: bool,
+    ) -> Result<TextSection, &'static str> {
         let mut style = if let Some(base) = parent {
             TextSection {
                 font: self.font.or(base.font),
@@ -55,6 +59,9 @@ impl ChildTextStyle {
                 align: self.align,
             }
         };
+        if style.font.is_none() && !has_default_font {
+            return Err("font");
+        }
         style.align = style.align.filter(|name| name != "none");
         Ok(style)
     }
