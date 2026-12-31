@@ -341,12 +341,12 @@ mod tests {
     fn each_remaining_line_can_start_a_slide() {
         for source in ["", "---\nlang: ja\n---\n"] {
             let scan = parse(source);
-            assert!(scan.slides.is_empty());
-            assert!(scan.diagnostics.is_empty());
+            assert_eq!(scan.slides, Vec::<super::RawSlide>::new());
+            assert_eq!(codes(&scan), Vec::<Code>::new());
         }
         for end in ["", "\n"] {
             let scan = parse(&format!("---\nlang: ja\n---\n---\n---\ntail{end}"));
-            assert!(scan.diagnostics.is_empty());
+            assert_eq!(codes(&scan), Vec::<Code>::new());
             let slides: Vec<_> = scan
                 .slides
                 .iter()

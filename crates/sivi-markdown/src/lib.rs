@@ -449,7 +449,7 @@ mod tests {
     #[test]
     fn a_slide_retains_the_ranges_of_its_master_and_id() {
         let parsed = parse(b"---\nlang: ja\n---\nmaster:   page  \nid: first\n---\nHello");
-        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(codes(&parsed), Vec::<Code>::new());
         let deck = parsed.deck.unwrap();
         let slide = &deck.slides[0];
         assert_eq!(slide.master.as_ref().map(Identifier::as_str), Some("page"));
