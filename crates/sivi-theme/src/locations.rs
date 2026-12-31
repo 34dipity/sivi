@@ -276,10 +276,11 @@ impl<'src> Locations<'src> {
         if self.value(path).is_some() {
             return None;
         }
+        let field = Self::new(&masters.lines, &masters.resolved).value(path)?;
         Some(
             masters
                 .lines
-                .span(self.resolved(path)?.span())
+                .span(field.span())
                 .in_source(Source::ParentTheme(masters.parent)),
         )
     }

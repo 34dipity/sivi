@@ -1,0 +1,61 @@
+//! The effective settings a theme declares, in source order within each table.
+
+use super::{Locations, toml_error};
+use serde::{Deserialize, de::IntoDeserializer};
+use sivi_core::diagnostic::{Code, Diagnostic};
+use sivi_core::span::Span;
+use toml::{Spanned, Value, de::DeValue};
+
+/// One declared setting and the token that supplied its value.
+#[derive(Debug)]
+pub struct Setting {
+    pub path: String,
+    pub value: Value,
+    pub span: Span,
+}
+
+impl Locations<'_> {
+    pub(super) fn settings(&self, rows: &mut Vec<Setting>) -> Result<(), Vec<Diagnostic>> {
+        if let Some(parent) = self.masters {
+            for (key, item) in &parent.resolved {
+                self.visit((key.get_ref(), item), true, rows)?;
+            }
+        }
+        for (key, item) in self.table {
+            let name: &str = key.get_ref();
+            if !matches!(name, "extends" | "masters") || self.masters.is_none() {
+                self.visit((name, item), false, rows)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn visit(
+        &self,
+        (path, item): (&str, &Spanned<DeValue<'_>>),
+        inherited: bool,
+        rows: &mut Vec<Setting>,
+    ) -> Result<(), Vec<Diagnostic>> {
+        if let Some(table) = item.get_ref().as_table() {
+            for (name, child) in table {
+                let key = format!("{path}.{}", name.get_ref());
+                self.visit((&key, child), inherited, rows)?;
+            }
+            return Ok(());
+        }
+        let span = if inherited {
+            match self.inherited(path) {
+                Some(span) => span,
+                None if path.starts_with("masters.") => self.lines.span(item.span()),
+                None => return Ok(()),
+            }
+        } else {
+            self.lines.span(item.span())
+        };
+        let path = String::from(path);
+        let value = Value::deserialize(item.clone().into_deserializer())
+            .map_err(|error| vec![toml_error(self.lines, Code::ThemeSchema, &error)])?;
+        rows.push(Setting { path, value, span });
+        Ok(())
+    }
+}

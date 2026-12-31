@@ -10,6 +10,9 @@ pub mod load;
 mod locations;
 pub mod schema;
 pub mod schemes;
+mod settings;
+
+pub use settings::Setting;
 pub mod units;
 
 pub use locations::FontLocations;
@@ -252,6 +255,18 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
 ///
 /// Returns the same diagnostics as [`parse`].
 pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Diagnostic>> {
+    inspect(text, None)
+}
+
+/// Read a theme and optionally append each setting and its source to `rows`.
+///
+/// # Errors
+///
+/// Returns the same diagnostics as [`parse`].
+pub fn inspect(
+    text: &str,
+    rows: Option<&mut Vec<Setting>>,
+) -> Result<(Theme, FontLocations), Vec<Diagnostic>> {
     if text.len() > THEME_LIMIT {
         return Err(vec![
             Diagnostic::new(
@@ -283,12 +298,18 @@ pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Di
         let range = table.get_ref().get("schema").map(Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
-    let mut locations = Locations::new(&lines, table.get_ref());
-    locations.masters = masters.as_ref();
-    let theme = load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
-        sivi_core::diagnostic::sort_by_position(&mut errors);
-        errors
-    })?;
+    let locations = || Locations {
+        masters: masters.as_ref(),
+        ..Locations::new(&lines, table.get_ref())
+    };
+    let theme =
+        load::build_at(&file, Some(locations()), child.as_ref()).map_err(|mut errors| {
+            sivi_core::diagnostic::sort_by_position(&mut errors);
+            errors
+        })?;
+    if let Some(rows) = rows {
+        locations().settings(rows)?;
+    }
     Ok((theme, fonts))
 }
 
@@ -1634,6 +1655,26 @@ text = "body""#,
         assert_eq!(other.text, "masters.section");
         assert_eq!(other.span.source, Source::ParentTheme("plain"));
         assert_eq!(other.span.start.line, 184);
+    }
+
+    #[test]
+    fn an_inherited_page_setting_retains_the_span_of_its_parent_value() {
+        use sivi_core::span::{Source, Span};
+        let text = "schema = 1\nextends = \"plain\"\n";
+        let lines = super::LineStarts::new(text);
+        let table = super::DeTable::parse(text).unwrap();
+        let layers = super::layers(&table, &lines).unwrap();
+        let mut source = super::Locations::new(&lines, table.get_ref());
+        source.masters = layers.masters.as_ref();
+        assert_eq!(
+            source.inherited("page.width"),
+            Some(
+                Span::new(LineColumn::new(8, 9), LineColumn::new(8, 15))
+                    .in_source(Source::ParentTheme("plain"))
+            )
+        );
+        assert_eq!(source.inherited("schema"), None);
+        assert_eq!(source.inherited("page.depth"), None);
     }
 
     #[test]
