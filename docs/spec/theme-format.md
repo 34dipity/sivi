@@ -35,6 +35,29 @@ The child inherits any settings it leaves out.
 A [palette](#fonts-and-colors) in the child replaces the inherited colors for the roles it defines.
 A color under `colors` in the child takes precedence over both the palette and the parent.
 
+## Tracing a setting
+
+Save the [accent example](#inheriting-colors) as `local/theme.toml` and run [`sivi theme show local`](cli.md#theme-settings).
+The parent supplies the page width and the child supplies the accent.
+Look for two lines in the output.
+
+```text
+page.width = "960pt"  "plain":8:9
+colors.accent = "#173e72"  "local/theme.toml":5:10
+```
+
+The command shows the declarations that survive inheritance.
+It omits `extends`, removed settings, and defaults with no declaration.
+A default font appears once under `typography.font`.
+A style that sets its own font keeps a separate entry.
+Each generated color cites the palette seed or name.
+An explicit color cites its own value.
+Colors use lowercase hexadecimal digits.
+
+The path of a nested setting uses dots.
+Array indices start at zero, so `masters.title.decor[0].kind` names the first decoration's `kind`.
+An array of values such as a font stack occupies one entry.
+
 ## A default font for text
 
 A child can change the font of every inherited text style with one setting.
