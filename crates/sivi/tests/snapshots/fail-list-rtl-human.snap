@@ -11,4 +11,4 @@ error[E0402]: a list item in slot `body` exceeds its available width by 34.430pt
   = note: slide 1, master `bullets`
   = help: shorten the item or use a master with a wider slot
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

@@ -11,4 +11,4 @@ error[E0402]: content in slot `body` exceeds its available width by 521.040pt
   = note: slide 1, master `bullets`
   = help: shorten the text, resize the image, or use a master with a wider slot
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

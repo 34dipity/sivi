@@ -11,4 +11,4 @@ error[E0308]: a link to `#summary`, which no slide carries as its id
   = note: slide 1
   = help: set `id: summary` in the front matter of the slide the link should reach
 
-error: aborting due to 1 errors
+error: aborting due to 1 error
