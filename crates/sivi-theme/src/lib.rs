@@ -145,11 +145,7 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
     let mut file =
         schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
     let starts = LineStarts::new(base.text);
-    let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref())).inherited(
-        base.name,
-        &source,
-        parent.span(),
-    );
+    let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref()));
     if child.typography.font.is_some() {
         for style in file.text.values_mut() {
             style.font = None;
@@ -177,6 +173,7 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
         sivi_core::diagnostic::sort_by_position(&mut missing);
         return Err(missing);
     }
+    let fonts = fonts.inherited(base.name, &source, parent.span(), &file);
     Ok(Layers {
         file,
         child: Some(child),
@@ -1307,6 +1304,38 @@ size = "34pt"
         );
         assert_ne!(expected, PLAIN);
         assert_eq!(found.unwrap(), parse(&expected).unwrap());
+    }
+
+    #[test]
+    fn the_child_style_font_precedes_the_child_default_in_both_checks() {
+        use sivi_core::diagnostic::Diagnostic;
+        use sivi_core::span::Source;
+        let child = r#"schema = 1
+extends = "plain"
+[typography]
+font = "Shippori Mincho"
+[text.title]
+font = ["Montserrat", "BIZ UDPGothic"]
+"#;
+        let (_, sites) = super::parse_with_locations(child).unwrap();
+        let request = crate::faces::FaceSource {
+            style: "text.title",
+            constraint: Some("text.title.weight"),
+            index: 1,
+        };
+        let face = sites.face(request, Diagnostic::new(Code::MissingFace, String::new()));
+        let primary = face.primary.unwrap();
+        assert_eq!(primary.text, "text.title.font[1]");
+        assert_eq!(primary.span.start, LineColumn::new(6, 23));
+        assert_eq!(face.secondary[0].span.source, Source::ParentTheme("plain"));
+        assert_eq!(face.secondary[0].text, "text.title.weight");
+        let line = sites.line_height(
+            "text.title",
+            Diagnostic::new(Code::LineHeightBelowFace, String::new()),
+        );
+        assert_eq!(line.primary.unwrap().text, "text.title.font");
+        assert_eq!(line.secondary[0].text, "text.title.line_height");
+        assert_eq!(line.secondary[0].span.source, Source::ParentTheme("plain"));
     }
 
     #[test]

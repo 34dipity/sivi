@@ -46,7 +46,6 @@ pub struct FontLocations {
     fields: BTreeMap<String, Span>,
     members: BTreeMap<String, Vec<Span>>,
     extends: Option<Span>,
-    override_font: Option<Span>,
 }
 
 impl FontLocations {
@@ -88,26 +87,37 @@ impl FontLocations {
         parent: &'static str,
         child: &Locations<'_>,
         extends: Range<usize>,
+        file: &crate::schema::ThemeFile,
     ) -> Self {
-        for field in self.fields.values_mut() {
+        for field in self
+            .fields
+            .values_mut()
+            .chain(self.members.values_mut().flatten())
+        {
             *field = field.in_source(Source::ParentTheme(parent));
         }
         self.extends = Some(child.lines.span(extends));
-        self.override_font = child.range("typography.font").map(|r| child.lines.span(r));
-        self.members.clear();
-        if let Some(items) = child.members("typography.font") {
-            self.members.insert(String::from("typography.font"), items);
+        let local = Self::read(file, child);
+        for name in local.fields.keys() {
+            self.members.remove(name);
         }
+        self.fields.extend(local.fields);
+        self.members.extend(local.members);
         self
     }
 
-    fn overridden(&self, style: &str) -> Option<(Span, &'static str)> {
-        if style.starts_with("text.")
-            && let Some(font) = self.override_font
-        {
-            return Some((font, "typography.font"));
+    fn overridden(&self, style: &str) -> Option<(Span, String)> {
+        let parent = self.extends?;
+        if style.starts_with("text.") {
+            for key in [format!("{style}.font"), String::from("typography.font")] {
+                if let Some(span) = self.fields.get(&key)
+                    && span.source == Source::Theme
+                {
+                    return Some((*span, key));
+                }
+            }
         }
-        self.extends.map(|span| (span, "extends"))
+        Some((parent, String::from("extends")))
     }
 
     pub(crate) fn face(
@@ -122,7 +132,7 @@ impl FontLocations {
         } = source;
         let site = self
             .overridden(style)
-            .map(|(span, key)| (String::from(key), span))
+            .map(|(span, key)| (key, span))
             .or_else(|| self.font(style));
         let Some((name, span)) = site else {
             return diagnostic;
@@ -159,9 +169,7 @@ impl FontLocations {
             return diagnostic;
         };
         if let Some((span, key)) = self.overridden(style) {
-            return diagnostic
-                .at(span, String::from(key))
-                .also_at(*height, path);
+            return diagnostic.at(span, key).also_at(*height, path);
         }
         let issue = diagnostic.at(*height, path);
         if let Some((name, span)) = self.font(style) {
