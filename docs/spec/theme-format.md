@@ -54,6 +54,11 @@ Run `sivi theme check <directory>` to check the line heights.
 The command reports [E0511](../diagnostics.md#e0511) if a font needs more space.
 Inline marks and code blocks keep their own explicit fonts.
 
+If the primary family lacks a face, [E0510](../diagnostics.md#e0510) points to the family.
+If a fallback lacks the requested weight, [W0502](../diagnostics.md#w0502) points to its entry in the list.
+For a child theme, the report shows the font override alongside the weight, italic style, or line height in the bundled parent.
+For a standalone theme, the report points to the font in the style or to the default that supplies it.
+
 In a standalone theme, `typography.font` supplies the default for every text style without a `font`.
 A font under `text.<name>` overrides the default for that style.
 If a style has neither a font nor a default, the loader reports [E0502](../diagnostics.md#e0502).
