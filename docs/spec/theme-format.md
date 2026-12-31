@@ -135,6 +135,12 @@ Explicit `mode` and `harmony` settings override the named defaults.
 For a seed, `mode` defaults to `light` and `harmony` to `complementary`.
 `sivi palette` lists the named palettes and prints the colors from a seed or a name.
 
+A hue family fits in a 30° arc on the color wheel, including both endpoints.
+The count is the fewest such arcs that cover all colors with chroma of at least 0.04.
+For example, 350° and 20° share one family across 0°.
+The hues 0°, 30°, and 60° need two families in any order.
+Renaming a color or repeating it under another name preserves the count.
+
 Text contrast below 4.5:1 triggers `E0513`, more than three hue families trigger `W0503`, and paper chroma greater than 0.06 triggers `W0504`.
 The compiler checks contrast on paper or, for a backdrop, on the scrim over mid gray.
 The check assumes an image no lighter than mid gray and uses the slot edge nearest the clear end.
