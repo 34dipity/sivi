@@ -82,19 +82,31 @@ impl Length {
 }
 
 impl fmt::Display for Length {
-    /// Points with three decimals, such as `151.118pt` or `-0.010pt`.
+    /// Typst uses three decimal places, as in `-0.010pt`.
+    /// Diagnostics request the alternate form (`-0.01pt`) to omit trailing fractional zeros.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let sign = if self.0 < 0 { "-" } else { "" };
         let magnitude = self.0.unsigned_abs();
         let per_point = MILLIPOINTS_PER_POINT.unsigned_abs();
-        let (whole, fraction) = match (
+        let (whole, mut fraction) = match (
             magnitude.checked_div(per_point),
             magnitude.checked_rem(per_point),
         ) {
             (Some(whole), Some(fraction)) => (whole, fraction),
             (None, _) | (_, None) => (0, 0),
         };
-        write!(formatter, "{sign}{whole}.{fraction:0DECIMALS$}pt")
+        let mut digits = DECIMALS;
+        if formatter.alternate() {
+            const RADIX: u64 = 10;
+            if fraction == 0 {
+                return write!(formatter, "{sign}{whole}pt");
+            }
+            while fraction.is_multiple_of(RADIX) {
+                fraction /= RADIX;
+                digits = digits.saturating_sub(1);
+            }
+        }
+        write!(formatter, "{sign}{whole}.{fraction:0digits$}pt")
     }
 }
 
@@ -154,6 +166,32 @@ mod tests {
     extern crate alloc;
     use super::{EPSILON, Length, MILLIPOINTS_PER_POINT, Point, Rect, Size};
     use alloc::format;
+
+    #[test]
+    fn diagnostics_drop_only_trailing_fractional_zeros() {
+        for (millipoints, short, typst) in [
+            (0, "0pt", "0.000pt"),
+            (1, "0.001pt", "0.001pt"),
+            (-1, "-0.001pt", "-0.001pt"),
+            (-10, "-0.01pt", "-0.010pt"),
+            (100, "0.1pt", "0.100pt"),
+            (999, "0.999pt", "0.999pt"),
+            (1_010, "1.01pt", "1.010pt"),
+            (-1_100, "-1.1pt", "-1.100pt"),
+            (12_000, "12pt", "12.000pt"),
+            (-12_000, "-12pt", "-12.000pt"),
+            (
+                i64::MIN,
+                "-9223372036854775.808pt",
+                "-9223372036854775.808pt",
+            ),
+            (i64::MAX, "9223372036854775.807pt", "9223372036854775.807pt"),
+        ] {
+            let length = Length::from_millipoints(millipoints);
+            assert_eq!(format!("{length:#}"), short);
+            assert_eq!(format!("{length}"), typst);
+        }
+    }
 
     #[test]
     fn lengths_display_as_points_with_three_decimals() {
