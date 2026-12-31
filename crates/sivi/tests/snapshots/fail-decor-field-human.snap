@@ -12,4 +12,4 @@ error[E0404]: the author in the decor is 15.200pt taller than its box
   = help: shorten or remove `author` in the front matter
   = help: use a theme with more room for it
 
-error: aborting due to 1 errors
+error: aborting due to 1 error
