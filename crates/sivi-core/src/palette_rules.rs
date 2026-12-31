@@ -625,8 +625,15 @@ mod proofs {
         assert!(hue_families(&[first, second, third]) <= MAX_HUES);
     }
 
+    /// Each index checks one independent harmony for the seed.
+    pub(super) fn spec_harmony_at(seed: u16, index: usize) -> Option<Harmony> {
+        let harmony = *Harmony::ALL.get(index)?;
+        spec_hues(seed, harmony);
+        Some(harmony)
+    }
+
     /// Three hues fit one arc exactly when each pair fits, and need three when no pair fits.
-    pub(super) fn spec_families(hues: [u16; 3]) {
+    pub(super) fn spec_families(hues: [u16; 3]) -> usize {
         let count = hue_families(&hues);
         assert!(count <= hues.len());
         assert!(count >= 1);
@@ -642,30 +649,40 @@ mod proofs {
             hue_distance(hues[1], hues[0])
         );
         assert!(hue_distance(hues[0], hues[1]) <= TURN / 2);
+        count
     }
 
+    /// A symbolic index covers every harmony without copying the arc search for each one.
+    /// Each scan visits at most three hues and checks for the end once.
     #[cfg(kani)]
     #[kani::proof]
-    #[kani::unwind(12)]
+    #[kani::unwind(4)]
     fn every_harmony_turns_within_the_circle_and_holds_at_most_three_hues() {
         let seed: u16 = kani::any();
         kani::assume(seed < TURN);
-        for harmony in Harmony::ALL {
-            spec_hues(seed, harmony);
-        }
-        kani::cover!(seed == 0, "the first hue");
-        kani::cover!(seed == TURN - 1, "the last hue");
+        let index: usize = kani::any();
+        let Some(harmony) = spec_harmony_at(seed, index) else {
+            return;
+        };
+        kani::cover!(
+            seed == 0 && harmony == Harmony::Mono,
+            "first hue and harmony"
+        );
+        kani::cover!(
+            seed == TURN - 1 && harmony == Harmony::Triadic,
+            "last hue and harmony"
+        );
     }
 
     #[cfg(kani)]
     #[kani::proof]
-    #[kani::unwind(12)]
+    #[kani::unwind(4)]
     fn hue_families_count_the_hues_a_span_apart_once() {
         let hues: [u16; 3] = [kani::any(), kani::any(), kani::any()];
         kani::assume(hues.iter().all(|hue| *hue < TURN));
-        spec_families(hues);
-        kani::cover!(hue_families(&hues) == 3, "three families");
-        kani::cover!(hue_families(&hues) == 1, "one family");
+        let count = spec_families(hues);
+        kani::cover!(count == 3, "three families");
+        kani::cover!(count == 1, "one family");
         kani::cover!(
             hues == [3599, 0, 299],
             "one family across zero at both endpoints"
@@ -1115,6 +1132,25 @@ mod tests {
                 2,
                 "the arcs start at 3040 and 3450, with {first} first"
             );
+        }
+    }
+
+    #[test]
+    fn one_index_selects_each_harmony_at_both_ends_of_the_circle() {
+        let expected = [
+            Harmony::Mono,
+            Harmony::Analogous,
+            Harmony::Complementary,
+            Harmony::Split,
+            Harmony::Triadic,
+        ];
+        for seed in [0, 1, TURN - 1] {
+            for (index, harmony) in expected.into_iter().enumerate() {
+                assert_eq!(super::proofs::spec_harmony_at(seed, index), Some(harmony));
+            }
+            for index in [expected.len(), usize::MAX] {
+                assert_eq!(super::proofs::spec_harmony_at(seed, index), None);
+            }
         }
     }
 }
