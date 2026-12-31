@@ -321,12 +321,12 @@ pub fn inspect(
         },
         diagnostics,
     })?;
-    let parsed = sivi_theme::parse(&text).and_then(|theme| {
+    let parsed = sivi_theme::parse_with_locations(&text).and_then(|(theme, locations)| {
         fonts::bundled_faces()
-            .map(|faces| (theme, faces))
+            .map(|faces| (theme, locations, faces))
             .map_err(|message| vec![Diagnostic::builtin_font_failure(message)])
     });
-    let (theme, faces) = match parsed {
+    let (theme, locations, faces) = match parsed {
         Ok(pair) => pair,
         Err(diagnostics) => {
             return Err(RejectedTheme {
@@ -357,12 +357,17 @@ pub fn inspect(
     }
     let from_catalog = catalog_fonts(&mut loaded, fonts_dir);
     diagnostics.extend(from_catalog.diagnostics);
-    diagnostics.extend(faces::check_availability_except(
+    diagnostics.extend(faces::check_availability_at(
         &loaded.theme,
         &loaded.faces,
         &from_catalog.absent,
+        &locations,
     ));
-    diagnostics.extend(fonts::tight_lines(&loaded.theme, &loaded.fonts));
+    diagnostics.extend(fonts::tight_lines_at(
+        &loaded.theme,
+        &loaded.fonts,
+        &locations,
+    ));
     diagnostics.extend(sivi_theme::design::lints(&loaded.theme));
     if has_error(&diagnostics) {
         Err(RejectedTheme {
@@ -502,6 +507,145 @@ mod tests {
         )
         .unwrap();
         (root, dir)
+    }
+
+    #[test]
+    fn a_short_pitch_reports_the_line_height_and_font_in_a_standalone_theme() {
+        use sivi_core::span::{LineColumn, Source};
+        let (_root, dir) = theme_in("Shippori Mincho");
+        let errors = load(&Choice::Dir(dir), None).unwrap_err();
+        let first = errors
+            .iter()
+            .find(|d| d.code == Code::LineHeightBelowFace)
+            .unwrap();
+        assert!(first.message.contains("text.display"));
+        assert_eq!(
+            first.primary.as_ref().map(|l| l.span.start),
+            Some(LineColumn::new(31, 15))
+        );
+        assert_eq!(first.secondary[0].span.source, Source::Theme);
+        assert_eq!(first.secondary[0].span.start, LineColumn::new(27, 8));
+    }
+
+    #[test]
+    fn the_child_font_points_back_to_the_parent_line_height() {
+        use sivi_core::span::{LineColumn, Source};
+        let text = "# ⏳\r\nschema = 1\r\nextends = \"plain\"\r\n[typography]\r\nfont = \"Shippori Mincho\"\r\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let errors = load(&choice, None).unwrap_err();
+        let first = errors
+            .iter()
+            .find(|d| d.code == Code::LineHeightBelowFace)
+            .unwrap();
+        assert_eq!(
+            first.primary.as_ref().map(|l| l.span.start),
+            Some(LineColumn::new(5, 8))
+        );
+        assert_eq!(first.secondary[0].span.source, Source::ParentTheme("plain"));
+        assert_eq!(first.secondary[0].span.start, LineColumn::new(31, 15));
+        assert_eq!(first.secondary[0].text, "text.display.line_height");
+    }
+
+    #[test]
+    fn a_missing_face_cites_the_weight_in_the_bundled_style() {
+        use sivi_core::span::{LineColumn, Source};
+        let text = "schema = 1\nextends = \"studio\"\n\n[typography]\nfont = \"BIZ UDPGothic\"\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let errors = load(&choice, None).unwrap_err();
+        let first = errors.iter().find(|d| d.code == Code::MissingFace).unwrap();
+        assert_eq!(
+            first.primary.as_ref().map(|l| l.span.start),
+            Some(LineColumn::new(5, 8))
+        );
+        assert_eq!(
+            first.secondary[0].span.source,
+            Source::ParentTheme("studio")
+        );
+        assert_eq!(first.secondary[0].span.start, LineColumn::new(30, 10));
+        assert_eq!(first.secondary[0].text, "text.display.weight");
+    }
+
+    #[test]
+    fn repeated_fallback_warnings_point_to_separate_family_names() {
+        use sivi_core::span::LineColumn;
+        let text = "schema = 1\nextends = \"studio\"\n\n[typography]\nfont = [\"Playfair Display\", \"BIZ UDPGothic\", \"BIZ UDPGothic\"]\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let (_, warnings) = load(&choice, None).unwrap();
+        let sites: Vec<_> = warnings
+            .iter()
+            .filter(|d| d.code == Code::FallbackWeight)
+            .take(2)
+            .map(|d| d.primary.as_ref().unwrap().span.start)
+            .collect();
+        assert_eq!(sites, [LineColumn::new(5, 29), LineColumn::new(5, 46)]);
+    }
+
+    #[test]
+    fn a_bold_face_cites_the_inline_weight_and_the_child_family() {
+        use sivi_core::span::{LineColumn, Source};
+        let text = "schema = 1\nextends = \"plain\"\n[typography]\nfont = [\"JetBrains Mono\"]\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let errors = load(&choice, None).unwrap_err();
+        let first = errors
+            .iter()
+            .find(|d| {
+                d.code == Code::MissingFace && d.message.contains("inline.strong in text.body")
+            })
+            .unwrap();
+        assert_eq!(
+            first.primary.as_ref().map(|l| l.span.start),
+            Some(LineColumn::new(4, 9))
+        );
+        assert_eq!(first.secondary[0].span.source, Source::ParentTheme("plain"));
+        assert_eq!(first.secondary[0].span.start, LineColumn::new(126, 21));
+        assert_eq!(first.secondary[0].text, "inline.strong.weight");
+    }
+
+    #[test]
+    fn a_fallback_label_includes_the_index_in_the_default_font_list() {
+        let text = "schema = 1\nextends = \"studio\"\n\n[typography]\nfont = [\"Playfair Display\", \"BIZ UDPGothic\"]\n";
+        let root = tempfile::tempdir().unwrap();
+        let choice = Choice::Dir(root.path().to_owned());
+        crate::publish::publish(
+            &mut crate::publish::Disk::default(),
+            &root.path().join(super::THEME_FILE),
+            text.as_bytes(),
+        )
+        .unwrap();
+        let (_, warnings) = load(&choice, None).unwrap();
+        let first = warnings
+            .iter()
+            .find(|d| d.code == Code::FallbackWeight)
+            .unwrap();
+        assert_eq!(first.primary.as_ref().unwrap().text, "typography.font[1]");
     }
 
     #[test]

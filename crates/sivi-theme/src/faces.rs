@@ -140,84 +140,109 @@ struct Want<'a> {
     italic: bool,
     /// The style or mark that wants the face.
     by: &'a str,
+    style: &'a str,
+    constraint: Option<&'a str>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FaceSource<'a> {
+    pub style: &'a str,
+    pub constraint: Option<&'a str>,
+    pub index: usize,
 }
 
 /// The requested face of each family in the stack.
-fn stack_needs(stack: &FontStack, want: Want<'_>) -> Vec<Need> {
-    let mut needs = vec![Need {
-        family: stack.primary().clone(),
-        weight: want.weight,
-        italic: want.italic,
-        by: String::from(want.by),
-        fallback: false,
-    }];
-    for family in stack.fallbacks() {
-        needs.push(Need {
+fn stack_needs<'a>(
+    stack: &'a FontStack,
+    want: Want<'a>,
+) -> impl Iterator<Item = (usize, Need)> + 'a {
+    stack.families().enumerate().map(move |(index, family)| {
+        let need = Need {
             family: family.clone(),
             weight: want.weight,
             italic: want.italic,
             by: String::from(want.by),
-            fallback: true,
-        });
-    }
-    needs
+            fallback: index != 0,
+        };
+        (index, need)
+    })
 }
 
 /// Every face `theme` needs.
 #[must_use]
 pub fn needs(theme: &Theme) -> Vec<Need> {
     let mut needs = Vec::new();
+    each_need(theme, |_, need, _| needs.push(need));
+    needs
+}
+
+fn each_need(theme: &Theme, mut visit: impl FnMut(usize, Need, Want<'_>)) {
+    let mut add = |stack: &FontStack, want: Want<'_>| {
+        for (index, need) in stack_needs(stack, want) {
+            visit(index, need, want);
+        }
+    };
     for (name, style) in &theme.text {
-        needs.extend(stack_needs(
+        let path = format!("text.{name}");
+        add(
             &style.font,
             Want {
                 weight: style.weight,
                 italic: false,
-                by: &format!("text.{name}"),
+                by: &path,
+                style: &path,
+                constraint: Some(&format!("{path}.weight")),
             },
-        ));
+        );
         if theme.inline.emphasis.italic {
-            needs.extend(stack_needs(
+            add(
                 &style.font,
                 Want {
                     weight: style.weight,
                     italic: true,
-                    by: &format!("inline.emphasis in text.{name}"),
+                    by: &format!("inline.emphasis in {path}"),
+                    style: &path,
+                    constraint: Some("inline.emphasis.style"),
                 },
-            ));
+            );
         }
         if let Some(weight) = theme.inline.strong.weight {
-            needs.extend(stack_needs(
+            add(
                 &style.font,
                 Want {
                     weight,
                     italic: false,
-                    by: &format!("inline.strong in text.{name}"),
+                    by: &format!("inline.strong in {path}"),
+                    style: &path,
+                    constraint: Some("inline.strong.weight"),
                 },
-            ));
+            );
         }
     }
     if let Some(regular) = Weight::new(REGULAR) {
-        needs.extend(stack_needs(
+        add(
             &theme.code.font,
             Want {
                 weight: regular,
                 italic: false,
                 by: "code",
+                style: "code",
+                constraint: None,
             },
-        ));
+        );
         if let Some(font) = &theme.inline.code.font {
-            needs.extend(stack_needs(
+            add(
                 font,
                 Want {
                     weight: regular,
                     italic: false,
                     by: "inline.code",
+                    style: "inline.code",
+                    constraint: None,
                 },
-            ));
+            );
         }
     }
-    needs
 }
 
 /// The diagnostic of a need no face meets: an error for a primary family, a warning for a fallback the fonts provide at other weights.
@@ -270,20 +295,36 @@ pub fn check_availability_except(
     provided: &[Face],
     absent: &[FamilyName],
 ) -> Vec<Diagnostic> {
+    check_availability_at(theme, provided, absent, &crate::FontLocations::default())
+}
+
+/// Check available faces and cite the font and weight declarations in the source.
+#[must_use]
+pub fn check_availability_at(
+    theme: &Theme,
+    provided: &[Face],
+    absent: &[FamilyName],
+    locations: &crate::FontLocations,
+) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
-    for need in needs(theme) {
+    each_need(theme, |index, need, want| {
         if absent.contains(&need.family) {
-            continue;
+            return;
         }
         let found = provided.iter().any(|face| {
             face.family == need.family
                 && face.weights.contains(need.weight)
                 && face.italic == need.italic
         });
-        if !found {
-            diagnostics.extend(unmet(&need, provided));
+        if !found && let Some(diagnostic) = unmet(&need, provided) {
+            let site = FaceSource {
+                style: want.style,
+                constraint: want.constraint,
+                index,
+            };
+            diagnostics.push(locations.face(site, diagnostic));
         }
-    }
+    });
     diagnostics
 }
 

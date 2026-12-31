@@ -7,6 +7,7 @@ use crate::length::{Length, Rect, Size};
 use crate::syntax_theme::Scheme;
 use crate::text::Identifier;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -62,7 +63,7 @@ impl fmt::Display for StyleName {
 
 /// A font family as its files name it, such as `BIZ UDPGothic`.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Hash)]
-pub struct FamilyName(String);
+pub struct FamilyName(Arc<str>);
 
 impl FamilyName {
     /// # Errors
@@ -72,7 +73,7 @@ impl FamilyName {
         if text.is_empty() || text.chars().any(char::is_control) {
             Err(InvalidName::Family)
         } else {
-            Ok(Self(String::from(text)))
+            Ok(Self(Arc::from(text)))
         }
     }
 
@@ -88,11 +89,23 @@ impl fmt::Display for FamilyName {
     }
 }
 
-/// The families a run of text is set in: the primary for every glyph it has, then each fallback for the glyphs the earlier ones lack.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+/// The primary font family and its fallbacks in order.
+///
+/// Styles that inherit a long default share the family names and the fallback list.
+#[derive(Clone, Eq, PartialEq, Hash)]
 pub struct FontStack {
     primary: FamilyName,
-    fallbacks: Vec<FamilyName>,
+    fallbacks: Option<Arc<[FamilyName]>>,
+}
+
+impl fmt::Debug for FontStack {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("FontStack")
+            .field("primary", &self.primary)
+            .field("fallbacks", &self.fallbacks.as_deref().unwrap_or_default())
+            .finish()
+    }
 }
 
 impl FontStack {
@@ -105,7 +118,7 @@ impl FontStack {
         let primary = families.remove(0);
         Some(Self {
             primary,
-            fallbacks: families,
+            fallbacks: (!families.is_empty()).then(|| Arc::from(families)),
         })
     }
 
@@ -114,7 +127,7 @@ impl FontStack {
     pub const fn single(family: FamilyName) -> Self {
         Self {
             primary: family,
-            fallbacks: Vec::new(),
+            fallbacks: None,
         }
     }
 
@@ -127,12 +140,12 @@ impl FontStack {
     /// The families after the primary, in order.
     #[must_use]
     pub fn fallbacks(&self) -> &[FamilyName] {
-        &self.fallbacks
+        self.fallbacks.as_deref().unwrap_or_default()
     }
 
     /// Every family, the primary first.
     pub fn families(&self) -> impl Iterator<Item = &FamilyName> {
-        core::iter::once(&self.primary).chain(self.fallbacks.iter())
+        core::iter::once(&self.primary).chain(self.fallbacks().iter())
     }
 
     /// Whether the stack names `family`.
@@ -1124,6 +1137,27 @@ mod tests {
         assert!(!set.contains(BlockKind::Code));
         assert!(!set.is_empty());
         assert!(BlockKindSet::EMPTY.is_empty());
+    }
+
+    #[test]
+    fn cloned_font_stacks_share_family_names_and_the_fallback_list() {
+        fn require_send_sync<T: Send + Sync>() {}
+        require_send_sync::<FamilyName>();
+        require_send_sync::<FontStack>();
+        require_send_sync::<super::Theme>();
+        let primary = family();
+        let fallback = FamilyName::new("Shippori Mincho").unwrap();
+        let single = FontStack::single(primary.clone());
+        assert_eq!(single, FontStack::new(vec![primary.clone()]).unwrap());
+        for original in [single, FontStack::new(vec![primary, fallback]).unwrap()] {
+            let duplicate = original.clone();
+            assert_eq!(original, duplicate);
+            assert!(core::ptr::eq(
+                original.primary().as_str(),
+                duplicate.primary().as_str()
+            ));
+            assert!(core::ptr::eq(original.fallbacks(), duplicate.fallbacks()));
+        }
     }
 
     #[test]

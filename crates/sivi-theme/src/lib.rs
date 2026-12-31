@@ -11,6 +11,7 @@ pub mod schema;
 pub mod schemes;
 pub mod units;
 
+pub use locations::FontLocations;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use sivi_core::diagnostic::{Code, Diagnostic};
@@ -99,28 +100,39 @@ fn toml_error(lines: &LineStarts, code: Code, error: &toml::de::Error) -> Diagno
     ))
 }
 
-fn layers(
-    table: &Spanned<DeTable<'_>>,
-    lines: &LineStarts,
-) -> Result<(schema::ThemeFile, Option<schema::ChildTheme>), Vec<Diagnostic>> {
+struct Layers {
+    file: schema::ThemeFile,
+    child: Option<schema::ChildTheme>,
+    fonts: FontLocations,
+}
+fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Vec<Diagnostic>> {
     let schema_error = |error| vec![toml_error(lines, Code::ThemeSchema, &error)];
+    let source = Locations::new(lines, table.get_ref());
     let input = table.clone().into_deserializer();
     let Some(parent) = table.get_ref().get("extends") else {
         let file = schema::ThemeFile::deserialize(input).map_err(schema_error)?;
-        return Ok((file, None));
+        let fonts = FontLocations::read(&file, &source);
+        return Ok(Layers {
+            file,
+            child: None,
+            fonts,
+        });
     };
     let child = schema::ChildTheme::deserialize(input).map_err(schema_error)?;
     let at_parent = |error| vec![lines.locate(error, Some(parent.span()))];
-    let text = builtin(&child.extends).ok_or_else(|| {
-        at_parent(
-            Diagnostic::new(
-                Code::UnknownTheme,
-                format!("no built-in theme is named `{}`", child.extends),
+    let base = BUILTINS
+        .iter()
+        .find(|item| item.name == child.extends)
+        .ok_or_else(|| {
+            at_parent(
+                Diagnostic::new(
+                    Code::UnknownTheme,
+                    format!("no built-in theme is named `{}`", child.extends),
+                )
+                .help(String::from("choose a parent from `sivi theme list`")),
             )
-            .help(String::from("choose a parent from `sivi theme list`")),
-        )
-    })?;
-    let file = toml::from_str(text).map_err(|error| {
+        })?;
+    let broken = |error: toml::de::Error| {
         at_parent(
             Diagnostic::new(
                 Code::ThemeSchema,
@@ -128,8 +140,20 @@ fn layers(
             )
             .note(error.to_string()),
         )
-    })?;
-    Ok((file, Some(child)))
+    };
+    let root = DeTable::parse(base.text).map_err(broken)?;
+    let file = schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
+    let starts = LineStarts::new(base.text);
+    let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref())).inherited(
+        base.name,
+        &source,
+        parent.span(),
+    );
+    Ok(Layers {
+        file,
+        child: Some(child),
+        fonts,
+    })
 }
 
 /// The theme `text` describes, or every diagnostic that keeps it from being one.
@@ -138,6 +162,14 @@ fn layers(
 ///
 /// Returns a syntax or schema diagnostic, or every value, reference, binding, and geometry fault of the file.
 pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
+    parse_with_locations(text).map(|(theme, _)| theme)
+}
+/// Read a theme and keep the declarations needed to check its fonts.
+///
+/// # Errors
+///
+/// Returns the same diagnostics as [`parse`].
+pub fn parse_with_locations(text: &str) -> Result<(Theme, FontLocations), Vec<Diagnostic>> {
     if text.len() > THEME_LIMIT {
         return Err(vec![
             Diagnostic::new(
@@ -153,7 +185,7 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
     let lines = LineStarts::new(text);
     let table =
         DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
-    let (file, child) = layers(&table, &lines)?;
+    let Layers { file, child, fonts } = layers(&table, &lines)?;
     let version = child.as_ref().map_or(file.schema, |over| over.schema);
     if version != schema::SCHEMA {
         let diagnostic = Diagnostic::new(
@@ -165,10 +197,11 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
         return Err(vec![lines.locate(diagnostic, range)]);
     }
     let locations = Locations::new(&lines, table.get_ref());
-    load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
+    let theme = load::build_at(&file, Some(locations), child.as_ref()).map_err(|mut errors| {
         sivi_core::diagnostic::sort_by_position(&mut errors);
         errors
-    })
+    })?;
+    Ok((theme, fonts))
 }
 
 #[cfg(test)]
@@ -1228,5 +1261,83 @@ mod tests {
         }
         let errors = parse(&format!("{child}\n{palette}\nseed = \"#123456\"")).unwrap_err();
         assert_eq!(errors[0].code, Code::ThemeValue);
+    }
+
+    #[test]
+    fn a_child_default_sets_each_text_font_and_keeps_marks_and_code() {
+        use sivi_core::theme::{FamilyName, FontStack};
+        let source = "schema = 1\nextends = \"plain\"\n\n[typography]\nfont = ";
+        for (value, names) in [
+            (r#""Shippori Mincho""#, vec!["Shippori Mincho"]),
+            (
+                r#"["Montserrat", "BIZ UDPGothic"]"#,
+                vec!["Montserrat", "BIZ UDPGothic"],
+            ),
+        ] {
+            let child = parse(&format!("{source}{value}"));
+            assert!(child.is_ok());
+            let mut expected = parse(PLAIN).unwrap();
+            let stack = FontStack::new(
+                names
+                    .into_iter()
+                    .map(|name| FamilyName::new(name).unwrap())
+                    .collect(),
+            )
+            .unwrap();
+            for (_, style) in &mut expected.text {
+                style.font = stack.clone();
+            }
+            assert_eq!(child.unwrap(), expected);
+        }
+        for (value, code, col) in [
+            ("123", Code::ThemeSchema, 8),
+            ("[]", Code::ThemeValue, 8),
+            ("\"\"", Code::ThemeValue, 8),
+            ("[\"Montserrat\", \"\"]", Code::ThemeValue, 23),
+        ] {
+            let errors = parse(&format!("{source}{value}")).unwrap_err();
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert_eq!(errors[0].code, code);
+            assert_eq!(
+                errors[0].primary.as_ref().unwrap().span.start,
+                LineColumn::new(5, col),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn standalone_styles_can_choose_a_font_or_use_the_theme_default() {
+        let line = r#"font = "BIZ UDPGothic""#;
+        let local = PLAIN.replace("[typography]", "[typography]\nfont = \"Shippori Mincho\"");
+        let expected = parse(PLAIN).unwrap();
+        let actual = parse(&local);
+        assert!(actual.is_ok());
+        assert_eq!(actual.unwrap(), expected);
+        let missing = PLAIN.replace("[text.body]\nfont = \"BIZ UDPGothic\"\n", "[text.body]\n");
+        assert_ne!(PLAIN, missing);
+        let absent = parse(&missing).unwrap_err();
+        assert_eq!(absent[0].code, Code::ThemeSchema);
+        assert!(absent[0].primary.is_some());
+        let declared = missing.replace("[typography]", "[typography]\nfont = \"Shippori Mincho\"");
+        let explicit = PLAIN.replace(
+            &format!("[text.body]\n{line}"),
+            "[text.body]\nfont = \"Shippori Mincho\"",
+        );
+        assert_eq!(parse(&declared).unwrap(), parse(&explicit).unwrap());
+        let many = missing.replace(
+            "[typography]",
+            "[typography]\nfont = [\"Montserrat\", \"BIZ UDPGothic\"]",
+        );
+        let text = parse(&many).unwrap();
+        let style = text.text_style(&StyleName::new("body").unwrap()).unwrap();
+        assert_eq!(style.font.to_string(), "Montserrat, BIZ UDPGothic");
+        for bad in ["[]", "123", "\"\""] {
+            let source = local.replace("\"Shippori Mincho\"", bad);
+            let errors = parse(&source).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let start = errors[0].primary.as_ref().unwrap().span.start;
+            assert_eq!(start, LineColumn::new(22, 8));
+        }
     }
 }

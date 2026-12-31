@@ -3,6 +3,7 @@
 use crate::{Declaration, LineStarts, Locations};
 use sivi_core::diagnostic::Diagnostic;
 use sivi_core::span::{LineColumn, Source, Span};
+use std::collections::BTreeMap;
 use std::ops::Range;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
@@ -30,9 +31,144 @@ impl LineStarts {
         let Some(range) = range else {
             return diagnostic;
         };
+        diagnostic.at(self.span(range), String::from("here"))
+    }
+
+    fn span(&self, range: Range<usize>) -> Span {
         let last = range.end.saturating_sub(1).max(range.start);
-        let span = Span::new(self.position(range.start), self.position(last));
-        diagnostic.at(span.in_source(Source::Theme), String::from("here"))
+        Span::new(self.position(range.start), self.position(last)).in_source(Source::Theme)
+    }
+}
+
+/// Theme declarations that the font checks can cite after parsing.
+#[derive(Debug, Default)]
+pub struct FontLocations {
+    fields: BTreeMap<String, Span>,
+    members: BTreeMap<String, Vec<Span>>,
+    extends: Option<Span>,
+    override_font: Option<Span>,
+}
+
+impl FontLocations {
+    pub(crate) fn read(file: &crate::schema::ThemeFile, locations: &Locations<'_>) -> Self {
+        let mut fields = BTreeMap::new();
+        let mut members = BTreeMap::new();
+        let mut record = |key: String| {
+            if let Some(range) = locations.range(&key) {
+                if let Some(items) = locations.members(&key) {
+                    members.insert(key.clone(), items);
+                }
+                fields.insert(key, locations.lines.span(range));
+            }
+        };
+        for key in [
+            "typography.font",
+            "code.font",
+            "code.line_height",
+            "inline.strong.weight",
+            "inline.emphasis.style",
+            "inline.code.font",
+        ] {
+            record(String::from(key));
+        }
+        for name in file.text.keys() {
+            record(format!("text.{name}.font"));
+            record(format!("text.{name}.weight"));
+            record(format!("text.{name}.line_height"));
+        }
+        Self {
+            fields,
+            members,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn inherited(
+        mut self,
+        parent: &'static str,
+        child: &Locations<'_>,
+        extends: Range<usize>,
+    ) -> Self {
+        for field in self.fields.values_mut() {
+            *field = field.in_source(Source::ParentTheme(parent));
+        }
+        self.extends = Some(child.lines.span(extends));
+        self.override_font = child.range("typography.font").map(|r| child.lines.span(r));
+        self.members.clear();
+        if let Some(items) = child.members("typography.font") {
+            self.members.insert(String::from("typography.font"), items);
+        }
+        self
+    }
+
+    fn overridden(&self, style: &str) -> Option<(Span, &'static str)> {
+        if style.starts_with("text.")
+            && let Some(font) = self.override_font
+        {
+            return Some((font, "typography.font"));
+        }
+        self.extends.map(|span| (span, "extends"))
+    }
+
+    pub(crate) fn face(
+        &self,
+        source: crate::faces::FaceSource<'_>,
+        diagnostic: Diagnostic,
+    ) -> Diagnostic {
+        let crate::faces::FaceSource {
+            style,
+            constraint,
+            index,
+        } = source;
+        let site = self
+            .overridden(style)
+            .map(|(span, key)| (String::from(key), span))
+            .or_else(|| self.font(style));
+        let Some((name, span)) = site else {
+            return diagnostic;
+        };
+        let issue = if let Some(item) = self.members.get(&name).and_then(|rows| rows.get(index)) {
+            diagnostic.at(*item, format!("{name}[{index}]"))
+        } else {
+            diagnostic.at(span, name)
+        };
+        if let Some(path) = constraint
+            && let Some(at) = self.fields.get(path)
+        {
+            issue.also_at(*at, String::from(path))
+        } else {
+            issue
+        }
+    }
+
+    fn font(&self, style: &str) -> Option<(String, Span)> {
+        let key = format!("{style}.font");
+        if let Some(span) = self.fields.get(&key) {
+            return Some((key, *span));
+        }
+        self.fields
+            .get("typography.font")
+            .map(|span| (String::from("typography.font"), *span))
+    }
+
+    /// Locate the short line height and the font of the affected style.
+    #[must_use]
+    pub fn line_height(&self, style: &str, diagnostic: Diagnostic) -> Diagnostic {
+        let path = format!("{style}.line_height");
+        let Some(height) = self.fields.get(&path) else {
+            return diagnostic;
+        };
+        if let Some((span, key)) = self.overridden(style) {
+            return diagnostic
+                .at(span, String::from(key))
+                .also_at(*height, path);
+        }
+        let issue = diagnostic.at(*height, path);
+        if let Some((name, span)) = self.font(style) {
+            issue.also_at(span, name)
+        } else {
+            issue
+        }
     }
 }
 
@@ -96,6 +232,16 @@ impl<'src> Locations<'src> {
     pub(crate) fn key(&self, path: &str) -> Option<Range<usize>> {
         let item = self.declaration.as_ref()?;
         (path == item.path).then(|| item.key.clone())
+    }
+
+    fn members(&self, key: &str) -> Option<Vec<Span>> {
+        let values = self.value(key)?.get_ref().as_array()?;
+        Some(
+            values
+                .iter()
+                .map(|item| self.lines.span(item.span()))
+                .collect(),
+        )
     }
 
     pub(crate) fn range(&self, path: &str) -> Option<Range<usize>> {

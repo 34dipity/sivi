@@ -198,7 +198,7 @@ impl Loader<'_> {
             }
         }
         let stack = FontStack::new(families);
-        if stack.is_none() {
+        if valid && stack.is_none() {
             self.refuse(
                 path,
                 value(
@@ -590,8 +590,12 @@ impl Loader<'_> {
     }
 }
 
-fn text_style(loader: &mut Loader<'_>, path: &str, section: &TextSection) -> Option<TextStyle> {
-    let font = loader.stack(&format!("{path}.font"), &section.font);
+fn text_style(
+    loader: &mut Loader<'_>,
+    path: &str,
+    section: &TextSection,
+    font: Option<FontStack>,
+) -> Option<TextStyle> {
     let size = loader.points(&format!("{path}.size"), &section.size);
     let weight = loader.weight(&format!("{path}.weight"), section.weight);
     let color = loader.color_ref(&format!("{path}.color"), &section.color);
@@ -1624,14 +1628,34 @@ fn text_styles(
     loader: &mut Loader<'_>,
     file: &ThemeFile,
     min_size: Option<Length>,
+    inherited: Option<&FontSpec>,
 ) -> Vec<(StyleName, TextStyle)> {
+    let selected = inherited.or(file.typography.font.as_ref());
+    let default = selected.and_then(|font| loader.stack("typography.font", font));
     let mut styles = Vec::new();
     for (name, section) in &file.text {
         let path = format!("text.{name}");
         let (named, style) = loader.named("text", name, |reader| {
+            let font = if inherited.is_none()
+                && let Some(spec) = &section.font
+            {
+                reader.stack(&format!("{path}.font"), spec)
+            } else if selected.is_some() {
+                default.clone()
+            } else {
+                reader.refuse(
+                    &format!("{path}.font"),
+                    Fault {
+                        code: Code::ThemeSchema,
+                        message: format!("the text style `{name}` has no font"),
+                        help: "set `font` in the style or set `typography.font` for the theme",
+                    },
+                );
+                None
+            };
             (
                 reader.style_name(&path, name),
-                text_style(reader, &path, section),
+                text_style(reader, &path, section, font),
             )
         });
         if let (Some(named), Some(style)) = (named, style) {
@@ -1710,7 +1734,8 @@ pub(crate) fn build_at(
     let background = loader.color_ref("page.background", &file.page.background);
     let typography = typography(&mut loader, &file.typography);
     let min_size = typography.as_ref().map(|typography| typography.min_size);
-    let text = text_styles(&mut loader, file, min_size);
+    let inherited = child.and_then(|layer| layer.typography.font.as_ref());
+    let text = text_styles(&mut loader, file, min_size, inherited);
     let inline = inline(&mut loader, &file.inline);
     let lists = lists(&mut loader, &file.lists);
     let code = code(&mut loader, &file.code, min_size);

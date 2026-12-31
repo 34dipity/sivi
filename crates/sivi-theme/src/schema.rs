@@ -17,6 +17,14 @@ pub(crate) struct ChildTheme {
     #[serde(default)]
     pub(crate) colors: BTreeMap<String, String>,
     pub(crate) palette: Option<PaletteSection>,
+    #[serde(default)]
+    pub(crate) typography: ChildTypography,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChildTypography {
+    pub(crate) font: Option<FontSpec>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,6 +78,7 @@ pub struct PageSection {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TypographySection {
+    pub font: Option<FontSpec>,
     pub min_size: String,
     pub paragraph_gap: String,
     #[serde(default)]
@@ -98,7 +107,7 @@ impl FontSpec {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextSection {
-    pub font: FontSpec,
+    pub font: Option<FontSpec>,
     pub size: String,
     pub weight: u16,
     pub color: String,
