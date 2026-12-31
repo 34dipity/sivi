@@ -1,36 +1,59 @@
 # Engineering rules
 
-Every rule here removes a class of bugs.
-The table holds the rules that this repository enforces with the compiler, a lint, a gate, a test, or a hook.
-The section after the table distinguishes machine-wide checks from rules that rely on review.
-When a new class of bug appears, the fix adds a rule here, not only a patch.
+When a defect exposes a missing rule, record the rule, the failure it prevents, and the check that enforces it.
 
 ## Enforced rules
 
-| Rule | Bug class it removes | Enforced by |
-| --- | --- | --- |
-| Every decision lives in `sivi-core`, which reaches no dependency, no standard library, and no effect | A decision that depends on a file, a clock, or an environment, which no proof can cover | `cargo xtask structure` and the workspace lint policy |
-| Lengths in the core are integer millipoints, converted once at the Typst boundary with a range check | Float comparisons that differ by host, and silent truncation | `Length` in `sivi-core` and the single `#[expect(clippy::as_conversions)]` in `sivi-typst` |
-| Each `*_rules.rs` module needs a Kani harness and a [native example](adr/one-kani-control-for-the-rule-suite.md) | Missing proof or regression test | `cargo xtask structure` |
-| The binary reaches the network in `net.rs` alone, for `sivi fonts install`, and compares every fetched file with the digest in the catalog | A build whose output depends on what a server answered today | The lint policy, which disallows every other `ureq` entry point, and `cargo xtask fonts verify` |
-| The manifest gives each proof a scope | Stale declarations | `cargo xtask structure` and `cargo xtask proofs` |
-| Every verifier refuses a false claim before its result counts | A tool error or an empty run read as a pass | `cargo xtask proofs` with the fixtures under `xtask/proofs/` |
-| Replay each parser corpus | Parser regression | `just check` and `just proofs` |
-| Each effect has one owner, and only its private `raw` module calls the reserved API | Effects scattered where no policy applies | Clippy `disallowed-methods`, `disallowed-macros`, and `disallowed-types` |
-| Every caller matches an error and never turns it into absence | A failure mistaken for "nothing there" | `disallowed-methods` on `Result::ok`, `unwrap_or`, `Path::exists`, and similar |
-| Every match is exhaustive | A new variant that takes a default path unnoticed | `clippy::wildcard_enum_match_arm` |
-| No decision reads the wall clock | Output that differs by the day of the build | `disallowed-methods` on `SystemTime::now` and `Instant::now`, with the PDF date read from `SOURCE_DATE_EPOCH` |
-| Standard output carries only the PDF bytes or the JSON document | A stray line that corrupts the document a caller reads | `disallowed-macros` on `print!` and `println!`, and `disallowed-methods` on `io::stdout` |
-| Lint exceptions use `#[expect]` with a reason | Suppressions that outlive their cause | `allow_attributes`, `allow_attributes_without_reason`, and `unfulfilled_lint_expectations`, all denied |
-| A commit that fixes a defect stages a test | The same bug returning in a rewrite | The `commit-msg` hook, which runs `cargo xtask commit-msg` |
-| A durable decision is a dated record named by its decision | A decision that lives only in a conversation, and numbered records that collide between branches | The record gate inside `cargo xtask check` |
-| Each test runs in its own process | Shared state between tests that passes only in one order | `cargo nextest` in every gate |
-| The output of every fixture is a snapshot | A verdict, a number, or a wording that changes unnoticed | `crates/sivi/tests/snapshots.rs` and `crates/sivi/tests/geometry.rs`, reviewed with `just snapshots` |
-| A generated file matches what its generator writes | A catalog, a table, or a trace that contradicts its source | `cargo xtask gen --check` inside `cargo xtask check`, and `cargo xtask proofs` for the Quint traces |
-| A documentation link names an item that exists | A reader sent to an item someone renamed or removed | `cargo doc` with warnings denied inside `cargo xtask check` |
+### Decisions and effects
+
+Keep decisions in `sivi-core`.
+The workspace lints and `cargo xtask structure` keep dependencies, the standard library, and effects out of the core so a proof can cover each decision.
+To avoid host-dependent rounding and silent truncation, `Length` stores integer millipoints.
+The Typst adapter checks the range before the only conversion that needs `#[expect(clippy::as_conversions)]`.
+
+Each effect belongs to one module.
+Clippy's `disallowed-methods`, `disallowed-macros`, and `disallowed-types` reserve access to the relevant APIs for its private `raw` module.
+Only `net.rs` can use `ureq`, and only `sivi fonts install` needs the network.
+The installer compares downloads with the catalog to keep remote changes out of builds.
+Run `cargo xtask fonts verify` to check the catalog.
+
+Match errors explicitly.
+To distinguish absence from failure, `disallowed-methods` covers methods such as `Result::ok`, `unwrap_or`, and `Path::exists`.
+The `clippy::wildcard_enum_match_arm` lint forces callers to handle new variants.
+Use `#[expect]` with a reason for each lint exception.
+The workspace denies `allow_attributes`, `allow_attributes_without_reason`, and `unfulfilled_lint_expectations` so exceptions expire with their causes.
+
+Builds use `SOURCE_DATE_EPOCH` for the PDF date.
+The lint policy rules out `SystemTime::now` and `Instant::now` to keep the result reproducible.
+The policy restricts `print!`, `println!`, and `io::stdout` so stray output can't corrupt PDF or JSON data.
+
+### Tests and proofs
+
+The `commit-msg` hook runs `cargo xtask commit-msg` to require a staged test for each fix.
+The test catches a recurrence.
+Every test gate uses `cargo nextest` to isolate tests in separate processes.
+Replay the parser corpora with `just check` and `just proofs` to catch regressions.
+
+Every `*_rules.rs` module needs a Kani harness and a [native example](adr/one-kani-control-for-the-rule-suite.md).
+The manifest specifies the scope of each proof.
+Both `cargo xtask structure` and `cargo xtask proofs` check the declarations.
+Each verifier must reject a false claim in `xtask/proofs/` so an empty run or a tool error can't count as a pass.
+
+The [snapshot tests](../crates/sivi/tests/snapshots.rs) check diagnostic wording and compare the active codes with the codes that deck fixtures, theme fixtures, and temporary examples produce.
+Each exception names the failure a fixture can't reliably trigger.
+An example for an exception fails the check.
+The [geometry tests](../crates/sivi/tests/geometry.rs) detect changes to measurements.
+Review changes to either set of snapshots with `just snapshots`.
 
 The [PDF structure tests](../crates/sivi/tests/decks.rs) check the reading order of slide content.
 Page numbers and decorative graphics must stay out of the structure, even when a slide contains the same number or image.
+
+### Records and generated files
+
+Record durable decisions in dated files named for the decision to avoid numbering conflicts between branches.
+The record check runs in `cargo xtask check`.
+The same command runs `cargo doc` with warnings denied to catch broken references and `cargo xtask gen --check` to catch stale generated files.
+Use `cargo xtask proofs` to check the Quint traces.
 
 ## Machine-wide checks and review
 
@@ -41,7 +64,7 @@ The parser check looks for a fuzz target for each parser, with the target named 
 Reviewers check the same rules on machines without the catalog.
 
 Three rules rely on review on every machine.
-Every diagnostic has a fixture deck or theme that earns it.
+Check whether the example for each diagnostic demonstrates the intended condition and whether each exception has a sound reason.
 Each verifier checks the class of properties that [the portfolio record](adr/one-verifier-per-class-of-property.md) assigns to it.
 The test of a fix fails without the fix.
 
@@ -50,23 +73,19 @@ Elsewhere it reports that step as skipped.
 
 ## Effects
 
-An effect is anything the program does outside its own memory: files, processes, the clock, and standard output.
+Effects include file access, child processes, clock reads, and writes to standard output.
 The lints forbid the standard library's entry points for each effect.
 The one module that owns an effect wraps those entry points in a private module named `raw`.
 Each function of `raw` forwards in a single statement, and the first attribute of `raw` expects the reserved lints.
 Everything outside `raw` stays fully linted.
 
-| Effect | Owner |
-| --- | --- |
-| Reading deck, theme, font, and image files | `sivi::io` |
-| Writing the PDF and an installed font | `sivi::publish` |
-| Standard output | `sivi::output` |
-| Fetching a font file | `sivi::net` |
-| Taking the terminal | `sivi::ui::terminal` |
-| Starting the host's viewer | `sivi::ui::opener` |
-| Reading and writing files in the gates | `xtask::fs` |
-| Child processes in the gates | `xtask::tool` |
-| Fetching a file for a generator | `xtask::font_catalog` |
+Use `sivi::io` to read decks, themes, fonts, and images.
+Use `sivi::net` to fetch fonts and `sivi::publish` to write font files and PDFs.
+Send standard output through `sivi::output`.
+In the interface, `sivi::ui::terminal` controls the terminal and `sivi::ui::opener` starts the system viewer.
+
+The checks use `xtask::fs` for files and `xtask::tool` for child processes.
+Generators use `xtask::font_catalog` to fetch files.
 
 ## Verification
 

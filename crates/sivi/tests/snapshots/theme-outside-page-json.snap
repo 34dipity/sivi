@@ -1,0 +1,5 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::json(&diagnostics, &sources, None)"
+---
+{"deck":"../../fixtures/themes/outside-page","diagnostics":[{"code":"E0504","doc":"docs/diagnostics.md#e0504","helps":["keep the region inside the page size"],"message":"the slot `body` leaves the page","notes":["at `masters.only.slots.body.region` in the theme"],"severity":"error","slide":null,"spans":[]}],"format":"sivi.diagnostics","output":null,"version":1}

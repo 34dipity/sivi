@@ -1,0 +1,5 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::json(&diagnostics, &sources, None)"
+---
+{"deck":"../../fixtures/themes/unknown-key","diagnostics":[{"code":"E0502","doc":"docs/diagnostics.md#e0502","helps":["see the theme format for the keys and values of a theme file"],"message":"the theme file cannot be read: unknown field `margin`, expected one of `width`, `height`, `background`","notes":[],"severity":"error","slide":null,"spans":[{"end":{"column":6,"line":11},"file":"../../fixtures/themes/unknown-key/theme.toml","primary":true,"start":{"column":1,"line":11},"text":"here"}]}],"format":"sivi.diagnostics","output":null,"version":1}

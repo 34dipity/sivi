@@ -1,0 +1,5 @@
+---
+source: crates/sivi/tests/snapshots.rs
+expression: "render::json(&diagnostics, &sources, None)"
+---
+{"deck":"../../fixtures/themes/overlap","diagnostics":[{"code":"E0505","doc":"docs/diagnostics.md#e0505","helps":["move or shrink one region so they share no interior, or set `layer = \"back\"` on a backdrop"],"message":"the slots `body` and `other` overlap","notes":["at `masters.only.slots.other.region` in the theme"],"severity":"error","slide":null,"spans":[]}],"format":"sivi.diagnostics","output":null,"version":1}
