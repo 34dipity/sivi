@@ -12,4 +12,4 @@ error[E0604]: no font of the theme has a glyph for `🦀` (U+1F980)
   = note: the fonts tried: `BIZ UDPGothic`
   = help: replace the character, or add a font that has it under `[[fonts]]`
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

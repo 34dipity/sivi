@@ -156,12 +156,14 @@ pub fn summary(diagnostics: &[Diagnostic]) -> String {
         .filter(|diagnostic| diagnostic.severity() == Severity::Error)
         .count();
     let warnings = diagnostics.len().saturating_sub(errors);
+    let error = if errors == 1 { "error" } else { "errors" };
+    let warning = if warnings == 1 { "warning" } else { "warnings" };
     match (errors, warnings) {
         (0, 0) => String::new(),
-        (0, warnings) => format!("warning: {warnings} warnings emitted\n"),
-        (errors, 0) => format!("error: aborting due to {errors} errors\n"),
+        (0, warnings) => format!("warning: {warnings} {warning} emitted\n"),
+        (errors, 0) => format!("error: aborting due to {errors} {error}\n"),
         (errors, warnings) => {
-            format!("error: aborting due to {errors} errors; {warnings} warnings emitted\n")
+            format!("error: aborting due to {errors} {error}; {warnings} {warning} emitted\n")
         }
     }
 }
@@ -339,6 +341,32 @@ mod tests {
     }
 
     #[test]
+    fn error_and_warning_counts_choose_their_own_endings() {
+        let warning = || Diagnostic::new(Code::EmptySlide, String::from("empty slide"));
+        for (errors, warnings, expected) in [
+            (0, 0, ""),
+            (0, 1, "warning: 1 warning emitted\n"),
+            (0, 2, "warning: 2 warnings emitted\n"),
+            (1, 0, "error: aborting due to 1 error\n"),
+            (2, 0, "error: aborting due to 2 errors\n"),
+            (1, 1, "error: aborting due to 1 error; 1 warning emitted\n"),
+            (2, 1, "error: aborting due to 2 errors; 1 warning emitted\n"),
+            (1, 2, "error: aborting due to 1 error; 2 warnings emitted\n"),
+            (
+                2,
+                2,
+                "error: aborting due to 2 errors; 2 warnings emitted\n",
+            ),
+        ] {
+            let mut diagnostics = vec![overflow(); errors];
+            diagnostics.extend(vec![warning(); warnings]);
+            assert_eq!(summary(&diagnostics), expected);
+            diagnostics.reverse();
+            assert_eq!(summary(&diagnostics), expected);
+        }
+    }
+
+    #[test]
     fn the_human_rendering_shows_the_code_the_lines_the_notes_and_the_summary() {
         let sources = Sources {
             deck_path: "deck.md",
@@ -361,10 +389,7 @@ mod tests {
         );
         assert!(text.contains("note: content needs 406.800pt"), "{text}");
         assert!(text.contains("help: remove 3 lines"), "{text}");
-        assert!(
-            text.ends_with("error: aborting due to 1 errors\n"),
-            "{text}"
-        );
+        assert!(text.ends_with("error: aborting due to 1 error\n"), "{text}");
         assert_eq!(summary(&[]), "");
     }
 

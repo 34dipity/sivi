@@ -10,4 +10,4 @@ error[E0502]: the theme file cannot be read: unknown field `margin`, expected on
    |
    = help: see the theme format for the keys and values of a theme file
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

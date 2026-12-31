@@ -11,4 +11,4 @@ warning[W0101]: a slide with no content
    = note: slide 2
    = help: write the slide's content, or remove the separator that opens it
 
-warning: 1 warnings emitted
+warning: 1 warning emitted

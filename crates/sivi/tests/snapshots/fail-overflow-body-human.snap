@@ -21,4 +21,4 @@ error[E0401]: content bound to slot `body` is 508.800pt taller than its region
    = help: shorten the first block, which alone overflows the region
    = help: shorten the content or split the slide
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

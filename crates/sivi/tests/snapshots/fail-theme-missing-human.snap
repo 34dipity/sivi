@@ -10,4 +10,4 @@ error[E0515]: cannot read ../../fixtures/decks/fail-theme-missing/themes/nowhere
   |
   = help: name a directory that holds `theme.toml`, or a built-in theme
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

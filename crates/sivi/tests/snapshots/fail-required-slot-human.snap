@@ -12,4 +12,4 @@ error[E0304]: slot `title` of master `bullets` is required but holds nothing
   = note: slide 1, master `bullets`
   = help: open the slide with a `#` heading
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

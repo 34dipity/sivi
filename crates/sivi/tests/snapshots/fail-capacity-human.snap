@@ -14,4 +14,4 @@ error[E0306]: no slot of master `bullets` has room for this list block
    = note: slot `body` sets `max_depth` to 2, but the list has depth 3
    = help: reduce the list depth to 2 or less
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

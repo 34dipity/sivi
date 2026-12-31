@@ -17,4 +17,4 @@ error[E0402]: a code line in slot `code` is 652.800pt wider than the space betwe
    = note: sivi never wraps or shrinks code; see docs/diagnostics.md#e0402
    = help: break the line, or use a master with a wider slot
 
-error: aborting due to 1 errors
+error: aborting due to 1 error

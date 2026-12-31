@@ -11,4 +11,4 @@ warning[W0105]: an image without alternative text
   = note: slide 1
   = help: write what the image shows between the brackets: `![what it shows](path)`
 
-warning: 1 warnings emitted
+warning: 1 warning emitted
