@@ -1,0 +1,5 @@
+schema = 1
+extends = "plain"
+
+[text.title]
+size = "34pt"

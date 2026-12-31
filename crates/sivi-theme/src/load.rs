@@ -1636,9 +1636,7 @@ fn text_styles(
     for (name, section) in &file.text {
         let path = format!("text.{name}");
         let (named, style) = loader.named("text", name, |reader| {
-            let font = if inherited.is_none()
-                && let Some(spec) = &section.font
-            {
+            let font = if let Some(spec) = &section.font {
                 reader.stack(&format!("{path}.font"), spec)
             } else if selected.is_some() {
                 default.clone()

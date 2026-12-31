@@ -118,7 +118,7 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
             fonts,
         });
     };
-    let child = schema::ChildTheme::deserialize(input).map_err(schema_error)?;
+    let mut child = schema::ChildTheme::deserialize(input).map_err(schema_error)?;
     let at_parent = |error| vec![lines.locate(error, Some(parent.span()))];
     let base = BUILTINS
         .iter()
@@ -142,18 +142,66 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
         )
     };
     let root = DeTable::parse(base.text).map_err(broken)?;
-    let file = schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
+    let mut file =
+        schema::ThemeFile::deserialize(root.clone().into_deserializer()).map_err(broken)?;
     let starts = LineStarts::new(base.text);
-    let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref())).inherited(
+    let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref()));
+    inherit_text(&mut file, &mut child, &source)?;
+    let fonts = fonts.inherited(
         base.name,
-        &source,
-        parent.span(),
+        lines.span(parent.span()),
+        FontLocations::read(&file, &source),
     );
     Ok(Layers {
         file,
         child: Some(child),
         fonts,
     })
+}
+
+fn inherit_text(
+    file: &mut schema::ThemeFile,
+    child: &mut schema::ChildTheme,
+    source: &Locations<'_>,
+) -> Result<(), Vec<Diagnostic>> {
+    if child.typography.font.is_some() {
+        for style in file.text.values_mut() {
+            style.font = None;
+        }
+    }
+    let has_default_font = child.typography.font.is_some() || file.typography.font.is_some();
+    let mut missing = Vec::new();
+    for (name, patch) in std::mem::take(&mut child.text) {
+        match patch.resolve(file.text.remove(&name), has_default_font) {
+            Ok(style) => {
+                file.text.insert(name, style);
+            }
+            Err(key) => {
+                let path = format!("text.{name}");
+                let range = source.named("text", &name).and_then(|s| s.key(&path));
+                let problem = Diagnostic::new(
+                    Code::ThemeSchema,
+                    format!("the text style `{name}` lacks `{key}`"),
+                )
+                .note(format!("at `{path}` in the theme"))
+                .help(if key == "font" {
+                    format!("set `font` under `text.{name}` or set `typography.font`")
+                } else {
+                    format!(
+                        "set `{key}` under `text.{name}` or use a style from `{}`",
+                        child.extends
+                    )
+                });
+                missing.push(source.lines.locate(problem, range));
+            }
+        }
+    }
+    if !missing.is_empty() {
+        sivi_core::diagnostic::sort_by_position(&mut missing);
+        return Err(missing);
+    }
+
+    Ok(())
 }
 
 /// The theme `text` describes, or every diagnostic that keeps it from being one.
@@ -1261,6 +1309,214 @@ mod tests {
         }
         let errors = parse(&format!("{child}\n{palette}\nseed = \"#123456\"")).unwrap_err();
         assert_eq!(errors[0].code, Code::ThemeValue);
+    }
+
+    #[test]
+    fn a_child_changes_one_style_without_replacing_its_other_fields() {
+        let child = r#"schema = 1
+extends = "plain"
+
+[text.title]
+size = "34pt"
+"#;
+        let found = parse(child);
+        assert!(found.is_ok());
+        let expected = PLAIN.replace(
+            "[text.title]\nfont = \"BIZ UDPGothic\"\nsize = \"40pt\"",
+            "[text.title]\nfont = \"BIZ UDPGothic\"\nsize = \"34pt\"",
+        );
+        assert_ne!(expected, PLAIN);
+        assert_eq!(found.unwrap(), parse(&expected).unwrap());
+    }
+
+    #[test]
+    fn the_child_style_font_precedes_the_child_default_in_both_checks() {
+        use sivi_core::diagnostic::Diagnostic;
+        use sivi_core::span::Source;
+        let child = r#"schema = 1
+extends = "plain"
+[typography]
+font = "Shippori Mincho"
+[text.title]
+font = ["Montserrat", "BIZ UDPGothic"]
+"#;
+        let (_, sites) = super::parse_with_locations(child).unwrap();
+        let request = crate::faces::FaceSource {
+            style: "text.title",
+            constraint: Some("text.title.weight"),
+            index: 1,
+        };
+        let face = sites.face(request, Diagnostic::new(Code::MissingFace, String::new()));
+        let primary = face.primary.unwrap();
+        assert_eq!(primary.text, "text.title.font[1]");
+        assert_eq!(primary.span.start, LineColumn::new(6, 23));
+        assert_eq!(face.secondary[0].span.source, Source::ParentTheme("plain"));
+        assert_eq!(face.secondary[0].text, "text.title.weight");
+        let line = sites.line_height(
+            "text.title",
+            Diagnostic::new(Code::LineHeightBelowFace, String::new()),
+        );
+        assert_eq!(line.primary.unwrap().text, "text.title.font");
+        assert_eq!(line.secondary[0].text, "text.title.line_height");
+        assert_eq!(line.secondary[0].span.source, Source::ParentTheme("plain"));
+    }
+
+    #[test]
+    fn a_child_weight_and_line_height_cite_the_font_in_the_parent() {
+        use sivi_core::diagnostic::Diagnostic;
+        use sivi_core::span::Source;
+        let child = r#"schema = 1
+extends = "plain"
+[text.title]
+weight = 500
+line_height = 1.1
+"#;
+        let (_, sites) = super::parse_with_locations(child).unwrap();
+        let request = crate::faces::FaceSource {
+            style: "text.title",
+            constraint: Some("text.title.weight"),
+            index: 0,
+        };
+        let face = sites.face(request, Diagnostic::new(Code::MissingFace, String::new()));
+        let line = sites.line_height(
+            "text.title",
+            Diagnostic::new(Code::LineHeightBelowFace, String::new()),
+        );
+        for (diagnostic, key, row) in [(face, "weight", 4), (line, "line_height", 5)] {
+            let primary = diagnostic.primary.unwrap();
+            assert_eq!(primary.text, format!("text.title.{key}"));
+            assert_eq!(primary.span.start.line, row);
+            assert_eq!(primary.span.source, Source::Theme);
+            let secondary = &diagnostic.secondary[0];
+            assert_eq!(secondary.text, "text.title.font");
+            assert_eq!(secondary.span.source, Source::ParentTheme("plain"));
+            assert_eq!(secondary.span.start.line, 35);
+        }
+    }
+
+    #[test]
+    fn an_unfamiliar_style_reports_the_missing_property_at_its_name() {
+        use std::fmt::Write as _;
+        let source = "schema = 1\nextends = \"plain\"\n[text.aside]\n";
+        let fields = [
+            ("size", "\"26pt\""),
+            ("color", "\"ink\""),
+            ("line_height", "1.45"),
+            ("weight", "400"),
+        ];
+        let theme = |omit: &str| {
+            let mut text = format!("{source}font = \"BIZ UDPGothic\"\n");
+            for (key, value) in fields {
+                if key != omit {
+                    writeln!(text, "{key} = {value}").unwrap();
+                }
+            }
+            text
+        };
+        for (missing, _) in fields {
+            let errors = parse(&theme(missing)).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let error = &errors[0];
+            assert_eq!(error.code, Code::ThemeSchema);
+            assert_eq!(
+                error.primary.as_ref().unwrap().span.start,
+                LineColumn::new(3, 7)
+            );
+            assert!(error.message.contains(&format!("`{missing}`")));
+        }
+        let accepted = parse(&theme("")).unwrap();
+        assert!(
+            accepted
+                .text
+                .iter()
+                .any(|(name, _)| name.as_str() == "aside")
+        );
+    }
+
+    #[test]
+    fn the_child_clears_caption_alignment_and_picks_a_different_title_font() {
+        use sivi_core::theme::{Align, FamilyName, FontStack};
+        for parent in BUILTINS {
+            let child = format!(
+                r#"schema = 1
+extends = "{}"
+[typography]
+font = "Shippori Mincho"
+[text.title]
+font = "Montserrat"
+[text.caption]
+align = "none"
+"#,
+                parent.name
+            );
+            let mut expected = parse(parent.text).unwrap();
+            for (name, style) in &mut expected.text {
+                let family = if name.as_str() == "title" {
+                    "Montserrat"
+                } else {
+                    "Shippori Mincho"
+                };
+                style.font = FontStack::new(vec![FamilyName::new(family).unwrap()]).unwrap();
+                if name.as_str() == "caption" {
+                    assert_eq!(style.align, Align::Center);
+                    style.align = Align::Left;
+                }
+            }
+            assert_eq!(parse(&child).unwrap(), expected, "{}", parent.name);
+        }
+    }
+
+    #[test]
+    fn a_style_outside_the_parent_can_take_the_child_default_font() {
+        let root = "schema = 1\nextends = \"plain\"\n";
+        let style =
+            "[text.aside]\nsize = \"25pt\"\ncolor = \"ink\"\nline_height = 1.6\nweight = 400\n";
+        let errors = parse(&format!("{root}{style}")).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, Code::ThemeSchema);
+        assert_eq!(
+            errors[0].primary.as_ref().unwrap().span.start,
+            LineColumn::new(3, 7)
+        );
+        let incomplete = format!("{root}{style}[text.breakout]\nweight = 400\n");
+        let both = parse(&incomplete).unwrap_err();
+        assert_eq!(both.len(), 2);
+        assert!(both[0].message.contains("`font`"));
+        assert!(both[1].message.contains("`size`"));
+        assert_eq!(
+            both[1].primary.as_ref().unwrap().span.start,
+            LineColumn::new(8, 7)
+        );
+        let full = format!("{root}[typography]\nfont = \"Montserrat\"\n{style}");
+        let theme = parse(&full).unwrap();
+        let (_, aside) = theme
+            .text
+            .iter()
+            .find(|(name, _)| name.as_str() == "aside")
+            .unwrap();
+        assert_eq!(aside.font.primary().as_str(), "Montserrat");
+    }
+
+    #[test]
+    fn a_child_preserves_the_path_of_each_incomplete_style() {
+        let source = r#"schema = 1
+extends = "plain"
+# 日本語
+[text.summary]
+size = "28pt"
+[text.badge]
+weight = 400
+"#;
+        let errors = parse(source).unwrap_err();
+        assert_eq!(errors.len(), 2);
+        for (error, (path, row)) in errors.iter().zip([("text.summary", 4), ("text.badge", 6)]) {
+            assert_eq!(error.code, Code::ThemeSchema);
+            assert_eq!(
+                error.primary.as_ref().unwrap().span.start,
+                LineColumn::new(row, 7)
+            );
+            assert!(error.notes.contains(&format!("at `{path}` in the theme")));
+        }
     }
 
     #[test]
