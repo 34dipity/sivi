@@ -3,7 +3,10 @@
   "title": "sivi theme, schema 1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "theme", "page", "typography", "text", "inline", "lists", "code", "tables", "quotes", "masters"],
+  "required": ["schema"],
+  "if": { "required": ["extends"] },
+  "then": { "propertyNames": { "enum": ["schema", "extends", "palette", "colors"] } },
+  "else": { "required": ["theme", "page", "typography", "text", "inline", "lists", "code", "tables", "quotes", "masters"] },
   "definitions": {
     "font": {
       "oneOf": [
@@ -172,6 +175,7 @@
   },
   "properties": {
     "schema": { "type": "integer", "const": 1 },
+    "extends": { "type": "string", "enum": ["plain", "blank", "editorial", "studio"] },
     "theme": {
       "type": "object",
       "additionalProperties": false,
@@ -190,6 +194,7 @@
     },
     "colors": {
       "type": "object",
+      "propertyNames": { "$ref": "#/definitions/styleName" },
       "additionalProperties": { "$ref": "#/definitions/color" }
     },
     "palette": {
