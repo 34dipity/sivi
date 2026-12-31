@@ -715,12 +715,12 @@ fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
     let text = &schema["then"]["properties"]["text"];
     let without_default = &schema["then"]["else"]["properties"]["text"];
     for parent in sivi_theme::BUILTINS {
-        let mut names = json!({});
+        let mut styles = json!({});
         for (name, _) in sivi_theme::parse(parent.text).unwrap().text {
-            names[name.as_str()] = json!(true);
+            styles[name.as_str()] = json!(true);
         }
-        assert_eq!(text["properties"], names, "{}", parent.name);
-        assert_eq!(without_default["properties"], names, "{}", parent.name);
+        assert_eq!(text["properties"], styles, "{}", parent.name);
+        assert_eq!(without_default["properties"], styles, "{}", parent.name);
     }
     assert_eq!(
         text["additionalProperties"]["$ref"],
@@ -736,7 +736,7 @@ fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
     );
     assert!(schema["definitions"]["textStyle"].get("required").is_none());
     let child = include_str!("../../../fuzz/corpus/theme_toml/inherited-style.toml");
-    assert!(sivi_theme::parse(child).is_ok());
+    sivi_theme::parse(child).unwrap();
     assert!(
         schema["else"]["required"]
             .as_array()
