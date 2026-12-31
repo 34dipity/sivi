@@ -709,8 +709,28 @@ fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
             "palette",
             "colors",
             "typography",
-            "text"
+            "text",
+            "masters"
         ])
+    );
+    let fields = &schema["definitions"]["slot"]["properties"];
+    let overrides = &schema["definitions"]["slotPatch"]["properties"];
+    let field_names = |object: &Value| {
+        object
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(field_names(overrides), field_names(fields));
+    assert_eq!(
+        schema["then"]["properties"]["masters"]["additionalProperties"]["anyOf"][1]["$ref"],
+        json!("#/definitions/masterPatch")
+    );
+    assert_eq!(
+        schema["else"]["properties"]["masters"]["additionalProperties"]["$ref"],
+        json!("#/definitions/master")
     );
     let text = &schema["then"]["properties"]["text"];
     let without_default = &schema["then"]["else"]["properties"]["text"];
