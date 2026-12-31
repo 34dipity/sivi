@@ -37,18 +37,52 @@ impl LineStarts {
     }
 }
 
+struct Declaration<'src> {
+    path: String,
+    key: Range<usize>,
+    value: &'src Spanned<DeValue<'src>>,
+}
+
 pub(crate) struct Locations<'src> {
+    declaration: Option<Declaration<'src>>,
     pub(crate) lines: &'src LineStarts,
     table: &'src DeTable<'src>,
 }
 
 impl<'src> Locations<'src> {
     pub(crate) const fn new(lines: &'src LineStarts, table: &'src DeTable<'src>) -> Self {
-        Self { lines, table }
+        Self {
+            lines,
+            table,
+            declaration: None,
+        }
+    }
+
+    /// Look up the literal name before interpreting any dots or brackets in field paths.
+    pub(crate) fn named(&self, parent: &str, name: &str) -> Option<Self> {
+        let entries = self.value(parent)?.get_ref().as_table()?;
+        let (key, value) = entries.get_key_value(name)?;
+        Some(Self {
+            lines: self.lines,
+            table: self.table,
+            declaration: Some(Declaration {
+                path: format!("{parent}.{name}"),
+                key: key.span(),
+                value,
+            }),
+        })
     }
 
     pub(crate) fn value(&self, path: &str) -> Option<&'src Spanned<DeValue<'src>>> {
-        let mut table = self.table;
+        let (mut table, path) = if let Some(item) = &self.declaration {
+            let suffix = path.strip_prefix(&item.path)?;
+            if suffix.is_empty() {
+                return Some(item.value);
+            }
+            (item.value.get_ref().as_table()?, suffix.strip_prefix('.')?)
+        } else {
+            (self.table, path)
+        };
         let mut fields = path.split('.').peekable();
         while let Some(field) = fields.next() {
             let value = if let Some((name, suffix)) = field.split_once('[') {
@@ -66,7 +100,10 @@ impl<'src> Locations<'src> {
     }
 
     pub(crate) fn locate(&self, path: &str, diagnostic: Diagnostic) -> Diagnostic {
-        self.lines
-            .locate(diagnostic, self.value(path).map(Spanned::span))
+        let range = match &self.declaration {
+            Some(item) if path == item.path => Some(item.key.clone()),
+            _ => self.value(path).map(Spanned::span),
+        };
+        self.lines.locate(diagnostic, range)
     }
 }

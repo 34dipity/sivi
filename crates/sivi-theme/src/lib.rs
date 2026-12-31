@@ -938,4 +938,26 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_quoted_slot_name_does_not_alias_another_slots_text_setting() {
+        let (head, slot) = SMALL.split_once("[masters.only.slots.body]").unwrap();
+        let body = format!(
+            "[masters.only.slots.body]{}",
+            slot.replace("\"body\"", "\"gone\"")
+        );
+        let quoted = format!("[masters.only.slots.\"body.text\"]{slot}");
+        for (text, positions) in [
+            (format!("{head}{body}{quoted}"), [(63, 8, 13), (64, 21, 31)]),
+            (format!("{head}{quoted}{body}"), [(59, 21, 31), (68, 8, 13)]),
+        ] {
+            let errors = parse(&text).unwrap_err();
+            assert_eq!(errors.len(), 2);
+            for (error, (line, first, last)) in errors.iter().zip(positions) {
+                let span = error.primary.as_ref().map(|label| label.span);
+                assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+                assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+            }
+        }
+    }
 }

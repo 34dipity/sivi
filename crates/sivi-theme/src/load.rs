@@ -81,6 +81,16 @@ struct Loader<'src> {
 }
 
 impl Loader<'_> {
+    fn named<T>(&mut self, parent: &str, name: &str, read: impl FnOnce(&mut Self) -> T) -> T {
+        let previous = self.locations.take();
+        self.locations = previous
+            .as_ref()
+            .and_then(|source| source.named(parent, name));
+        let result = read(self);
+        self.locations = previous;
+        result
+    }
+
     fn section<T: DeserializeOwned>(
         &mut self,
         path: &str,
@@ -1378,11 +1388,14 @@ fn master(loader: &mut Loader<'_>, name: &str, raw: &toml::Value) -> Option<Mast
     let master_name = loader.identifier(&path, name);
     let section: MasterSection = loader.section(&path, raw, "master")?;
     let mut slots = Vec::new();
+    let slots_path = format!("{path}.slots");
     for (slot_name, slot_value) in &section.slots {
-        let slot_path = format!("{path}.slots.{slot_name}");
-        if let Some(slot_section) = loader.section(&slot_path, slot_value, "slot")
-            && let Some(found) = slot(loader, &slot_path, slot_name, &slot_section)
-        {
+        let read = loader.named(&slots_path, slot_name, |loader| {
+            let slot_path = format!("{slots_path}.{slot_name}");
+            let slot_section = loader.section(&slot_path, slot_value, "slot")?;
+            slot(loader, &slot_path, slot_name, &slot_section)
+        });
+        if let Some(found) = read {
             slots.push(found);
         }
     }
@@ -1581,7 +1594,7 @@ fn text_styles(
 fn masters(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<Master> {
     let mut masters = Vec::new();
     for (name, raw) in &file.masters {
-        if let Some(found) = master(loader, name, raw) {
+        if let Some(found) = loader.named("masters", name, |loader| master(loader, name, raw)) {
             masters.push(found);
         }
     }
