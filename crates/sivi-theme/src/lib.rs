@@ -1402,6 +1402,52 @@ region = { x = "180pt", y = "120pt", width = "420pt", height = "80pt" }
     }
 
     #[test]
+    fn a_child_can_see_both_sources_of_a_binding_conflict() {
+        use sivi_core::span::Source;
+        for (slot, setting, other) in [
+            (
+                "title.slots.title",
+                r#"binds = "subtitle""#,
+                "title.slots.subtitle.binds",
+            ),
+            (
+                "title.slots.subtitle",
+                r#"binds = "title""#,
+                "title.slots.title.binds",
+            ),
+            (
+                "comparison.slots.left",
+                r#"binds = "flow""#,
+                "comparison.slots.left.section",
+            ),
+            (
+                "comparison.slots.left",
+                r#"section = "none""#,
+                "comparison.slots.left.binds",
+            ),
+            (
+                "image-full.slots.backdrop",
+                "max_blocks = 2",
+                "image-full.slots.backdrop.layer",
+            ),
+        ] {
+            let child = format!("schema = 1\nextends = \"plain\"\n[masters.{slot}]\n{setting}\n");
+            let errors = parse(&child).unwrap_err();
+            let code = if slot.starts_with("comparison.") {
+                Code::ThemeValue
+            } else {
+                Code::BindingConflict
+            };
+            let fault = errors.iter().find(|d| d.code == code).unwrap();
+            let primary = fault.primary.as_ref().unwrap();
+            assert_eq!(primary.span.start.line, 4, "{slot}");
+            let label = &fault.secondary[0];
+            assert_eq!(label.span.source, Source::ParentTheme("plain"));
+            assert_eq!(label.text, format!("masters.{other}"));
+        }
+    }
+
+    #[test]
     fn a_child_overrides_one_color_without_changing_any_other_setting() {
         let accent = "#173e72";
         let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");

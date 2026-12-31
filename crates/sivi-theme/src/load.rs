@@ -954,8 +954,8 @@ fn binding(loader: &mut Loader<'_>, path: &str, section: &SlotSection) -> Option
         ("flow", None) => Some(Binding::Flow),
         ("section", Some(number)) => Some(Binding::Section(number)),
         ("section", None) => {
-            loader.refuse(
-                &format!("{path}.section"),
+            loader.related(
+                &format!("{path}.section"), &format!("{path}.binds"),
                 value(
                     String::from("a section slot names no section number"),
                     "set `section = 1` for the first `##` of the slide, `2` for the second, and so on",
@@ -964,8 +964,9 @@ fn binding(loader: &mut Loader<'_>, path: &str, section: &SlotSection) -> Option
             None
         }
         ("title" | "subtitle" | "flow", Some(_)) => {
-            loader.refuse(
+            loader.related(
                 &format!("{path}.section"),
+                &format!("{path}.binds"),
                 value(
                     String::from("only a section slot carries a section number"),
                     "remove `section`, or set `binds = \"section\"`",
@@ -1100,8 +1101,9 @@ fn backdrop_fault(loader: &mut Loader<'_>, path: &str, slot: &Slot) {
         Some(BackdropFault::Accepts) => ("accepts", "accepts something other than an image alone"),
         Some(BackdropFault::Blocks) => ("max_blocks", "holds other than one block"),
     };
-    loader.refuse(
+    loader.related(
         &format!("{path}.{key}"),
+        &format!("{path}.layer"),
         conflict(
             format!("the backdrop `{}` {why}", slot.name),
             "a backdrop is a flow slot with `accepts = [\"image\"]` and `max_blocks = 1`",
@@ -1316,14 +1318,24 @@ fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
         Binding::Section(_) | Binding::Flow => false,
     });
     if let Some(slot) = repeated {
-        loader.refuse_at(
-            path,
-            conflict(
-                String::from("two slots bind the same heading"),
-                "keep one `title` slot and one `subtitle` slot per master",
-            ),
-            loader.slot_field(path, slot, "binds"),
+        let fault = conflict(
+            String::from("two slots bind the same heading"),
+            "keep one `title` slot and one `subtitle` slot per master",
         );
+        if loader
+            .locations
+            .as_ref()
+            .is_some_and(|source| source.masters.is_some())
+            && let Some(first) = master.slots.iter().find(|first| first.binds == slot.binds)
+        {
+            loader.related(
+                &format!("{path}.slots.{}.binds", slot.name),
+                &format!("{path}.slots.{}.binds", first.name),
+                fault,
+            );
+        } else {
+            loader.refuse_at(path, fault, loader.slot_field(path, slot, "binds"));
+        }
     }
     let numbers = sections(master);
     if let Some(missing) = theme_rules::missing_section(&numbers) {
