@@ -352,3 +352,38 @@ pub struct DecorSection {
     pub format: Option<String>,
     pub field: Option<String>,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum DecorKind {
+    Rect,
+    Image,
+    PageNumber,
+    Field,
+}
+
+impl DecorSection {
+    pub(super) fn kind(&self) -> Option<DecorKind> {
+        match self.kind.as_str() {
+            "rect" => Some(DecorKind::Rect),
+            "image" => Some(DecorKind::Image),
+            "page_number" => Some(DecorKind::PageNumber),
+            "field" => Some(DecorKind::Field),
+            _ => None,
+        }
+    }
+
+    pub(super) fn misplaced(&self, kind: DecorKind) -> impl Iterator<Item = &'static str> {
+        use DecorKind::{Field, Image, PageNumber, Rect};
+        let text = matches!(kind, Field | PageNumber);
+        [
+            ("color", self.color.is_some() && kind != Rect),
+            ("path", self.path.is_some() && kind != Image),
+            ("text", self.text.is_some() && !text),
+            ("align", self.align.is_some() && !text),
+            ("format", self.format.is_some() && kind != PageNumber),
+            ("field", self.field.is_some() && kind != Field),
+        ]
+        .into_iter()
+        .filter_map(|(key, invalid)| invalid.then_some(key))
+    }
+}

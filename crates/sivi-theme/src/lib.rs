@@ -1763,8 +1763,18 @@ format = '{{n}}'
 field = 'date'
 "
             );
+            let mut valid = Vec::new();
+            let mut extra = Vec::new();
+            for (index, line) in text.lines().enumerate() {
+                let key = line.split_once(" = ").map_or("", |(key, _)| key);
+                if matches!(key, "schema" | "extends" | "region" | "") || expected.contains(&key) {
+                    valid.push(line);
+                } else {
+                    extra.push((index.strict_add(1), key));
+                }
+            }
             let mut rows = Vec::new();
-            super::inspect(&text, Some(&mut rows)).unwrap();
+            super::inspect(&valid.join("\n"), Some(&mut rows)).unwrap();
             let region = rows
                 .iter()
                 .filter(|row| row.path.starts_with("masters.title.decor[0].region."))
@@ -1776,7 +1786,28 @@ field = 'date'
                 .filter(|name| !name.starts_with("region."))
                 .collect::<Vec<_>>();
             assert_eq!(fields, expected, "{kind}");
+            let errors = parse(&text).err().unwrap_or_default();
+            assert_eq!(errors.len(), extra.len(), "{kind}");
+            for (error, (line, key)) in errors.iter().zip(extra) {
+                assert_eq!(error.code, Code::ThemeSchema);
+                let span = error.primary.as_ref().unwrap().span;
+                assert_eq!(span.start, LineColumn::new(line, 1));
+                assert_eq!(span.end, LineColumn::new(line, key.len()));
+                assert!(error.message.contains(key));
+            }
         }
+    }
+
+    #[test]
+    fn a_misplaced_key_after_unicode_text_has_byte_columns() {
+        let row = "decor = [{ kind='page_number', text='meta', format='海 {n}', field='date', region={ x='1pt', y='1pt', width='20pt', height='12pt' } }]";
+        let theme = format!("schema=1\r\nextends='plain'\r\n[masters.title]\r\n{row}\r\n");
+        let errors = parse(&theme).err().unwrap_or_default();
+        assert_eq!(errors.len(), 1);
+        let span = errors[0].primary.as_ref().unwrap().span;
+        let at = row.find("field").unwrap();
+        assert_eq!(span.start, LineColumn::new(4, at.strict_add(1)));
+        assert_eq!(span.end, LineColumn::new(4, at.strict_add("field".len())));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The theme file read into the model, with every refused value named by its path in the file.
 
 use crate::Locations;
+use crate::schema::DecorKind;
 use crate::schema::{
     CodeSection, DecorSection, FontSection, FontSpec, ImageSection, InlineSection, ListsSection,
     MarkSection, MarkerSection, MasterSection, PaletteSection, QuotesSection, RegionSection,
@@ -1226,10 +1227,26 @@ fn decor_field(loader: &mut Loader<'_>, path: &str, field: Option<&String>) -> O
     found
 }
 
+fn decor_kind(loader: &mut Loader<'_>, path: &str, section: &DecorSection) -> Option<DecorKind> {
+    let kind = section.kind()?;
+    for key in section.misplaced(kind) {
+        let name = &section.kind;
+        let fault = Fault {
+            code: Code::ThemeSchema,
+            message: format!("decorations of kind `{name}` have no `{key}` setting"),
+            help: "remove the setting or change the decoration kind",
+        };
+        let field = format!("{path}.{key}");
+        loader.named(path, key, |reader| reader.bad_name(&field, fault));
+    }
+    Some(kind)
+}
+
 fn decor(loader: &mut Loader<'_>, path: &str, section: &DecorSection) -> Option<Decor> {
+    let kind = decor_kind(loader, path, section);
     let region = loader.region(&format!("{path}.region"), &section.region)?;
-    match section.kind.as_str() {
-        "rect" => {
+    match kind {
+        Some(DecorKind::Rect) => {
             if section.color.is_none() {
                 loader.refuse(
                     &format!("{path}.color"),
@@ -1248,7 +1265,7 @@ fn decor(loader: &mut Loader<'_>, path: &str, section: &DecorSection) -> Option<
                 color: color?,
             })
         }
-        "image" => {
+        Some(DecorKind::Image) => {
             let path_text = section.path.as_deref().unwrap_or_default();
             let file =
                 loader.relative_path(&format!("{path}.path"), path_text, &ir::IMAGE_EXTENSIONS);
@@ -1257,7 +1274,7 @@ fn decor(loader: &mut Loader<'_>, path: &str, section: &DecorSection) -> Option<
                 path: file?,
             })
         }
-        "page_number" => {
+        Some(DecorKind::PageNumber) => {
             let format = section
                 .format
                 .clone()
@@ -1280,7 +1297,7 @@ fn decor(loader: &mut Loader<'_>, path: &str, section: &DecorSection) -> Option<
                 format,
             })
         }
-        "field" => {
+        Some(DecorKind::Field) => {
             let field = decor_field(loader, path, section.field.as_ref());
             let (text, align) = decor_text(loader, path, section)?;
             Some(Decor::Field {
@@ -1290,7 +1307,8 @@ fn decor(loader: &mut Loader<'_>, path: &str, section: &DecorSection) -> Option<
                 field: field?,
             })
         }
-        other => {
+        None => {
+            let other = &section.kind;
             loader.refuse(
                 &format!("{path}.kind"),
                 value(
