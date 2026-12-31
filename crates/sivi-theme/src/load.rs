@@ -122,6 +122,12 @@ impl Loader<'_> {
         }
     }
 
+    fn has_parent(&self) -> bool {
+        self.locations
+            .as_ref()
+            .is_some_and(|source| source.masters.is_some())
+    }
+
     fn related(&mut self, path: &str, other: &str, fault: Fault) {
         if let Some(source) = &self.locations
             && source.masters.is_some()
@@ -1362,10 +1368,7 @@ fn heading_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
             String::from("two slots bind the same heading"),
             "keep one `title` slot and one `subtitle` slot per master",
         );
-        if loader
-            .locations
-            .as_ref()
-            .is_some_and(|source| source.masters.is_some())
+        if loader.has_parent()
             && let Some(first) = master.slots.iter().find(|first| first.binds == slot.binds)
         {
             loader.related(
@@ -1512,9 +1515,14 @@ fn ambiguity_fault(loader: &mut Loader<'_>, masters: &[Master]) {
                     ),
                     "make a slot differ in what it binds, accepts, requires, holds, or where it lies, or merge the masters",
                 );
-                loader.named("masters", other.name.as_str(), |reader| {
-                    reader.bad_name(&format!("masters.{}", other.name), fault);
-                });
+                let path = format!("masters.{}", other.name);
+                if loader.has_parent() {
+                    loader.related(&path, &format!("masters.{}", master.name), fault);
+                } else {
+                    loader.named("masters", other.name.as_str(), |reader| {
+                        reader.bad_name(&path, fault);
+                    });
+                }
             }
         }
     }

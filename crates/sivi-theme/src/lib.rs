@@ -1614,6 +1614,29 @@ text = "body""#,
     }
 
     #[test]
+    fn a_copy_of_an_inherited_master_cites_both_declarations() {
+        use sivi_core::span::Source;
+        let start = PLAIN.find("[masters.section.slots.title]").unwrap();
+        let end = PLAIN.find("[masters.bullets.slots.title]").unwrap();
+        let copy = PLAIN
+            .get(start..end)
+            .unwrap()
+            .replace("masters.section.", "masters.dupe.");
+        let child = format!("schema = 1\nextends = \"plain\"\n{copy}");
+        let errors = parse(&child).unwrap_err();
+        let fault = errors
+            .iter()
+            .find(|d| d.code == Code::BindingConflict)
+            .unwrap();
+        assert_eq!(fault.primary.as_ref().unwrap().span.start.line, 3);
+        assert_eq!(fault.secondary.len(), 1);
+        let other = &fault.secondary[0];
+        assert_eq!(other.text, "masters.section");
+        assert_eq!(other.span.source, Source::ParentTheme("plain"));
+        assert_eq!(other.span.start.line, 184);
+    }
+
+    #[test]
     fn a_child_overrides_one_color_without_changing_any_other_setting() {
         let accent = "#173e72";
         let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");
