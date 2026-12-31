@@ -960,4 +960,19 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn style_and_color_keys_are_distinct_from_their_values() {
+        let text = SMALL
+            .replace("[colors]", "[colors]\n\"tone.a\" = \"invalid\"")
+            .replace("[text.body]", "[text.\"body.z\"]\nfont = \"東京\"\nsize = \"bad\"\nweight = 400\ncolor = \"ink\"\nline_height = 1.4\n\n[text.body]");
+        let errors = parse(&text).unwrap_err();
+        let expected = [(12, 1, 8), (12, 12, 20), (20, 7, 14), (22, 8, 12)];
+        assert_eq!(errors.len(), expected.len());
+        for (error, (line, first, last)) in errors.iter().zip(expected) {
+            let span = error.primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+        }
+    }
 }

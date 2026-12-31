@@ -27,6 +27,7 @@ use sivi_core::theme::{
     Weight,
 };
 use sivi_core::theme_rules::{self, BackdropFault, FollowsFault};
+use std::ops::Range;
 
 /// The file extensions a font file may carry.
 pub const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
@@ -124,11 +125,22 @@ impl Loader<'_> {
     }
 
     fn refuse(&mut self, path: &str, fault: Fault) {
+        self.refuse_at(path, fault, None);
+    }
+
+    fn bad_name(&mut self, path: &str, fault: Fault) {
+        let key = self.locations.as_ref().and_then(|source| source.key(path));
+        self.refuse_at(path, fault, key);
+    }
+
+    fn refuse_at(&mut self, path: &str, fault: Fault, range: Option<Range<usize>>) {
         let mut diagnostic = Diagnostic::new(fault.code, fault.message)
             .note(format!("at `{path}` in the theme"))
             .help(String::from(fault.help));
         if let Some(locations) = &self.locations {
-            diagnostic = locations.locate(path, diagnostic);
+            diagnostic = locations
+                .lines
+                .locate(diagnostic, range.or_else(|| locations.range(path)));
         }
         self.diagnostics.push(diagnostic);
     }
@@ -137,7 +149,7 @@ impl Loader<'_> {
         match StyleName::new(text) {
             Ok(name) => Some(name),
             Err(_invalid) => {
-                self.refuse(
+                self.bad_name(
                     path,
                     value(
                         format!("`{text}` is not a style name"),
@@ -196,7 +208,7 @@ impl Loader<'_> {
         match Identifier::new(text) {
             Ok(name) => Some(name),
             Err(_invalid) => {
-                self.refuse(
+                self.bad_name(
                     path,
                     value(format!("`{text}` is not an identifier"), IDENTIFIER_HELP),
                 );
@@ -1447,8 +1459,9 @@ fn colors(loader: &mut Loader<'_>, file: &ThemeFile) -> Vec<(StyleName, Color)> 
     let mut colors = Vec::new();
     for (name, text) in &file.colors {
         let path = format!("colors.{name}");
-        let named = loader.style_name(&path, name);
-        let color = loader.color(&path, text);
+        let (named, color) = loader.named("colors", name, |reader| {
+            (reader.style_name(&path, name), reader.color(&path, text))
+        });
         if let (Some(named), Some(color)) = (named, color) {
             colors.push((named, color));
         }
@@ -1570,8 +1583,12 @@ fn text_styles(
     let mut styles = Vec::new();
     for (name, section) in &file.text {
         let path = format!("text.{name}");
-        let named = loader.style_name(&path, name);
-        let style = text_style(loader, &path, section);
+        let (named, style) = loader.named("text", name, |reader| {
+            (
+                reader.style_name(&path, name),
+                text_style(reader, &path, section),
+            )
+        });
         if let (Some(named), Some(style)) = (named, style) {
             if let Some(min_size) = min_size
                 && style.size < min_size

@@ -99,11 +99,12 @@ impl<'src> Locations<'src> {
         None
     }
 
-    pub(crate) fn locate(&self, path: &str, diagnostic: Diagnostic) -> Diagnostic {
-        let range = match &self.declaration {
-            Some(item) if path == item.path => Some(item.key.clone()),
-            _ => self.value(path).map(Spanned::span),
-        };
-        self.lines.locate(diagnostic, range)
+    pub(crate) fn key(&self, path: &str) -> Option<Range<usize>> {
+        let item = self.declaration.as_ref()?;
+        (path == item.path).then(|| item.key.clone())
+    }
+
+    pub(crate) fn range(&self, path: &str) -> Option<Range<usize>> {
+        self.value(path).map(Spanned::span)
     }
 }
