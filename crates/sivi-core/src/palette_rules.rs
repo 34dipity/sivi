@@ -652,8 +652,12 @@ mod proofs {
         count
     }
 
+    pub(super) const fn one_family_across_zero(hues: [u16; 3], count: usize) -> bool {
+        count == 1 && spans_zero(hues)
+    }
+
     /// Three scalar comparisons keep the witness within the scan bound for three hues.
-    pub(super) fn spans_zero([last, zero, end]: [u16; 3]) -> bool {
+    pub(super) const fn spans_zero([last, zero, end]: [u16; 3]) -> bool {
         last == 3599 && zero == 0 && end == 299
     }
 
@@ -688,7 +692,10 @@ mod proofs {
         let count = spec_families(hues);
         kani::cover!(count == 3, "three families");
         kani::cover!(count == 1, "one family");
-        kani::cover!(spans_zero(hues), "one family across zero at both endpoints");
+        kani::cover!(
+            one_family_across_zero(hues, count),
+            "one family across zero at both endpoints"
+        );
     }
 }
 
@@ -1160,9 +1167,13 @@ mod tests {
     fn the_cover_witness_reaches_both_ends_of_an_arc_across_zero() {
         let witness = [3599, 0, 299];
         assert!(super::proofs::spans_zero(witness));
-        assert_eq!(spec_families(witness), 1);
+        let count = spec_families(witness);
+        assert!(super::proofs::one_family_across_zero(witness, count));
+        for wrong in [0, 2, 3] {
+            assert!(!super::proofs::one_family_across_zero(witness, wrong));
+        }
         for other in [[3598, 0, 299], [3599, 1, 299], [3599, 0, 300]] {
-            assert!(!super::proofs::spans_zero(other));
+            assert!(!super::proofs::one_family_across_zero(other, 1));
         }
     }
 }
