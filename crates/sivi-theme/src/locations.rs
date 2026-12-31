@@ -38,7 +38,7 @@ impl LineStarts {
 }
 
 pub(crate) struct Locations<'src> {
-    lines: &'src LineStarts,
+    pub(crate) lines: &'src LineStarts,
     table: &'src DeTable<'src>,
 }
 
@@ -47,7 +47,7 @@ impl<'src> Locations<'src> {
         Self { lines, table }
     }
 
-    fn value(&self, path: &str) -> Option<&'src Spanned<DeValue<'src>>> {
+    pub(crate) fn value(&self, path: &str) -> Option<&'src Spanned<DeValue<'src>>> {
         let mut table = self.table;
         let mut fields = path.split('.').peekable();
         while let Some(field) = fields.next() {

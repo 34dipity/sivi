@@ -919,4 +919,23 @@ mod tests {
             assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
         }
     }
+
+    #[test]
+    fn independent_slot_and_master_schema_errors_keep_their_source_order() {
+        let source = format!(
+            "{SMALL}max_items = 1\n[masters.only.slots.second]\nbinds = 4\n[masters.other]\nslots = 0\n"
+        );
+        for text in [source.clone(), source.replace('\n', "\r\n")] {
+            let errors = parse(&text).unwrap_err();
+            assert_eq!(errors.len(), 3);
+            for (error, (line, first, last)) in
+                errors.iter().zip([(64, 1, 9), (66, 9, 9), (68, 9, 9)])
+            {
+                assert_eq!(error.code, Code::ThemeSchema);
+                let span = error.primary.as_ref().map(|label| label.span);
+                assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+                assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+            }
+        }
+    }
 }

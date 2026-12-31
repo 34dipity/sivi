@@ -8,6 +8,7 @@ use crate::schema::{
     TypographySection, UnderlineSection, UnderlineSpec,
 };
 use crate::units::{self, Unit};
+use serde::de::{DeserializeOwned, IntoDeserializer};
 use sivi_core::diagnostic::{Code, Diagnostic};
 use sivi_core::geometry_rules::{self, GeometryError};
 use sivi_core::ir::{self, BlockKind};
@@ -80,6 +81,38 @@ struct Loader<'src> {
 }
 
 impl Loader<'_> {
+    fn section<T: DeserializeOwned>(
+        &mut self,
+        path: &str,
+        raw: &toml::Value,
+        kind: &str,
+    ) -> Option<T> {
+        let decoded = match self
+            .locations
+            .as_ref()
+            .and_then(|source| source.value(path))
+        {
+            Some(value) => T::deserialize(value.clone().into_deserializer()),
+            None => raw.clone().try_into(),
+        };
+        match decoded {
+            Ok(section) => Some(section),
+            Err(error) => {
+                let mut diagnostic = Diagnostic::new(
+                    Code::ThemeSchema,
+                    format!("the {kind} does not fit the schema: {}", error.message()),
+                )
+                .note(format!("at `{path}` in the theme"))
+                .help(format!("see the theme format for the keys of a {kind}"));
+                if let Some(source) = &self.locations {
+                    diagnostic = source.lines.locate(diagnostic, error.span());
+                }
+                self.diagnostics.push(diagnostic);
+                None
+            }
+        }
+    }
+
     fn refuse(&mut self, path: &str, fault: Fault) {
         let mut diagnostic = Diagnostic::new(fault.code, fault.message)
             .note(format!("at `{path}` in the theme"))
@@ -1343,38 +1376,13 @@ fn ambiguity_fault(loader: &mut Loader<'_>, masters: &[Master]) {
 fn master(loader: &mut Loader<'_>, name: &str, raw: &toml::Value) -> Option<Master> {
     let path = format!("masters.{name}");
     let master_name = loader.identifier(&path, name);
-    let section: MasterSection = match raw.clone().try_into() {
-        Ok(read) => read,
-        Err(error) => {
-            loader.refuse(
-                &path,
-                Fault {
-                    code: Code::ThemeSchema,
-                    message: format!("the master does not fit the schema: {}", error.message()),
-                    help: "see the theme format for the keys of a master",
-                },
-            );
-            return None;
-        }
-    };
+    let section: MasterSection = loader.section(&path, raw, "master")?;
     let mut slots = Vec::new();
     for (slot_name, slot_value) in &section.slots {
         let slot_path = format!("{path}.slots.{slot_name}");
-        let slot_section: SlotSection = match slot_value.clone().try_into() {
-            Ok(read) => read,
-            Err(error) => {
-                loader.refuse(
-                    &slot_path,
-                    Fault {
-                        code: Code::ThemeSchema,
-                        message: format!("the slot does not fit the schema: {}", error.message()),
-                        help: "see the theme format for the keys of a slot",
-                    },
-                );
-                continue;
-            }
-        };
-        if let Some(found) = slot(loader, &slot_path, slot_name, &slot_section) {
+        if let Some(slot_section) = loader.section(&slot_path, slot_value, "slot")
+            && let Some(found) = slot(loader, &slot_path, slot_name, &slot_section)
+        {
             slots.push(found);
         }
     }
