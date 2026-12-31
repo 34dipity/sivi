@@ -51,7 +51,7 @@ impl PrintedRaster {
                 ),
             )
             .note(format!(
-                "the image is {} × {} pixels, shown {width} wide",
+                "the image is {} × {} pixels, shown {width:#} wide",
                 pixels.width, pixels.height
             ))
             .help(String::from(
@@ -547,7 +547,7 @@ impl<'a> Reporter<'a> {
                 && slot.region.size.height >= required
             {
                 found.push(format!(
-                    "try master `{}` with slot `{}` ({} high){destination}",
+                    "try master `{}` with slot `{}` ({:#} high){destination}",
                     master.name, slot.name, slot.region.size.height
                 ));
             }
@@ -567,7 +567,7 @@ impl<'a> Reporter<'a> {
         let mut diagnostic = Diagnostic::new(
             Code::VerticalOverflow,
             format!(
-                "content bound to slot `{}` is {by} taller than its region",
+                "content bound to slot `{}` is {by:#} taller than its region",
                 site.slot.name
             ),
         )
@@ -579,7 +579,7 @@ impl<'a> Reporter<'a> {
             diagnostic = diagnostic.also_at(last, String::from("and ends here"));
         }
         diagnostic = diagnostic.note(format!(
-            "region {} × {} at ({}, {}); content needs {required}",
+            "region {:#} × {:#} at ({:#}, {:#}); content needs {required:#}",
             bounds.size.width, bounds.size.height, bounds.origin.x, bounds.origin.y
         ));
         let blocks = site.region.blocks().len();
@@ -628,7 +628,7 @@ impl<'a> Reporter<'a> {
         let mut diagnostic = Diagnostic::new(
             Code::HorizontalOverflow,
             format!(
-                "a code line in slot `{}` is {by} wider than the space between the insets",
+                "a code line in slot `{}` is {by:#} wider than the space between the insets",
                 site.slot.name
             ),
         )
@@ -647,7 +647,7 @@ impl<'a> Reporter<'a> {
         if let Some((line, width)) = lines.max_by_key(|(_, width)| *width) {
             let room = self.theme.code.spacing().room(site.bounds.size.width);
             diagnostic = diagnostic.note(format!(
-                "line {} of the block needs {width} and has {room} available",
+                "line {} of the block needs {width:#} and has {room:#} available",
                 line.saturating_add(1)
             ));
         }
@@ -759,7 +759,7 @@ impl<'a> Reporter<'a> {
                 .block(part)
                 .map_or_else(|| site.first_span(), |block| block.span);
             let message = format!(
-                "a letter extends {by} past the {edge} of slot `{}`",
+                "a letter extends {by:#} past the {edge} of slot `{}`",
                 site.slot.name
             );
             self.diagnostics.push(
@@ -1675,12 +1675,12 @@ mod tests {
         assert_eq!(overflow.code, Code::VerticalOverflow);
         assert_eq!(
             overflow.message,
-            "content bound to slot `body` is 82.800pt taller than its region"
+            "content bound to slot `body` is 82.8pt taller than its region"
         );
         assert_eq!(overflow.primary.as_ref().unwrap().span, Span::line(1, 1));
         assert_eq!(overflow.secondary[0].span, Span::line(5, 1));
         assert!(
-            overflow.notes[0].contains("content needs 182.800pt"),
+            overflow.notes[0].contains("content needs 182.8pt"),
             "{:?}",
             overflow.notes
         );
@@ -1702,7 +1702,7 @@ mod tests {
             overflow
                 .helps
                 .iter()
-                .any(|help| help == "try master `wide` with slot `body` (540.000pt high)"),
+                .any(|help| help == "try master `wide` with slot `body` (540pt high)"),
             "{:?}",
             overflow.helps
         );
@@ -1845,7 +1845,7 @@ mod tests {
         assert_eq!(found[0].code, Code::HorizontalOverflow);
         assert_eq!(
             found[0].notes[0],
-            "line 3 of the block needs 510.000pt and has 400.000pt available"
+            "line 3 of the block needs 510pt and has 400pt available"
         );
     }
 
@@ -1885,13 +1885,13 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].code, Code::HorizontalOverflow);
         assert!(
-            found[0].message.contains("400.000pt wider"),
+            found[0].message.contains("400pt wider"),
             "{}",
             found[0].message
         );
         assert_eq!(
             found[0].notes[0],
-            "line 2 of the block needs 800.000pt and has 400.000pt available"
+            "line 2 of the block needs 800pt and has 400pt available"
         );
     }
 

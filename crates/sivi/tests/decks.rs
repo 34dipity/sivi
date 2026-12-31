@@ -63,7 +63,7 @@ fn a_trailing_blank_code_line_takes_the_same_space_as_a_printed_line() {
             assert_eq!(error.is_some(), count == 12, "{count} before {last:?}");
             assert_eq!(outcome.product.is_some(), count == 11);
             if let Some(diagnostic) = error {
-                assert!(diagnostic.message.contains("9.600pt"), "{diagnostic:?}");
+                assert!(diagnostic.message.contains("9.6pt"), "{diagnostic:?}");
             }
         }
     }
@@ -72,10 +72,10 @@ fn a_trailing_blank_code_line_takes_the_same_space_as_a_printed_line() {
 #[test]
 fn inline_code_keeps_the_block_gap_and_the_list_gap() {
     for (body, by) in [
-        ("`mono`\n\n".repeat(12), "6.400pt"),
-        ("Text `mono` and 国\n\n".repeat(12), "6.400pt"),
-        ("- `mono`\n".repeat(13), "16.000pt"),
-        ("- Text `mono` and 国\n".repeat(13), "16.000pt"),
+        ("`mono`\n\n".repeat(12), "6.4pt"),
+        ("Text `mono` and 国\n\n".repeat(12), "6.4pt"),
+        ("- `mono`\n".repeat(13), "16pt"),
+        ("- Text `mono` and 国\n".repeat(13), "16pt"),
     ] {
         let result = check_flow("blank", &body).unwrap();
         let message = format!("content bound to slot `body` is {by} taller than its region");
@@ -164,7 +164,7 @@ fn a_letter_must_cross_the_sample_and_the_slot_on_the_same_side() {
     let source = "---\ndefault_master: title\ntitle: Ink\nlang: ja\n---\n# ḑ\n\n---\n# Ç\n\n---\n# Ǻ\n\n---\n# Å\n\n---\n# ÉÅÇgj国\n";
     for (align, expected) in [
         ("middle", None),
-        ("bottom", Some((1, "bottom", "8.400pt"))),
+        ("bottom", Some((1, "bottom", "8.4pt"))),
         ("top", Some((3, "top", "11.872pt"))),
     ] {
         let theme =
@@ -263,18 +263,18 @@ fn pictures_share_space_on_either_side_of_a_caption() {
     for (body, width, order) in [
         (
             format!("{day}\n\nOne line."),
-            "803.200pt",
+            "803.2pt",
             ["Figure", "P"].as_slice(),
         ),
-        (format!("One line.\n\n{day}"), "803.200pt", &["P", "Figure"]),
+        (format!("One line.\n\n{day}"), "803.2pt", &["P", "Figure"]),
         (
             format!("{day}\n\nOne line.\n\n{night}"),
-            "387.200pt",
+            "387.2pt",
             &["Figure", "P", "Figure"],
         ),
         (
             format!("{day}\n\n{night}"),
-            "425.600pt",
+            "425.6pt",
             &["Figure", "Figure"],
         ),
     ] {
@@ -317,7 +317,7 @@ fn a_split_keeps_each_picture_whole_at_the_limit_of_the_reserve() {
         if let Some(count) = moving {
             let error = other.next().unwrap();
             assert_eq!(error.code, Code::VerticalOverflow);
-            assert!(error.notes[0].ends_with("content needs 100.800pt"));
+            assert!(error.notes[0].ends_with("content needs 100.8pt"));
             assert_eq!(
                 error.helps[0],
                 format!("move the last {count} of the 3 blocks to another slide")
@@ -334,8 +334,8 @@ fn a_reused_raster_reports_both_printed_widths() {
     let full = "---\nmaster: image-full\n---\n![Night](tide.png)";
     let png = include_bytes!("../../../fixtures/decks/warn-low-resolution/assets/coarse.png");
     for (first, second, expected) in [
-        (figure, full, [(1, 10, "552.000pt"), (2, 15, "1080.000pt")]),
-        (full, figure, [(1, 8, "1080.000pt"), (2, 15, "552.000pt")]),
+        (figure, full, [(1, 10, "552pt"), (2, 15, "1080pt")]),
+        (full, figure, [(1, 8, "1080pt"), (2, 15, "552pt")]),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("deck.md");
@@ -563,8 +563,10 @@ fn a_body_that_overflows_is_refused_with_the_measured_excess_and_a_suggestion() 
     );
     assert!(overflow.message.ends_with("pt taller than its region"));
     assert!(
-        overflow.notes.iter().any(|note| note
-            .starts_with("region 840.000pt × 324.000pt at (60.000pt, 156.000pt); content needs ")),
+        overflow
+            .notes
+            .iter()
+            .any(|note| note.starts_with("region 840pt × 324pt at (60pt, 156pt); content needs ")),
         "{:#?}",
         overflow.notes
     );
@@ -689,7 +691,7 @@ fn master_advice_covers_only_the_blocks_that_fit_a_separate_slide() {
     let first = check(&tall);
     let wide = check(&format!("{} {}", "W".repeat(96), "Word ".repeat(90)));
     let fallback = "shorten the content or split the slide";
-    let offer = "try master `blank` with slot `body` (440.000pt high) on a separate slide for the blocks in `body`";
+    let offer = "try master `blank` with slot `body` (440pt high) on a separate slide for the blocks in `body`";
     assert!(advice(&first).iter().any(|help| help == offer));
     assert!(
         wide.diagnostics
@@ -888,7 +890,7 @@ fn a_code_error_counts_blank_lines_and_preserves_tabs_and_internal_spaces() {
     let head = "---\ntheme: plain\ndefault_master: code\ntitle: Lines\nlang: en\n---\n# Lines";
     let tabbed = format!("{}\t  \n\n\t{}\t\n", "x".repeat(75), "w".repeat(72));
     let spaced = format!("\n{}z\t\n\n", "x ".repeat(38));
-    for (text, line, width) in [(tabbed, 3, "820.800"), (spaced, 2, "831.600")] {
+    for (text, line, width) in [(tabbed, 3, "820.8"), (spaced, 2, "831.6")] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("deck.md");
         let mut disk = sivi::publish::Disk::default();
@@ -906,7 +908,7 @@ fn a_code_error_counts_blank_lines_and_preserves_tabs_and_internal_spaces() {
         assert_eq!(error.code, Code::HorizontalOverflow);
         assert_eq!(
             error.notes[0],
-            format!("line {line} of the block needs {width}pt and has 816.000pt available")
+            format!("line {line} of the block needs {width}pt and has 816pt available")
         );
     }
 }
@@ -926,7 +928,7 @@ fn a_code_error_gives_the_measured_line_width_and_the_space_inside_the_padding()
     );
     assert_eq!(
         wide.notes[0],
-        "line 2 of the block needs 1468.800pt and has 816.000pt available"
+        "line 2 of the block needs 1468.8pt and has 816pt available"
     );
 }
 
