@@ -358,10 +358,21 @@ The compiler counts complete blocks even when a picture takes only its reserved 
 
 ## `decor`
 
-Each entry has a `kind` and `region`, with `color` for `rect` or `path` for `image`.
-Use `text` and `align` for `page_number` with `{n}` in `format`, or for `field` with a `field` of `title`, `author`, or `date`.
+Every decoration needs a `kind` and a `region`.
+A `rect` entry also needs a `color`.
+An `image` entry also needs a `path`.
 
-The `align` of a `page_number` or a `field` replaces the `align` of its text style.
+A `page_number` entry needs a text style in `text`.
+You can set `align` and `format`.
+The format defaults to `{n}` and must include `{n}`.
+
+A `field` entry needs a text style in `text` and a `field` of `title`, `author`, or `date`.
+You can also set `align`.
+For page numbers and fields, `align` overrides the style's alignment.
+
+A key for another kind triggers [E0502](../diagnostics.md#e0502).
+For example, remove `path` from a rectangle.
+To draw the picture, add a separate `image` entry.
 
 The PDF structure includes each `field` the first time it appears.
 Later copies, page numbers, and decorative images and shapes are [artifacts](https://typst.app/docs/reference/pdf/artifact/).

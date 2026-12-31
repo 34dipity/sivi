@@ -471,6 +471,63 @@ fn theme_show_matches_theme_check_and_withholds_rejected_settings() {
 }
 
 #[test]
+fn a_decoration_accepts_only_the_fields_for_its_kind() {
+    use serde_json::{Value, json};
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let item = &schema["definitions"]["decor"];
+    let branches = item["oneOf"].as_array();
+    assert_eq!(
+        branches.map(Vec::len),
+        Some(4),
+        "one branch per decoration kind"
+    );
+    let choices = branches.unwrap();
+    assert_eq!(item["type"], "object");
+    for (kind, required, optional) in [
+        ("rect", &["color"][..], &[][..]),
+        ("image", &["path"], &[]),
+        ("page_number", &["text"], &["align", "format"]),
+        ("field", &["text", "field"], &["align"]),
+    ] {
+        let branch = choices
+            .iter()
+            .find(|b| b["properties"]["kind"]["const"] == kind)
+            .unwrap();
+        assert_eq!(branch["additionalProperties"], false);
+        let mut keys = vec!["kind", "region"];
+        keys.extend_from_slice(required);
+        let required_keys = branch["required"].as_array().unwrap();
+        assert_eq!(required_keys.len(), keys.len());
+        assert!(keys.iter().all(|key| required_keys.contains(&json!(key))));
+        keys.extend_from_slice(optional);
+        let properties = branch["properties"].as_object().unwrap();
+        assert_eq!(properties.len(), keys.len());
+        assert!(keys.iter().all(|key| properties.contains_key(*key)));
+        assert_eq!(properties["region"]["$ref"], "#/definitions/region");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let child = "schema=1\nextends='plain'\n[[masters.title.decor]]\nkind='rect'\nregion={x='0pt',y='0pt',width='10pt',height='10pt'}\ncolor='accent'\npath='unused.svg'\n";
+    let file = dir.path().join("theme.toml");
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &file, child.as_bytes()).unwrap();
+    let run = sivi()
+        .args(["theme", "show"])
+        .arg(dir.path())
+        .args(["--format", "json"])
+        .assert()
+        .code(DIAGNOSTIC);
+    let report: Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+    assert_eq!(report["settings"], json!([]));
+    let errors = report["diagnostics"].as_array().unwrap();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0]["code"], "E0502");
+    let span = &errors[0]["spans"][0];
+    assert_eq!(span["start"], json!({"line":7,"column":1}));
+    assert_eq!(span["end"], json!({"line":7,"column":4}));
+}
+
+#[test]
 fn a_theme_error_keeps_the_filename_and_the_original_line() {
     let dir = tempfile::tempdir().unwrap();
     let theme = dir.path().join("theme.toml");
