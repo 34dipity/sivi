@@ -153,20 +153,24 @@ fn layers(table: &Spanned<DeTable<'_>>, lines: &LineStarts) -> Result<Layers, Ve
     }
     let mut missing = Vec::new();
     for (name, patch) in std::mem::take(&mut child.text) {
-        if let Some(style) = patch.resolve(file.text.remove(&name)) {
-            file.text.insert(name, style);
-        } else {
-            let range = source
-                .named("text", &name)
-                .and_then(|s| s.key(&format!("text.{name}")));
-            let problem = Diagnostic::new(
-                Code::ThemeSchema,
-                format!("the parent has no text style named `{name}`"),
-            )
-            .help(String::from(
-                "supply `size`, `weight`, `color`, and `line_height` to define a style",
-            ));
-            missing.push(lines.locate(problem, range));
+        match patch.resolve(file.text.remove(&name)) {
+            Ok(style) => {
+                file.text.insert(name, style);
+            }
+            Err(key) => {
+                let range = source
+                    .named("text", &name)
+                    .and_then(|s| s.key(&format!("text.{name}")));
+                let problem = Diagnostic::new(
+                    Code::ThemeSchema,
+                    format!("the text style `{name}` lacks `{key}`"),
+                )
+                .help(format!(
+                    "set `{key}` under `text.{name}` or use a style from `{}`",
+                    base.name
+                ));
+                missing.push(lines.locate(problem, range));
+            }
         }
     }
     if !missing.is_empty() {
@@ -1369,6 +1373,45 @@ line_height = 1.1
             assert_eq!(secondary.span.source, Source::ParentTheme("plain"));
             assert_eq!(secondary.span.start.line, 35);
         }
+    }
+
+    #[test]
+    fn an_unfamiliar_style_reports_the_missing_property_at_its_name() {
+        use std::fmt::Write as _;
+        let source = "schema = 1\nextends = \"plain\"\n[text.aside]\n";
+        let fields = [
+            ("size", "\"26pt\""),
+            ("color", "\"ink\""),
+            ("line_height", "1.45"),
+            ("weight", "400"),
+        ];
+        let theme = |omit: &str| {
+            let mut text = format!("{source}font = \"BIZ UDPGothic\"\n");
+            for (key, value) in fields {
+                if key != omit {
+                    writeln!(text, "{key} = {value}").unwrap();
+                }
+            }
+            text
+        };
+        for (missing, _) in fields {
+            let errors = parse(&theme(missing)).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let error = &errors[0];
+            assert_eq!(error.code, Code::ThemeSchema);
+            assert_eq!(
+                error.primary.as_ref().unwrap().span.start,
+                LineColumn::new(3, 7)
+            );
+            assert!(error.message.contains(&format!("`{missing}`")));
+        }
+        let accepted = parse(&theme("")).unwrap();
+        assert!(
+            accepted
+                .text
+                .iter()
+                .any(|(name, _)| name.as_str() == "aside")
+        );
     }
 
     #[test]

@@ -35,7 +35,7 @@ pub(crate) struct ChildTextStyle {
 }
 
 impl ChildTextStyle {
-    pub(crate) fn resolve(self, parent: Option<TextSection>) -> Option<TextSection> {
+    pub(crate) fn resolve(self, parent: Option<TextSection>) -> Result<TextSection, &'static str> {
         let mut style = if let Some(base) = parent {
             TextSection {
                 font: self.font.or(base.font),
@@ -48,15 +48,15 @@ impl ChildTextStyle {
         } else {
             TextSection {
                 font: self.font,
-                size: self.size?,
-                weight: self.weight?,
-                color: self.color?,
-                line_height: self.line_height?,
+                size: self.size.ok_or("size")?,
+                weight: self.weight.ok_or("weight")?,
+                color: self.color.ok_or("color")?,
+                line_height: self.line_height.ok_or("line_height")?,
                 align: self.align,
             }
         };
         style.align = style.align.filter(|name| name != "none");
-        Some(style)
+        Ok(style)
     }
 }
 
