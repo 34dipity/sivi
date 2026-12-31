@@ -21,6 +21,7 @@ const METADATA_GUARD: &str = ")]}'";
 const METADATA_FILE: &str = "METADATA.pb";
 /// Where fetched files are kept between runs.
 const CACHE: &str = "target/fonts-cache";
+const COMMIT_DIGITS: usize = 40;
 /// The license directories of google/fonts, each with its license identifier and its license file.
 const LICENSE_DIRECTORIES: [(&str, &str, &str); 3] = [
     ("ofl", "OFL-1.1", "OFL.txt"),
@@ -154,11 +155,15 @@ pub(crate) struct Fetcher {
 }
 
 impl Fetcher {
-    pub(crate) fn new(root: &Path, cache: &str) -> Self {
-        Self {
+    pub(crate) fn new(root: &Path, cache: &str, commit: &str) -> Result<Self> {
+        ensure!(
+            commit.len() == COMMIT_DIGITS && commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "the pinned commit must have {COMMIT_DIGITS} hexadecimal digits"
+        );
+        Ok(Self {
             agent: raw::agent(),
-            cache: root.join(cache),
-        }
+            cache: root.join(cache).join(commit),
+        })
     }
 
     /// The bytes at `url`, from the cache under `name` when present, or `None` when the server has no such file.
@@ -167,6 +172,14 @@ impl Fetcher {
         if fs::is_file(&cached)? {
             return Ok(Some(fs::read(&cached)?));
         }
+        let Some(bytes) = self.download(url)? else {
+            return Ok(None);
+        };
+        fs::write(&cached, &bytes)?;
+        Ok(Some(bytes))
+    }
+
+    fn download(&self, url: &str) -> Result<Option<Vec<u8>>> {
         let mut response = match self.agent.get(url).call() {
             Ok(response) => response,
             Err(ureq::Error::StatusCode(NOT_FOUND)) => return Ok(None),
@@ -178,14 +191,13 @@ impl Fetcher {
             .limit(FILE_LIMIT)
             .read_to_vec()
             .with_context(|| format!("read {url}"))?;
-        fs::write(&cached, &bytes)?;
         Ok(Some(bytes))
     }
 }
 
-fn metadata(fetcher: &Fetcher) -> Result<Metadata> {
+fn metadata(fetcher: &Fetcher, url: &str) -> Result<Metadata> {
     let bytes = fetcher
-        .fetch(METADATA_URL, Path::new("metadata.json"))?
+        .download(url)?
         .context("Google Fonts publishes no metadata")?;
     let text = String::from_utf8(bytes).context("the metadata is not UTF-8")?;
     let json = text.strip_prefix(METADATA_GUARD).unwrap_or(&text);
@@ -327,8 +339,8 @@ fn family(
 pub fn generate(root: &Path) -> Result<()> {
     let families: Families = toml::from_str(&fs::read_to_string(&root.join(FAMILIES))?)
         .with_context(|| format!("parse {FAMILIES}"))?;
-    let fetcher = Fetcher::new(root, CACHE);
-    let metadata = metadata(&fetcher)?;
+    let fetcher = Fetcher::new(root, CACHE, &families.commit)?;
+    let metadata = metadata(&fetcher, METADATA_URL)?;
     let mut catalog = Catalog {
         commit: families.commit.clone(),
         family: Vec::new(),
@@ -437,5 +449,63 @@ mod tests {
         assert_eq!(italic.weights, [400, 900]);
         assert!(italic.italic);
         entry("x.ttf", b"not a font").unwrap_err();
+    }
+
+    #[test]
+    fn the_catalog_ignores_cached_metadata_when_the_source_fails() {
+        let root = tempfile::tempdir().unwrap();
+        let commit = "a".repeat(super::COMMIT_DIGITS);
+        let cache = root.path().join(super::CACHE);
+        let cached = br#"{"familyMetadataList":[]}"#;
+        let fetcher = super::Fetcher::new(root.path(), super::CACHE, &commit).unwrap();
+        let files = [
+            cache.join("metadata.json"),
+            cache.join(&commit).join("metadata.json"),
+        ];
+        for file in &files {
+            crate::fs::write(file, cached).unwrap();
+        }
+        let result = super::metadata(&fetcher, "invalid URL");
+        assert!(matches!(result, Err(error) if error.to_string() == "fetch invalid URL"));
+        for file in &files {
+            assert_eq!(crate::fs::read(file).unwrap(), cached);
+        }
+    }
+
+    #[test]
+    fn a_pin_names_a_full_commit_before_the_cache_is_opened() {
+        let root = tempfile::tempdir().unwrap();
+        let prefix = "f".repeat(super::COMMIT_DIGITS - 1);
+        for commit in [
+            "main".to_owned(),
+            format!("{prefix}/"),
+            format!("{prefix}z"),
+            format!("{prefix}00"),
+            prefix,
+        ] {
+            assert!(
+                super::Fetcher::new(root.path(), super::CACHE, &commit).is_err(),
+                "{commit}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_font_name_can_have_different_bytes_in_two_commits() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join(super::CACHE);
+        let file = std::path::Path::new("ofl/body/face.ttf");
+        crate::fs::write(&cache.join(file), b"shared").unwrap();
+        for (letter, bytes) in [("a", GOTHIC), ("b", DISPLAY)] {
+            let commit = letter.repeat(super::COMMIT_DIGITS);
+            crate::fs::write(&cache.join(&commit).join(file), bytes).unwrap();
+        }
+        for (letter, bytes) in [("b", DISPLAY), ("a", GOTHIC), ("b", DISPLAY)] {
+            let commit = letter.repeat(super::COMMIT_DIGITS);
+            let fetcher = super::Fetcher::new(root.path(), super::CACHE, &commit).unwrap();
+            let found = fetcher.fetch("invalid URL", file).unwrap().unwrap();
+            assert_eq!(crate::fonts::digest(&found), crate::fonts::digest(bytes));
+        }
+        assert_eq!(crate::fs::read(&cache.join(file)).unwrap(), b"shared");
     }
 }

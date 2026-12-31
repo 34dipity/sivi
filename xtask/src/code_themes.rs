@@ -184,7 +184,7 @@ fn slug_of(path: &str) -> Option<&str> {
 ///
 /// Returns an error when the network fails, a scheme file is not a base16 scheme, or two files share a slug.
 pub fn generate(root: &Path) -> Result<()> {
-    let fetcher = Fetcher::new(root, CACHE);
+    let fetcher = Fetcher::new(root, CACHE, COMMIT)?;
     let tree_url = format!("{API_ORIGIN}/{REPOSITORY}/git/trees/{COMMIT}?recursive=1");
     let tree_bytes = fetcher
         .fetch(&tree_url, Path::new(TREE_FILE))?
@@ -412,6 +412,51 @@ mod tests {
                 .unwrap()
                 .join("\n")
                 .contains("out of order or twice")
+        );
+    }
+
+    #[test]
+    fn the_tree_schemes_and_license_come_from_the_same_commit() {
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join(super::CACHE);
+        let pinned = shared.join(COMMIT);
+        let entry = r#"{"type":"blob","path":"base16/one.yaml"}"#;
+        let other = entry.replace("one.yaml", "two.yaml");
+        let tree = |entries: &str| format!(r#"{{"tree":[{entries}]}}"#);
+        fs::write(&shared.join(super::TREE_FILE), tree(entry).as_bytes()).unwrap();
+        fs::write(&shared.join("one.yaml"), DRACULA.as_bytes()).unwrap();
+        fs::write(&shared.join(super::LICENSE_FILE), b"previous").unwrap();
+        fs::write(
+            &pinned.join(super::TREE_FILE),
+            tree(&format!("{entry},{other}")).as_bytes(),
+        )
+        .unwrap();
+        for name in ["one", "two"] {
+            fs::write(
+                &pinned.join(format!("{name}.yaml")),
+                DRACULA.replace("Dracula", name).as_bytes(),
+            )
+            .unwrap();
+        }
+        fs::write(&pinned.join(super::LICENSE_FILE), b"current").unwrap();
+
+        super::generate(root.path()).unwrap();
+        let text = fs::read_to_string(&root.path().join(SCHEMES)).unwrap();
+        let document: super::Schemes = toml::from_str(&text).unwrap();
+        assert_eq!(document.commit, COMMIT);
+        assert_eq!(
+            document
+                .scheme
+                .iter()
+                .map(|scheme| scheme.name.as_str())
+                .collect::<Vec<_>>(),
+            ["one", "two"]
+        );
+        assert_eq!(document.license_sha256, digest(b"current"));
+        assert_eq!(fs::read(&root.path().join(LICENSE)).unwrap(), b"current");
+        assert_eq!(
+            fs::read(&shared.join(super::LICENSE_FILE)).unwrap(),
+            b"previous"
         );
     }
 }
