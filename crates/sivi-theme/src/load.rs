@@ -1,6 +1,6 @@
 //! The theme file read into the model, with every refused value named by its path in the file.
 
-use crate::locations::LineStarts;
+use crate::locations::Locations;
 use crate::schema::{
     CodeSection, DecorSection, FontSection, FontSpec, ImageSection, InlineSection, ListsSection,
     MarkSection, MarkerSection, MasterSection, PaletteSection, QuotesSection, RegionSection,
@@ -71,8 +71,6 @@ const UNIT_HELP: &str =
 const REGION_HELP: &str = "give the region a positive width and height";
 const INSIDE_HELP: &str = "keep the region inside the page size";
 
-type Locations<'src> = (&'src LineStarts, &'src toml::de::DeTable<'src>);
-
 struct Loader<'src> {
     locations: Option<Locations<'src>>,
     diagnostics: Vec<Diagnostic>,
@@ -86,11 +84,8 @@ impl Loader<'_> {
         let mut diagnostic = Diagnostic::new(fault.code, fault.message)
             .note(format!("at `{path}` in the theme"))
             .help(String::from(fault.help));
-        if let Some((lines, table)) = self.locations
-            && let Some((section, key)) = path.split_once('.')
-            && let Some(value) = table.get(section).and_then(|v| v.get_ref().get(key))
-        {
-            diagnostic = lines.locate(diagnostic, Some(value.span()));
+        if let Some(locations) = &self.locations {
+            diagnostic = locations.locate(path, diagnostic);
         }
         self.diagnostics.push(diagnostic);
     }

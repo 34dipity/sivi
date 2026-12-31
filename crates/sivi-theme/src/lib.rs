@@ -11,7 +11,7 @@ pub mod schema;
 pub mod schemes;
 pub mod units;
 
-use locations::LineStarts;
+use locations::{LineStarts, Locations};
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use sivi_core::diagnostic::{Code, Diagnostic};
@@ -119,7 +119,7 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
         let range = table.get_ref().get("schema").map(toml::Spanned::span);
         return Err(vec![lines.locate(diagnostic, range)]);
     }
-    load::build_at(&file, Some((&lines, table.get_ref())))
+    load::build_at(&file, Some(Locations::new(&lines, table.get_ref())))
 }
 
 #[cfg(test)]
@@ -902,5 +902,21 @@ mod tests {
         let span = errors[0].primary.as_ref().map(|label| label.span);
         assert_eq!(span.map(|s| s.start), Some(LineColumn::new(7, 9)));
         assert_eq!(span.map(|s| s.end), Some(LineColumn::new(7, 13)));
+    }
+
+    #[test]
+    fn slot_values_keep_their_own_line_and_array_index() {
+        for (from, to, line, first, last) in [
+            ("\"paragraph\"", "\"paragraph\", \"not-valid\"", 61, 25, 35),
+            ("\"100%\"", "\"bad\"", 62, 59, 63),
+            ("text = \"body\"", "text = \"gone\"", 63, 8, 13),
+        ] {
+            let (before, after) = SMALL.rsplit_once(from).unwrap();
+            let errors = parse(&format!("{before}{to}{after}")).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let span = errors[0].primary.as_ref().map(|label| label.span);
+            assert_eq!(span.map(|s| s.start), Some(LineColumn::new(line, first)));
+            assert_eq!(span.map(|s| s.end), Some(LineColumn::new(line, last)));
+        }
     }
 }

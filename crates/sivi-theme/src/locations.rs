@@ -3,6 +3,8 @@
 use sivi_core::diagnostic::Diagnostic;
 use sivi_core::span::{LineColumn, Source, Span};
 use std::ops::Range;
+use toml::Spanned;
+use toml::de::{DeTable, DeValue};
 
 pub(crate) struct LineStarts(Vec<usize>);
 
@@ -32,5 +34,39 @@ impl LineStarts {
         let last = range.end.saturating_sub(1).max(range.start);
         let span = Span::new(self.position(range.start), self.position(last));
         diagnostic.at(span.in_source(Source::Theme), String::from("here"))
+    }
+}
+
+pub(crate) struct Locations<'src> {
+    lines: &'src LineStarts,
+    table: &'src DeTable<'src>,
+}
+
+impl<'src> Locations<'src> {
+    pub(crate) const fn new(lines: &'src LineStarts, table: &'src DeTable<'src>) -> Self {
+        Self { lines, table }
+    }
+
+    fn value(&self, path: &str) -> Option<&'src Spanned<DeValue<'src>>> {
+        let mut table = self.table;
+        let mut fields = path.split('.').peekable();
+        while let Some(field) = fields.next() {
+            let value = if let Some((name, suffix)) = field.split_once('[') {
+                let index = suffix.strip_suffix(']')?.parse::<usize>().ok()?;
+                table.get(name)?.get_ref().get(index)?
+            } else {
+                table.get(field)?
+            };
+            if fields.peek().is_none() {
+                return Some(value);
+            }
+            table = value.get_ref().as_table()?;
+        }
+        None
+    }
+
+    pub(crate) fn locate(&self, path: &str, diagnostic: Diagnostic) -> Diagnostic {
+        self.lines
+            .locate(diagnostic, self.value(path).map(Spanned::span))
     }
 }
