@@ -1543,6 +1543,77 @@ title = "none"
     }
 
     #[test]
+    fn the_slot_limit_counts_inherited_and_added_slots_after_removals() {
+        use std::fmt::Write as _;
+        let start = "schema = 1\nextends = \"plain\"\n[masters.bullets.slots]\n";
+        let extra = |count| {
+            let mut slots = String::new();
+            for i in 0..count {
+                writeln!(
+                    slots,
+                    r#"[masters.bullets.slots.box-{i}]
+binds = "flow"
+accepts = ["paragraph"]
+region = {{ x = "{}pt", y = "485pt", width = "70pt", height = "20pt" }}
+text = "body""#,
+                    60 + i * 90
+                )
+                .unwrap();
+            }
+            slots
+        };
+        for (removed, n) in [
+            ("", 6),
+            ("title = \"none\"\n", 7),
+            ("title = \"none\"\nbody = \"none\"\n", 8),
+        ] {
+            let full = format!("{start}{removed}{}", extra(n));
+            let theme = parse(&full).unwrap();
+            assert_eq!(
+                theme
+                    .master(&Identifier::new("bullets").unwrap())
+                    .unwrap()
+                    .slots
+                    .len(),
+                8
+            );
+            let too_many = format!("{start}{removed}{}", extra(n + 1));
+            let errors = parse(&too_many).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, Code::LimitExceeded);
+            let span = errors[0].primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(full.lines().count() + 1, 24));
+        }
+    }
+
+    #[test]
+    fn the_child_replaces_an_entire_image_style_and_requires_a_whole_region() {
+        let child = "schema = 1\nextends = \"plain\"\n[masters.image-left.slots.picture]\n";
+        let replacement = r#"image = { fit = "contain" }"#;
+        let inherited = r#"image = { fit = "cover", radius = "16pt", shadow = true }"#;
+        let standalone = PLAIN.replacen(inherited, replacement, 1);
+        assert_ne!(standalone, PLAIN);
+        assert_eq!(
+            parse(&format!("{child}{replacement}")).unwrap(),
+            parse(&standalone).unwrap()
+        );
+        for bad in [
+            "region = { width = \"400pt\" }",
+            "region = 12",
+            "TYPO = true",
+            "required = 1",
+            "image = { clip = true }",
+            "max_blocks = false",
+        ] {
+            let errors = parse(&format!("{child}{bad}")).unwrap_err();
+            let error = errors.iter().find(|d| d.code == Code::ThemeSchema).unwrap();
+            let span = error.primary.as_ref().unwrap().span;
+            assert_eq!(span.start.line, 4, "{bad}");
+            assert!(span.end.column <= bad.len(), "{bad}");
+        }
+    }
+
+    #[test]
     fn a_child_overrides_one_color_without_changing_any_other_setting() {
         let accent = "#173e72";
         let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");
