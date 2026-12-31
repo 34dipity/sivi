@@ -224,18 +224,48 @@
     },
     "decor": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "region"],
-      "properties": {
-        "kind": { "type": "string", "enum": ["rect", "image", "page_number", "field"] },
-        "region": { "$ref": "#/definitions/region" },
-        "color": { "$ref": "#/definitions/styleName" },
-        "path": { "type": "string", "minLength": 1 },
-        "text": { "$ref": "#/definitions/styleName" },
-        "align": { "$ref": "#/definitions/align" },
-        "format": { "type": "string", "pattern": "\\{n\\}" },
-        "field": { "type": "string", "enum": ["title", "author", "date"] }
-      }
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "required": ["kind", "region", "color"],
+          "properties": {
+            "kind": { "const": "rect" },
+            "region": { "$ref": "#/definitions/region" },
+            "color": { "$ref": "#/definitions/styleName" }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "required": ["kind", "region", "path"],
+          "properties": {
+            "kind": { "const": "image" },
+            "region": { "$ref": "#/definitions/region" },
+            "path": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "required": ["kind", "region", "text"],
+          "properties": {
+            "kind": { "const": "page_number" },
+            "region": { "$ref": "#/definitions/region" },
+            "text": { "$ref": "#/definitions/styleName" },
+            "align": { "$ref": "#/definitions/align" },
+            "format": { "type": "string", "pattern": "\\{n\\}" }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "required": ["kind", "region", "text", "field"],
+          "properties": {
+            "kind": { "const": "field" },
+            "region": { "$ref": "#/definitions/region" },
+            "text": { "$ref": "#/definitions/styleName" },
+            "field": { "type": "string", "enum": ["title", "author", "date"] },
+            "align": { "$ref": "#/definitions/align" }
+          }
+        }
+      ]
     },
     "master": {
       "type": "object",
