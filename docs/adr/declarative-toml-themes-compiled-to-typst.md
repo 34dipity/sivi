@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-13
 ---
 # Describe a theme as declarative TOML that the compiler turns into Typst
+
+[Extend one bundled theme on a grid](themes-extend-one-parent-over-a-grid.md) replaces the loading rules in this record.
 
 ## Context
 
