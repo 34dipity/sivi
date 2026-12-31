@@ -1,4 +1,4 @@
-//! The geometry the frame walk reads back from the passing fixtures: a snapshot of every item, and the line-head prohibition of Japanese.
+//! Check resolved theme values, measured geometry, and prohibited line breaks in Japanese text.
 
 use anyhow::{Context, Result, anyhow};
 use sivi::build::{Request, Sink, judge};
@@ -93,6 +93,70 @@ fn row(leaf: &Leaf) -> String {
         painted("stroke", leaf.stroke.as_ref()),
         text.unwrap_or_default()
     )
+}
+
+fn resolved_values(theme: &Theme) -> String {
+    let Theme {
+        name,
+        page,
+        colors,
+        typography,
+        text,
+        inline,
+        lists,
+        code,
+        tables,
+        quotes,
+        fonts,
+        masters,
+    } = theme;
+    let mut rows = vec![
+        format!("theme {name}"),
+        format!("page {page:?}"),
+        format!("typography {typography:?}"),
+        format!("inline {inline:?}"),
+        format!("lists {lists:?}"),
+        format!("code {code:?}"),
+        format!("tables {tables:?}"),
+        format!("quotes {quotes:?}"),
+        format!("fonts {fonts:?}"),
+    ];
+    rows.extend(
+        colors
+            .iter()
+            .map(|(key, color)| format!("color {key} {color:?}")),
+    );
+    rows.extend(
+        text.iter()
+            .map(|(key, style)| format!("style {key} {style:?}")),
+    );
+    for Master { name, slots, decor } in masters {
+        rows.push(format!("master {name}"));
+        rows.extend(slots.iter().map(|slot| format!("  slot {slot:?}")));
+        rows.extend(decor.iter().map(|item| format!("  decor {item:?}")));
+    }
+    rows.join("\n")
+}
+
+#[test]
+fn a_color_change_and_a_slot_swap_each_change_the_snapshot() {
+    for bundled in sivi_theme::BUILTINS {
+        let theme = sivi_theme::parse(bundled.text).unwrap();
+        let expected = resolved_values(&theme);
+
+        let mut recolored = theme.clone();
+        recolored.colors[0].1.red ^= 1;
+        assert_ne!(resolved_values(&recolored), expected);
+
+        let mut reordered = theme;
+        let master = reordered
+            .masters
+            .iter_mut()
+            .find(|master| master.slots.len() > 1)
+            .unwrap();
+        master.slots.swap(0, 1);
+        assert_ne!(resolved_values(&reordered), expected);
+    }
 }
 
 fn assert_geometry(name: &str, measurement: &Measurement) {
