@@ -703,7 +703,7 @@ fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
     assert_eq!(schema["if"]["required"], json!(["extends"]));
     assert_eq!(
         schema["then"]["propertyNames"]["enum"],
-        json!(["schema", "extends", "palette", "colors"])
+        json!(["schema", "extends", "palette", "colors", "typography"])
     );
     assert!(
         schema["else"]["required"]
@@ -715,4 +715,44 @@ fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
         schema["properties"]["colors"]["propertyNames"]["$ref"],
         "#/definitions/styleName"
     );
+}
+
+#[test]
+fn the_schema_and_reader_accept_a_child_font_and_locate_a_bad_fallback() {
+    use serde_json::{Value, json};
+    const CHILD: &str = include_str!("../../../fuzz/corpus/theme_toml/inherited-font.toml");
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let font = &schema["properties"]["typography"]["properties"]["font"];
+    assert_eq!(font["$ref"], "#/definitions/font");
+    assert_eq!(
+        schema["then"]["properties"]["typography"]["propertyNames"]["enum"],
+        json!(["font"])
+    );
+    assert_eq!(
+        schema["else"]["else"]["properties"]["text"]["additionalProperties"]["required"],
+        json!(["font"])
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("theme.toml");
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &file, CHILD.as_bytes()).unwrap();
+    sivi()
+        .args(["theme", "check"])
+        .arg(dir.path())
+        .assert()
+        .code(SUCCESS);
+    let bad = CHILD.replace("Zen Kaku Gothic New", "");
+    assert_ne!(bad, CHILD);
+    sivi::publish::publish(&mut disk, &file, bad.as_bytes()).unwrap();
+    let run = sivi()
+        .args(["theme", "check"])
+        .arg(dir.path())
+        .args(["--format", "json"])
+        .assert()
+        .code(DIAGNOSTIC);
+    let report: Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+    let error = &report["diagnostics"][0];
+    assert_eq!(error["code"], "E0503");
+    assert_eq!(error["spans"][0]["start"], json!({"line":5,"column":23}));
 }
