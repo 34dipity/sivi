@@ -1307,6 +1307,52 @@ region = { x = "124pt", y = "85pt", width = "686pt", height = "320pt" }
     }
 
     #[test]
+    fn a_child_removes_masters_slots_and_optional_settings_in_document_order() {
+        let src = r#"schema = 1
+extends = "plain"
+[masters]
+statement = "none"
+[masters.bullets]
+decor = "none"
+[masters.bullets.slots]
+title = "none"
+[masters.bullets.slots.zebra]
+binds = "title"
+text = "display"
+region = { x = "60pt", y = "40pt", width = "300pt", height = "100pt" }
+[masters.bullets.slots.body]
+max_depth = "none"
+[masters.bullets.slots.apple]
+binds = "subtitle"
+text = "caption"
+region = { x = "400pt", y = "40pt", width = "300pt", height = "100pt" }
+[masters.appended.slots.custom]
+binds = "title"
+text = "display"
+region = { x = "60pt", y = "40pt", width = "300pt", height = "100pt" }
+"#;
+        let found = parse(src);
+        assert!(found.is_ok());
+        let theme = found.unwrap();
+        assert!(
+            theme
+                .master(&Identifier::new("statement").unwrap())
+                .is_none()
+        );
+        assert_eq!(theme.masters.len(), MASTERS);
+        assert_eq!(theme.masters.last().unwrap().name.as_str(), "appended");
+        let bullets = theme.master(&Identifier::new("bullets").unwrap()).unwrap();
+        assert!(bullets.decor.is_empty());
+        let names: Vec<_> = bullets
+            .slots
+            .iter()
+            .map(|slot| slot.name.as_str())
+            .collect();
+        assert_eq!(names, ["body", "zebra", "apple"]);
+        assert_eq!(bullets.slots[0].capacity.depth, None);
+    }
+
+    #[test]
     fn a_child_overrides_one_color_without_changing_any_other_setting() {
         let accent = "#173e72";
         let child = format!("schema = 1\nextends = \"plain\"\n\n[colors]\naccent = \"{accent}\"\n");

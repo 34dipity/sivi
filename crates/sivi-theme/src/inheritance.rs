@@ -10,6 +10,25 @@ pub(super) enum Level {
 }
 
 impl Level {
+    fn can_remove(self, name: &str) -> bool {
+        match self {
+            Self::Masters | Self::Slots => true,
+            Self::Master => name == "decor",
+            Self::Slot => matches!(
+                name,
+                "section"
+                    | "accepts"
+                    | "required"
+                    | "follows"
+                    | "valign"
+                    | "align"
+                    | "max_blocks"
+                    | "max_depth"
+                    | "layer"
+                    | "image"
+            ),
+        }
+    }
     fn nested(self, name: &str) -> Option<Self> {
         match self {
             Self::Masters => Some(Self::Master),
@@ -34,6 +53,12 @@ pub(super) fn merge<'s>(
     };
     for (key, value) in changes {
         let name: &str = key.get_ref();
+        if level.can_remove(name)
+            && value.get_ref().as_str() == Some("none")
+            && items.remove(name).is_some()
+        {
+            continue;
+        }
         if let Some(nested) = level.nested(name)
             && let Some(previous) = items.get_mut(name)
         {
