@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod design;
 pub mod faces;
 pub mod load;
+mod locations;
 pub mod schema;
 pub mod schemes;
 pub mod units;
@@ -72,13 +73,7 @@ pub fn builtin(name: &str) -> Option<&'static str> {
 
 /// The position of byte `offset` in `text`, counted from one.
 fn position(text: &str, offset: usize) -> LineColumn {
-    let before = text.get(..offset).unwrap_or_default();
-    let line = before.split('\n').count();
-    let column = before
-        .rsplit('\n')
-        .next()
-        .map_or(1, |rest| rest.len().saturating_add(1));
-    LineColumn::new(line, column)
+    locations::LineStarts::new(text).position(offset)
 }
 
 /// Whether a TOML reader error is about the shape of the file rather than its syntax.
@@ -892,6 +887,20 @@ mod tests {
                 found[0].notes.iter().any(|note| note.contains(path)),
                 "{path}: {found:?}"
             );
+        }
+    }
+
+    #[test]
+    fn malformed_tokens_include_their_last_byte() {
+        for eol in ["\n", "\r\n"] {
+            for (token, end) in [("!", 10), ("é", 11), ("雪", 12), ("🧭", 13)] {
+                let text = format!("# 初稿{eol}schema = {token}");
+                let diagnostics = parse(&text).unwrap_err();
+                assert_eq!(diagnostics[0].code, Code::ThemeToml);
+                let span = &diagnostics[0].primary.as_ref().unwrap().span;
+                assert_eq!(span.start, LineColumn::new(2, 10));
+                assert_eq!(span.end, LineColumn::new(2, end));
+            }
         }
     }
 }
