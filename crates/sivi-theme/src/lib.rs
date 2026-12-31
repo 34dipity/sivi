@@ -11,9 +11,12 @@ pub mod schema;
 pub mod schemes;
 pub mod units;
 
+use locations::LineStarts;
+use serde::Deserialize;
+use serde::de::IntoDeserializer;
 use sivi_core::diagnostic::{Code, Diagnostic};
-use sivi_core::span::{LineColumn, Source, Span};
 use sivi_core::theme::Theme;
+use toml::de::DeTable;
 
 /// The themes the binary carries, as their files spell them.
 pub const PLAIN: &str = include_str!("../../../themes/plain/theme.toml");
@@ -71,46 +74,12 @@ pub fn builtin(name: &str) -> Option<&'static str> {
         .map(|theme| theme.text)
 }
 
-/// The position of byte `offset` in `text`, counted from one.
-fn position(text: &str, offset: usize) -> LineColumn {
-    locations::LineStarts::new(text).position(offset)
-}
-
-/// Whether a TOML reader error is about the shape of the file rather than its syntax.
-fn is_schema_error(message: &str) -> bool {
-    [
-        "unknown field",
-        "missing field",
-        "invalid type",
-        "duplicate field",
-        "unknown variant",
-    ]
-    .iter()
-    .any(|needle| message.contains(needle))
-}
-
-fn toml_error(text: &str, error: &toml::de::Error) -> Diagnostic {
-    let code = if is_schema_error(error.message()) {
-        Code::ThemeSchema
-    } else {
-        Code::ThemeToml
-    };
+fn toml_error(lines: &LineStarts, code: Code, error: &toml::de::Error) -> Diagnostic {
     let diagnostic = Diagnostic::new(
         code,
         format!("the theme file cannot be read: {}", error.message()),
     );
-    match error.span() {
-        Some(range) => {
-            let last = range.end.saturating_sub(1).max(range.start);
-            diagnostic.at(
-                Span::new(position(text, range.start), position(text, last))
-                    .in_source(Source::Theme),
-                String::from("here"),
-            )
-        }
-        None => diagnostic,
-    }
-    .help(String::from(
+    lines.locate(diagnostic, error.span()).help(String::from(
         "see the theme format for the keys and values of a theme file",
     ))
 }
@@ -133,28 +102,29 @@ pub fn parse(text: &str) -> Result<Theme, Vec<Diagnostic>> {
             .help(String::from("move fonts and images out of the theme file")),
         ]);
     }
-    let file: schema::ThemeFile = match toml::from_str(text) {
-        Ok(file) => file,
-        Err(error) => return Err(vec![toml_error(text, &error)]),
-    };
+    let lines = LineStarts::new(text);
+    let table =
+        DeTable::parse(text).map_err(|error| vec![toml_error(&lines, Code::ThemeToml, &error)])?;
+    let file = schema::ThemeFile::deserialize(table.clone().into_deserializer())
+        .map_err(|error| vec![toml_error(&lines, Code::ThemeSchema, &error)])?;
     if file.schema != schema::SCHEMA {
-        return Err(vec![
-            Diagnostic::new(
-                Code::ThemeSchema,
-                format!(
-                    "the theme declares schema {}, which this version does not read",
-                    file.schema
-                ),
-            )
-            .help(format!("set `schema = {}`", schema::SCHEMA)),
-        ]);
+        let diagnostic = Diagnostic::new(
+            Code::ThemeSchema,
+            format!(
+                "the theme declares schema {}, which this version does not read",
+                file.schema
+            ),
+        )
+        .help(format!("set `schema = {}`", schema::SCHEMA));
+        let range = table.get_ref().get("schema").map(toml::Spanned::span);
+        return Err(vec![lines.locate(diagnostic, range)]);
     }
     load::build(&file)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BUILTINS, MASTERS, PLAIN, THEME_LIMIT, builtin, parse, position};
+    use super::{BUILTINS, MASTERS, PLAIN, THEME_LIMIT, builtin, parse};
     use sivi_core::diagnostic::Code;
     use sivi_core::ir::BlockKind;
     use sivi_core::span::LineColumn;
@@ -312,10 +282,21 @@ mod tests {
         };
         assert_eq!(unknown[0].code, Code::ThemeSchema);
         assert!(unknown[0].primary.is_some());
-        let version = PLAIN.replace("schema = 1", "schema = 2");
-        assert_eq!(codes(&version), vec![Code::ThemeSchema]);
-        assert_eq!(position("ab\ncd", 4), LineColumn::new(2, 2));
-        assert_eq!(position("ab\ncd", 0), LineColumn::new(1, 1));
+        for (from, to, line, first, last) in [
+            ("tab_width = 2", "tab_width = 256", 46, 13, 15),
+            ("tab_width = 2", "tab_width = -1", 46, 13, 14),
+            ("schema = 1", "schema = 2", 1, 10, 10),
+        ] {
+            let errors = parse(&SMALL.replace(from, to)).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, Code::ThemeSchema, "{to}");
+            let span = errors[0].primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(line, first));
+            assert_eq!(span.end, LineColumn::new(line, last));
+        }
+        let lines = super::locations::LineStarts::new("ab\ncd");
+        assert_eq!(lines.position(4), LineColumn::new(2, 2));
+        assert_eq!(lines.position(0), LineColumn::new(1, 1));
     }
 
     /// Each case replaces a fragment of the plain theme and names the code and the path the loader reports.
@@ -888,6 +869,15 @@ mod tests {
                 "{path}: {found:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_negative_schema_version_is_valid_toml() {
+        let errors = parse("schema = -1").unwrap_err();
+        assert_eq!(errors[0].code, Code::ThemeSchema);
+        let span = errors[0].primary.as_ref().unwrap().span;
+        assert_eq!(span.start, LineColumn::new(1, 10));
+        assert_eq!(span.end, LineColumn::new(1, 11));
     }
 
     #[test]
