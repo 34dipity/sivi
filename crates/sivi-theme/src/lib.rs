@@ -1635,6 +1635,36 @@ region = { x = "90pt", y = "120pt", width = "120pt", height = "40pt" }
     }
 
     #[test]
+    fn an_override_reports_each_parent_region_it_overlaps_inside_the_page() {
+        use sivi_core::span::Source;
+        let child = r#"schema = 1
+extends = "plain"
+[masters.grid-3.slots.title]
+region = { x = "60pt", y = "156pt", width = "840pt", height = "36pt" }
+"#;
+        let found = parse(child).unwrap_err();
+        let mut names = Vec::new();
+        for error in &found {
+            assert_eq!(error.code, Code::RegionOverlap);
+            let at = error.primary.as_ref().unwrap().span;
+            assert_eq!(at.source, Source::Theme);
+            assert_eq!(at.start, LineColumn::new(4, 10));
+            assert_eq!(error.secondary.len(), 1);
+            let other = &error.secondary[0];
+            assert_eq!(other.span.source, Source::ParentTheme("plain"));
+            names.push(other.text.as_str());
+        }
+        assert_eq!(
+            names,
+            [
+                "masters.grid-3.slots.first.region",
+                "masters.grid-3.slots.second.region",
+                "masters.grid-3.slots.third.region"
+            ]
+        );
+    }
+
+    #[test]
     fn an_overlap_points_to_the_changed_region_and_the_other_region_in_the_parent() {
         use sivi_core::span::Source;
         let child = r#"schema = 1
