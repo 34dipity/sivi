@@ -699,6 +699,8 @@ pub struct Slot {
     pub text: StyleName,
     /// The resolved style for a `##` heading in a section slot.
     pub heading_style: Option<StyleName>,
+    /// Extra space between blocks, defaulting to `typography.paragraph_gap`.
+    pub gap: Option<Measure>,
     pub valign: VerticalAlign,
     pub align: Option<Align>,
     /// Whether the slot lies in front with the content or behind it as a backdrop.
@@ -902,6 +904,7 @@ pub mod fixture {
             region: Rect::default(),
             text: style("body"),
             heading_style: None,
+            gap: None,
             valign: VerticalAlign::Top,
             align: None,
             layer: Layer::Front,
