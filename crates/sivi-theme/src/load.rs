@@ -1558,23 +1558,49 @@ fn bindings_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
     }
 }
 
-fn geometry_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
-    let regions: Vec<Rect> = master.slots.iter().map(|slot| slot.region).collect();
-    let layers: Vec<Layer> = master.slots.iter().map(|slot| slot.layer).collect();
+fn slot_errors(page: Size, slots: &[Slot], count: usize) -> Vec<GeometryError> {
+    let regions: Vec<Rect> = slots.iter().map(|slot| slot.region).collect();
+    let layers: Vec<Layer> = slots.iter().map(|slot| slot.layer).collect();
+    let Err(first) = geometry_rules::validate_layered(page, &regions, &layers) else {
+        return Vec::new();
+    };
+    if count > MAX_SLOTS {
+        return vec![first];
+    }
+    let mut errors = Vec::new();
+    for (index, slot) in slots.iter().enumerate() {
+        match geometry_rules::validate(page, &[slot.region]) {
+            Ok(()) | Err(GeometryError::Overlap(..)) => {}
+            Err(GeometryError::Degenerate(_)) => errors.push(GeometryError::Degenerate(index)),
+            Err(GeometryError::OutsidePage(_)) => errors.push(GeometryError::OutsidePage(index)),
+        }
+        for (previous, other) in slots.iter().take(index).enumerate() {
+            let pair = [other.region, slot.region];
+            let pair_layers = [other.layer, slot.layer];
+            if matches!(
+                geometry_rules::validate_layered(page, &pair, &pair_layers),
+                Err(GeometryError::Overlap(..))
+            ) {
+                errors.push(GeometryError::Overlap(previous, index));
+            }
+        }
+    }
+    errors
+}
+
+fn slot_error(loader: &mut Loader<'_>, path: &str, master: &Master, error: GeometryError) {
     let name = |index: usize| {
         master
             .slots
             .get(index)
             .map_or("?", |slot| slot.name.as_str())
     };
-    let page = loader.page;
-    match geometry_rules::validate_layered(page, &regions, &layers) {
-        Ok(()) => {}
-        Err(GeometryError::Degenerate(index)) => loader.refuse(
+    match error {
+        GeometryError::Degenerate(index) => loader.refuse(
             &format!("{path}.slots.{}.region", name(index)),
             value(String::from("the region has no area"), REGION_HELP),
         ),
-        Err(GeometryError::OutsidePage(index)) => loader.refuse(
+        GeometryError::OutsidePage(index) => loader.refuse(
             &format!("{path}.slots.{}.region", name(index)),
             Fault {
                 code: Code::RegionOutsidePage,
@@ -1582,15 +1608,22 @@ fn geometry_fault(loader: &mut Loader<'_>, path: &str, master: &Master) {
                 help: INSIDE_HELP,
             },
         ),
-        Err(GeometryError::Overlap(first, second)) => loader.related(
-&loader.overlap_field(path,name(second)),
-&loader.overlap_field(path,name(first)),
+        GeometryError::Overlap(first, second) => loader.related(
+            &loader.overlap_field(path, name(second)),
+            &loader.overlap_field(path, name(first)),
             Fault {
                 code: Code::RegionOverlap,
                 message: format!("the slots `{}` and `{}` overlap", name(first), name(second)),
                 help: "move or shrink one region so they share no interior, or set `layer = \"back\"` on a backdrop",
             },
         ),
+    }
+}
+
+fn geometry_faults(loader: &mut Loader<'_>, path: &str, master: &Master, count: usize) {
+    let page = loader.page;
+    for error in slot_errors(page, &master.slots, count) {
+        slot_error(loader, path, master, error);
     }
     for (index, decor) in master.decor.iter().enumerate() {
         match geometry_rules::validate(page, &[decor.region()]) {
@@ -1704,7 +1737,7 @@ fn master(loader: &mut Loader<'_>, name: &str, raw: &toml::Value) -> Option<Mast
         decor: decors,
     };
     bindings_fault(loader, &path, &master);
-    geometry_fault(loader, &path, &master);
+    geometry_faults(loader, &path, &master, count);
     within_limit.then_some(master)
 }
 
