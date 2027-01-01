@@ -650,6 +650,53 @@ fn a_ninth_slot_stops_the_theme_before_the_binder_sees_the_deck() {
 }
 
 #[test]
+fn the_cli_and_schema_keep_a_slot_gap_separate_from_the_list_gap() {
+    use serde_json::{Value, json};
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let defs = &schema["definitions"];
+    let measure = json!({"$ref":"#/definitions/measure"});
+    assert_eq!(defs["slot"]["properties"]["gap"], measure);
+    assert_eq!(
+        defs["slotPatch"]["properties"]["gap"],
+        json!({"anyOf":[{"const":"none"},{"$ref":"#/definitions/slot/properties/gap"}]})
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("theme.toml");
+    let mut disk = sivi::publish::Disk::default();
+    for choice in ["6pt", ".25em", "none"] {
+        let text = format!(
+            "schema = 1\r\nextends = 'plain'\r\n[masters.comparison.slots.left]\r\ngap = '{choice}'\r\n"
+        );
+        sivi::publish::publish(&mut disk, &file, text.as_bytes()).unwrap();
+        let run = sivi()
+            .args(["theme", "show"])
+            .arg(dir.path())
+            .args(["--format", "json"])
+            .assert()
+            .code(SUCCESS);
+        let report: Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+        let rows = report["settings"].as_array().unwrap();
+        let setting = |path: &str| rows.iter().find(|entry| entry["path"] == path);
+        let gap = setting("masters.comparison.slots.left.gap");
+        if choice == "none" {
+            assert!(gap.is_none());
+        } else {
+            let chosen = gap.unwrap();
+            assert_eq!(chosen["value"], choice);
+            assert_eq!(chosen["file"], sivi::io::path_label(&file));
+            assert_eq!(chosen["start"], json!({"line":4,"column":7}));
+        }
+        assert!(setting("masters.comparison.slots.right.gap").is_none());
+        assert_eq!(setting("lists.gap").unwrap()["file"], "plain");
+        assert_eq!(
+            setting("typography.paragraph_gap").unwrap()["file"],
+            "plain"
+        );
+    }
+}
+
+#[test]
 fn the_heading_style_belongs_to_a_section_and_records_its_source() {
     use serde_json::{Value, json};
     let schema: Value =
