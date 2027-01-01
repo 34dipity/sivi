@@ -5,7 +5,7 @@
 use crate::bind::{self, BoundDeck, BoundRegion, BoundSlide};
 use crate::binder::{self, BindState, Step};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
-use crate::emit::bleed;
+use crate::emit::{bleed, mark_reach};
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::image::{self, MIN_PIXELS_PER_INCH};
 use crate::ir::{self, Block, BlockBody, BlockKind, Slide};
@@ -287,13 +287,20 @@ impl Site<'_> {
 
     /// How far each block passes the two sides of its box together.
     ///
-    /// A shape passes a side only beyond `bleed`.
-    fn excesses(&self, bleed: Length, spacing: CodeSpacing) -> BTreeMap<usize, Excess<'_>> {
-        let room = spacing.room(self.bounds.size.width);
+    /// A row rule belongs to the enclosing table, outside its individual cells.
+    fn excesses(&self, theme: &Theme) -> BTreeMap<usize, Excess<'_>> {
+        let room = theme.code.spacing().room(self.bounds.size.width);
+        let table = bleed(theme);
+        let marks = mark_reach(theme);
         let mut widest = BTreeMap::new();
         for item in &self.boxes {
             let part = item.part;
-            let drawn = Leaf::excess(&item.items, item.frame, bleed);
+            let outer_table = matches!(item.content, BlockContent::Whole)
+                && self
+                    .block(part)
+                    .is_some_and(|b| matches!(b.body, BlockBody::Table(_)));
+            let reach = if outer_table { table } else { marks };
+            let drawn = Leaf::excess(&item.items, item.frame, reach);
             let content = item.content;
             let by = match content {
                 BlockContent::Whole
@@ -723,7 +730,7 @@ impl<'a> Reporter<'a> {
             self.disagreement(&site);
             return;
         }
-        let excesses = site.excesses(bleed(self.theme), self.theme.code.spacing());
+        let excesses = site.excesses(self.theme);
         match fit(measure.required, site.bounds.size.height, EPSILON) {
             Fit::Overflows { by } => {
                 let roomier = if excesses.is_empty() {
@@ -1936,6 +1943,49 @@ mod tests {
         assert_eq!(found(vec![rule(0, 400_250)]), Vec::new());
         let bled = found(vec![rule(-1_250, 401_250)]);
         assert_eq!(bled, vec![wider("2pt", 1)]);
+    }
+
+    #[test]
+    fn only_the_outer_table_box_has_room_for_the_rule() {
+        let mut theme = theme();
+        theme.tables.rule_width = Some(mp(4000));
+        for slot in theme
+            .masters
+            .iter_mut()
+            .flat_map(|master| &mut master.slots)
+        {
+            slot.accepts = slot.accepts.with(BlockKind::Table);
+        }
+        let examine = |body, held, extra| {
+            let deck = deck(vec![Block {
+                span: Span::line(1, 8),
+                body,
+            }]);
+            let mut initial = measurement(vec![region(80_000)], Vec::new());
+            let (expected, _) = layout(&theme, &deck, &initial);
+            let (owner, _) = expected.find(SlideIndex(0), held).unwrap();
+            let shape = Leaf {
+                kind: ItemKind::Shape,
+                owner: Some(owner),
+                ..leaf((0, 0), (REGION_WIDTH.strict_add(extra), 1000))
+            };
+            initial.leaves.push(shape);
+            report_on(&theme, &deck, &initial)
+        };
+        let outer = || Held::Block(RegionIndex(0), 0);
+        let table = || {
+            let [table, _] = table_and_nested_list();
+            table
+        };
+        assert_eq!(examine(table(), outer(), 2010), Vec::<Diagnostic>::new());
+        for overflow in [
+            examine(table(), outer(), 2011),
+            examine(table(), Held::Cell(RegionIndex(0), 0, 1), 2000),
+            examine(paragraph(1, "body").body, outer(), 2000),
+        ] {
+            assert_eq!(overflow.len(), 1, "{overflow:?}");
+            assert_eq!(overflow[0].code, Code::HorizontalOverflow);
+        }
     }
 
     #[test]

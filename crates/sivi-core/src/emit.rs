@@ -177,6 +177,10 @@ fn rule_width(theme: &Theme) -> Length {
 /// A shape can extend beyond its box by the reach of a mark or half a table rule.
 #[must_use]
 pub fn bleed(theme: &Theme) -> Length {
+    mark_reach(theme).max(half(rule_width(theme)))
+}
+
+pub(crate) fn mark_reach(theme: &Theme) -> Length {
     let InlineStyles {
         emphasis,
         strong,
@@ -184,7 +188,7 @@ pub fn bleed(theme: &Theme) -> Length {
         link,
         mark,
     } = &theme.inline;
-    let mut reach = half(rule_width(theme));
+    let mut reach = Length::ZERO;
     for style in [emphasis, strong, code, link, mark] {
         if let Some(marker) = &style.marker {
             reach = reach.max(marker.extent);
