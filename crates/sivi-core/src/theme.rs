@@ -456,6 +456,10 @@ pub struct TableStyle {
     pub header_weight: Weight,
     pub rule: StyleName,
     pub padding: Length,
+    /// Space between columns, defaulting to twice the vertical padding.
+    pub gutter: Option<Length>,
+    /// Thickness of the line under each row, with zero hiding the line.
+    pub rule_width: Option<Length>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -991,6 +995,8 @@ pub mod fixture {
                 header_weight: Weight::new(700).unwrap(),
                 rule: style("ink"),
                 padding: Length::ZERO,
+                gutter: None,
+                rule_width: None,
             },
             quotes: QuoteStyle {
                 bar: style("ink"),

@@ -1265,6 +1265,42 @@ mod tests {
     }
 
     #[test]
+    fn table_gutters_and_rule_widths_are_optional_lengths_in_points() {
+        let base = parse(PLAIN).unwrap();
+        let change = |line: &str| PLAIN.replace("[tables]", &format!("[tables]\n{line}"));
+        for (field, valid) in [("gutter", "3.125pt"), ("rule_width", "1.5pt")] {
+            let one = change(&format!("{field} = '{valid}'"));
+            assert_eq!(codes(&one), Vec::<Code>::new());
+            for (raw, code) in [
+                ("3", Code::ThemeSchema),
+                ("'1em'", Code::ThemeValue),
+                ("'none'", Code::ThemeValue),
+                ("'-1pt'", Code::ThemeValue),
+                ("'0.0001pt'", Code::ThemeValue),
+            ] {
+                let line = format!("{field} = {raw}");
+                let source = change(&line);
+                let errors = parse(&source).unwrap_err();
+                assert_eq!(errors.len(), 1, "{errors:?}");
+                assert_eq!(errors[0].code, code);
+                let index = source
+                    .lines()
+                    .position(|l| l == line)
+                    .unwrap()
+                    .strict_add(1);
+                let span = errors[0].primary.as_ref().unwrap().span;
+                assert_eq!(
+                    span.start,
+                    LineColumn::new(index, field.len().strict_add(4))
+                );
+                assert_eq!(span.end, LineColumn::new(index, line.len()));
+            }
+        }
+        let actual = parse(&change("gutter = '0pt'\nrule_width = '0pt'")).unwrap();
+        assert_ne!(actual.tables, base.tables);
+    }
+
+    #[test]
     fn a_slot_gap_is_a_length_in_points_or_ems() {
         let child = "schema = 1\nextends = \"plain\"\n[masters.comparison.slots.left]\ngap = ";
         for length in ["6pt", ".25em", "0pt"] {

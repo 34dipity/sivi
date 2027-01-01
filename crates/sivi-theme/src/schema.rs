@@ -248,6 +248,8 @@ pub struct TablesSection {
     pub header_weight: u16,
     pub rule: String,
     pub padding: String,
+    pub gutter: Option<String>,
+    pub rule_width: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
