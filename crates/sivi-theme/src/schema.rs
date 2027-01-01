@@ -390,6 +390,7 @@ pub struct MasterSection {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RegionSection {
     pub x: String,
@@ -519,5 +520,36 @@ impl DecorSection {
         ]
         .into_iter()
         .filter_map(|(key, invalid)| invalid.then_some(key))
+    }
+}
+
+#[cfg(test)]
+mod region;
+
+#[cfg(test)]
+mod tests {
+    use super::region;
+    use serde_json::Value;
+
+    const THEME_SCHEMA: &str = include_str!("../../../docs/schema/theme-1.json");
+
+    fn ordered(mut definition: Value) -> Value {
+        definition["required"]
+            .as_array_mut()
+            .unwrap()
+            .sort_unstable_by(|a, b| a.as_str().cmp(&b.as_str()));
+        definition
+    }
+
+    #[test]
+    fn the_reader_and_schema_agree_on_absolute_regions() {
+        let mut schema: Value = serde_json::from_str(THEME_SCHEMA).unwrap();
+        let definitions = &mut schema["definitions"];
+        assert_eq!(definitions["along"]["type"], "string");
+        assert!(definitions["along"]["pattern"].is_string());
+        assert_eq!(
+            ordered(region::definition()),
+            ordered(definitions["region"].take())
+        );
     }
 }
