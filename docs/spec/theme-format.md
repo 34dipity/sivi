@@ -465,6 +465,9 @@ If the operating system denies access, [E0702](../diagnostics.md#e0702) gives th
 After a successful read, a theme larger than one mebibyte triggers [E0110](../diagnostics.md#e0110).
 Malformed TOML triggers `E0501`, a schema or key error triggers `E0502`, and a value outside the grammar triggers `E0503`.
 A region outside the page triggers `E0504`, and overlapping front slots trigger `E0505`.
+For a master with up to eight slots, the check reports every region with no area and every region outside the page.
+It reports each overlapping pair of front slots whose regions have positive dimensions and fit on the page.
+Two regions can share an edge.
 Sizes below `typography.min_size` trigger `E0506`, and missing colors, styles, or fonts trigger `E0507`.
 
 Two masters with identical slots and `decor` or two title slots in one master trigger `E0508`.
