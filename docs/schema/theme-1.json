@@ -6,7 +6,7 @@
   "required": ["schema"],
   "if": { "required": ["extends"] },
   "then": {
-    "propertyNames": { "enum": ["schema", "extends", "palette", "colors", "typography", "text", "masters"] },
+    "propertyNames": { "enum": ["schema", "extends", "palette", "colors", "typography", "text", "tables", "masters"] },
     "properties": {
       "masters": {
         "additionalProperties": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/masterPatch" }] }
@@ -46,6 +46,13 @@
         "additionalProperties": { "$ref": "#/definitions/master" }
       },
       "typography": { "required": ["min_size", "paragraph_gap"] },
+      "tables": {
+        "required": ["text", "header_weight", "rule", "padding"],
+        "properties": {
+          "gutter": { "$ref": "#/definitions/length" },
+          "rule_width": { "$ref": "#/definitions/length" }
+        }
+      },
       "text": {
         "additionalProperties": {
           "allOf": [{ "$ref": "#/definitions/styleFields" }],
@@ -383,12 +390,13 @@
     "tables": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["text", "header_weight", "rule", "padding"],
       "properties": {
         "text": { "$ref": "#/definitions/styleName" },
         "header_weight": { "$ref": "#/definitions/weight" },
         "rule": { "$ref": "#/definitions/styleName" },
-        "padding": { "$ref": "#/definitions/length" }
+        "padding": { "$ref": "#/definitions/length" },
+        "gutter": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/length" }] },
+        "rule_width": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/length" }] }
       }
     },
     "quotes": {

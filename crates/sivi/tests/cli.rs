@@ -650,6 +650,69 @@ fn a_ninth_slot_stops_the_theme_before_the_binder_sees_the_deck() {
 }
 
 #[test]
+fn a_child_can_reset_table_lengths_while_a_complete_theme_needs_points() {
+    use serde_json::{Value, json};
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let complete = &schema["else"]["properties"]["tables"];
+    let props = &schema["properties"]["tables"]["properties"];
+    assert_eq!(
+        complete["required"],
+        json!(["text", "header_weight", "rule", "padding"])
+    );
+    assert!(schema["properties"]["tables"].get("required").is_none());
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("theme.toml");
+    let mut disk = sivi::publish::Disk::default();
+    for key in ["gutter", "rule_width"] {
+        let length = json!({"$ref":"#/definitions/length"});
+        assert_eq!(complete["properties"][key], length);
+        assert_eq!(props[key], json!({"anyOf":[{"const":"none"},length]}));
+        for (value, ok) in [
+            ("0pt", true),
+            ("1.125pt", true),
+            ("none", true),
+            ("1.0001pt", false),
+            ("1em", false),
+        ] {
+            let text =
+                format!("schema = 1\r\nextends = 'plain'\r\n[tables]\r\n{key} = '{value}'\r\n");
+            sivi::publish::publish(&mut disk, &file, text.as_bytes()).unwrap();
+            let run = sivi()
+                .args(["theme", "show"])
+                .arg(dir.path())
+                .args(["--format", "json"])
+                .assert()
+                .code(if ok { SUCCESS } else { DIAGNOSTIC });
+            let report: Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+            if ok {
+                let rows = report["settings"].as_array().unwrap();
+                let name = format!("tables.{key}");
+                let row = rows.iter().find(|item| item["path"] == name);
+                if value == "none" {
+                    assert!(row.is_none());
+                } else {
+                    let chosen = row.unwrap();
+                    assert_eq!(chosen["value"], value);
+                    assert_eq!(chosen["file"], sivi::io::path_label(&file));
+                    assert_eq!(
+                        chosen["start"],
+                        json!({"line":4,"column":key.len().strict_add(4)})
+                    );
+                }
+            } else {
+                let error = &report["diagnostics"][0];
+                assert_eq!(error["code"], "E0503");
+                assert_eq!(
+                    error["spans"][0]["start"],
+                    json!({"line":4,"column":key.len().strict_add(4)})
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn the_cli_and_schema_keep_a_slot_gap_separate_from_the_list_gap() {
     use serde_json::{Value, json};
     let schema: Value =
@@ -976,6 +1039,7 @@ fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
             "colors",
             "typography",
             "text",
+            "tables",
             "masters"
         ])
     );

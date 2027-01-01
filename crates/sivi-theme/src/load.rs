@@ -941,11 +941,21 @@ fn tables(loader: &mut Loader<'_>, section: &TablesSection) -> Option<TableStyle
     let header_weight = loader.weight("tables.header_weight", section.header_weight);
     let rule = loader.color_ref("tables.rule", &section.rule);
     let padding = loader.points("tables.padding", &section.padding);
+    let gutter = section
+        .gutter
+        .as_deref()
+        .and_then(|v| loader.points("tables.gutter", v));
+    let rule_width = section
+        .rule_width
+        .as_deref()
+        .and_then(|v| loader.points("tables.rule_width", v));
     Some(TableStyle {
         text: text?,
         header_weight: header_weight?,
         rule: rule?,
         padding: padding?,
+        gutter,
+        rule_width,
     })
 }
 

@@ -85,8 +85,8 @@ pub const THEME_ASSET_PREFIX: &str = "theme/";
 const PAGE_NUMBER_PATTERN: &str = "{n}";
 /// Ordinary inline backgrounds share the line edges so a wrapped span leaves the preceding line clear.
 const LINE_EDGES: &str = "top-edge: 0.88em, bottom-edge: -0.12em";
-/// The stroke under every table cell.
-const TABLE_RULE: Length = Length::from_millipoints(500);
+/// The default stroke under each table row.
+const DEFAULT_TABLE_RULE: Length = Length::from_millipoints(500);
 /// The factor of the free height a region's content shifts by, per vertical alignment.
 const TOP_SHIFT: &str = "0.0";
 const MIDDLE_SHIFT: &str = "0.5";
@@ -170,14 +170,22 @@ const fn shift_factor(valign: VerticalAlign) -> &'static str {
     }
 }
 
-/// A table rule lies on the edge of a cell.
-pub(crate) fn rule_overhang() -> Length {
-    half(TABLE_RULE)
+fn rule_width(theme: &Theme) -> Length {
+    theme.tables.rule_width.unwrap_or(DEFAULT_TABLE_RULE)
 }
 
 /// A shape can extend beyond its box by the reach of a mark or half a table rule.
 #[must_use]
 pub fn bleed(theme: &Theme) -> Length {
+    mark_reach(theme).max(half(rule_width(theme)))
+}
+
+/// Preserve the original allowance for shapes in paragraphs and cells.
+pub(crate) fn inline_bleed(theme: &Theme) -> Length {
+    mark_reach(theme).max(half(DEFAULT_TABLE_RULE))
+}
+
+fn mark_reach(theme: &Theme) -> Length {
     let InlineStyles {
         emphasis,
         strong,
@@ -185,7 +193,7 @@ pub fn bleed(theme: &Theme) -> Length {
         link,
         mark,
     } = &theme.inline;
-    let mut reach = rule_overhang();
+    let mut reach = Length::ZERO;
     for style in [emphasis, strong, code, link, mark] {
         if let Some(marker) = &style.marker {
             reach = reach.max(marker.extent);
@@ -908,11 +916,17 @@ impl Emitter<'_> {
 
     fn table(&mut self, outer: ExpectedBox, table: &Table) -> String {
         let theme = self.theme;
-        let rule = self.rgb(&theme.tables.rule);
-        let line = format!("table.hline(stroke: {TABLE_RULE} + {rule})");
+        let thickness = rule_width(theme);
+        let line = (thickness != Length::ZERO).then(|| {
+            let rule = self.rgb(&theme.tables.rule);
+            format!("table.hline(stroke: {thickness} + {rule})")
+        });
         let columns = alloc::vec!["auto"; table.header.cells.len()].join(", ");
         let padding = theme.tables.padding;
-        let gutter = padding.saturating_add(padding);
+        let gutter = theme
+            .tables
+            .gutter
+            .unwrap_or_else(|| padding.saturating_add(padding));
         let alignments: Vec<&str> = table
             .alignments
             .iter()
@@ -925,13 +939,13 @@ impl Emitter<'_> {
             let content = format!("text(weight: {weight}, {inner})");
             header.push(self.cell(outer, 0, &content));
         }
-        let mut cells = alloc::vec![line.clone()];
+        let mut cells: Vec<String> = line.iter().cloned().collect();
         for (index, row) in table.rows.iter().enumerate() {
             for cell in &row.cells {
                 let content = self.inlines(cell);
                 cells.push(self.cell(outer, index.saturating_add(1), &content));
             }
-            cells.push(line.clone());
+            cells.extend(line.iter().cloned());
         }
         format!(
             "grid(columns: (auto, 1fr), table(columns: ({columns},), align: ({},), column-gutter: {gutter}, inset: (x: 0pt, y: {padding}), stroke: none, table.header({},), {}), [])",
@@ -2139,6 +2153,39 @@ mod tests {
             rows: vec![row()],
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn the_table_gutter_and_the_rules_can_change_without_moving_the_rows() {
+        let mut theme = theme();
+        theme.tables.padding = Length::from_millipoints(6000);
+        theme.tables.gutter = Some(Length::from_millipoints(3125));
+        let slot = &mut theme.masters.last_mut().unwrap().slots[1];
+        slot.accepts = slot.accepts.with(crate::ir::BlockKind::Table);
+        let row = || TableRow {
+            span: Span::line(1, 1),
+            cells: vec![vec![Inline::Text(String::from("A"))], Vec::new()],
+        };
+        let table = Table {
+            alignments: vec![Alignment::Left, Alignment::Right],
+            header: row(),
+            rows: vec![row()],
+        };
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(1, None, vec![block(BlockBody::Table(table))])],
+        };
+        for width in [1500, 0] {
+            theme.tables.rule_width = Some(Length::from_millipoints(width));
+            let (_, emitted) = super::compose(&deck, &theme).unwrap();
+            let source = emitted.source.as_str();
+            assert!(source.contains("column-gutter: 3.125pt, inset: (x: 0pt, y: 6.000pt)"));
+            if width == 0 {
+                assert!(!source.contains("table.hline("));
+            } else {
+                assert_eq!(source.matches("table.hline(stroke: 1.500pt").count(), 2);
+            }
+        }
     }
 
     #[test]
