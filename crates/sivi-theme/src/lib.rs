@@ -1583,6 +1583,58 @@ follows = "none"
     }
 
     #[test]
+    fn the_three_front_pairs_still_overlap_when_the_title_leaves_the_page() {
+        let file = r#"schema = 1
+extends = "plain"
+[masters.grid-3.slots.title]
+region = { x = "900pt", y = "120pt", width = "120pt", height = "40pt" }
+[masters.grid-3.slots.first]
+region = { x = "60pt", y = "120pt", width = "120pt", height = "40pt" }
+[masters.grid-3.slots.second]
+region = { x = "80pt", y = "120pt", width = "120pt", height = "40pt" }
+[masters.grid-3.slots.third]
+region = { x = "90pt", y = "120pt", width = "120pt", height = "40pt" }
+"#;
+        let errors = parse(file).unwrap_err();
+        let found: Vec<_> = errors
+            .iter()
+            .map(|d| {
+                let at = d.primary.as_ref().unwrap().span.start;
+                (d.code, at.line, at.column, d.message.as_str())
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    Code::RegionOutsidePage,
+                    4,
+                    10,
+                    "the slot `title` leaves the page"
+                ),
+                (
+                    Code::RegionOverlap,
+                    8,
+                    10,
+                    "the slots `first` and `second` overlap"
+                ),
+                (
+                    Code::RegionOverlap,
+                    10,
+                    10,
+                    "the slots `first` and `third` overlap"
+                ),
+                (
+                    Code::RegionOverlap,
+                    10,
+                    10,
+                    "the slots `second` and `third` overlap"
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn an_overlap_points_to_the_changed_region_and_the_other_region_in_the_parent() {
         use sivi_core::span::Source;
         let child = r#"schema = 1
