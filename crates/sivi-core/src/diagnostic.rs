@@ -167,7 +167,7 @@ diagnostic_codes! {
     RegionOverlap,
     /// E0506: a text size below the theme's minimum.
     BelowMinimumSize,
-    /// E0507: a reference to an undefined color or text style.
+    /// E0507: a reference to an undefined color, text style, or named area.
     UndefinedReference,
     /// E0508: slot bindings that contradict each other.
     BindingConflict,
