@@ -179,6 +179,12 @@ fn layers<'src>(
     let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref()));
     inherit_text(&mut file, &mut child, &source)?;
     std::mem::take(&mut child.tables).apply_to(&mut file.tables);
+    if let Some(layout) = child.layout.take() {
+        layout.apply_to(
+            file.layout
+                .get_or_insert_with(schema::LayoutSection::default),
+        );
+    }
     let fonts = fonts.inherited(
         base.name,
         lines.span(parent.span()),
@@ -1524,6 +1530,22 @@ mod tests {
             assert_eq!(region.origin.y.millipoints(), 10_000);
             assert_eq!(region.size.height.millipoints(), 75_000);
         }
+    }
+
+    #[test]
+    fn a_child_selects_a_named_area_and_can_replace_the_span() {
+        let root = "schema = 1\nextends = \"plain\"\n";
+        let layout = "[layout]\nmargin_x = \"60pt\"\ngutter = \"30pt\"\ncolumns = 2\n[layout.areas.content]\ncolumns = [1,2]\ny = \"40pt\"\nheight = \"440pt\"\n";
+        let with =
+            |region: &str| format!("{root}{layout}[masters.blank.slots.body]\nregion = {region}");
+        let found = parse(&with("\"content\""));
+        assert!(found.is_ok());
+        assert_eq!(found.unwrap(), parse(PLAIN).unwrap());
+        let actual = with("{ area = \"content\", columns = [2,2] }");
+        let absolute = format!(
+            "{root}[masters.blank.slots.body]\nregion = {{x=\"495pt\", y=\"40pt\", width=\"405pt\", height=\"440pt\"}}"
+        );
+        assert_eq!(parse(&actual).unwrap(), parse(&absolute).unwrap());
     }
 
     #[test]

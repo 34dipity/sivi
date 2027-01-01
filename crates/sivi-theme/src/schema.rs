@@ -14,6 +14,7 @@ pub const SCHEMA: u32 = 1;
 pub(crate) struct ChildTheme {
     pub(crate) schema: u32,
     pub(crate) extends: String,
+    pub(crate) layout: Option<ChildLayout>,
     #[serde(default)]
     pub(crate) colors: BTreeMap<String, String>,
     pub(crate) palette: Option<PaletteSection>,
@@ -25,6 +26,62 @@ pub(crate) struct ChildTheme {
     pub(crate) text: BTreeMap<String, ChildTextStyle>,
     #[serde(default)]
     pub(crate) masters: toml::Table,
+}
+
+#[derive(Debug, Deserialize)]
+enum Removed {
+    #[serde(rename = "none")]
+    None,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Change<T> {
+    Remove(Removed),
+    Set(T),
+}
+
+impl<T> Change<T> {
+    fn into_value(self) -> Option<T> {
+        match self {
+            Self::Remove(Removed::None) => None,
+            Self::Set(value) => Some(value),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChildLayout {
+    margin_x: Option<Change<String>>,
+    gutter: Option<Change<String>>,
+    columns: Option<Change<u32>>,
+    #[serde(default)]
+    areas: BTreeMap<String, Change<AreaSection>>,
+}
+
+impl ChildLayout {
+    pub(crate) fn apply_to(self, layout: &mut LayoutSection) {
+        if let Some(change) = self.columns {
+            layout.columns = change.into_value();
+        }
+        if let Some(change) = self.gutter {
+            layout.gutter = change.into_value();
+        }
+        if let Some(change) = self.margin_x {
+            layout.margin_x = change.into_value();
+        }
+        for (name, change) in self.areas {
+            match change {
+                Change::Remove(Removed::None) => {
+                    layout.areas.remove(&name);
+                }
+                Change::Set(area) => {
+                    layout.areas.insert(name, area);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
