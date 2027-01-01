@@ -179,6 +179,12 @@ fn layers<'src>(
     let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref()));
     inherit_text(&mut file, &mut child, &source)?;
     std::mem::take(&mut child.tables).apply_to(&mut file.tables);
+    if let Some(layout) = child.layout.take() {
+        layout.apply_to(
+            file.layout
+                .get_or_insert_with(schema::LayoutSection::default),
+        );
+    }
     let fonts = fonts.inherited(
         base.name,
         lines.span(parent.span()),
@@ -1459,6 +1465,146 @@ mod tests {
                 errors[0].primary.as_ref().unwrap().span.start,
                 LineColumn::new(line, column)
             );
+        }
+    }
+
+    #[test]
+    fn every_column_needs_a_millipoint_after_the_margins_and_gutters() {
+        let with = |gap: &str| {
+            format!("{SMALL}\n[layout]\nmargin_x = \"40%\"\ncolumns = 3\ngutter = \"{gap}\"\n")
+        };
+        let bad = with("9.999pt");
+        let errors = parse(&bad).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, Code::ThemeValue);
+        assert_eq!(errors[0].notes, ["at `layout.gutter` in the theme"]);
+        assert_eq!(
+            errors[0].primary.as_ref().unwrap().span.start.line,
+            bad.lines().count()
+        );
+        assert_eq!(parse(&with("9.998pt")).unwrap(), parse(SMALL).unwrap());
+    }
+
+    #[test]
+    fn a_named_area_must_fit_its_page_even_without_a_reference() {
+        for (columns, height, expected, key) in [
+            ("[0,2]", "80pt", Code::ThemeValue, "columns"),
+            ("[2,1]", "80pt", Code::ThemeValue, "columns"),
+            ("[2,13]", "80pt", Code::ThemeValue, "columns"),
+            ("[1,12]", "0pt", Code::ThemeValue, "height"),
+            ("[1,12]", "80.001pt", Code::RegionOutsidePage, "height"),
+        ] {
+            let src = format!(
+                "{SMALL}\n[layout.areas.panel]\ncolumns = {columns}\ny = \"20%\"\nheight = \"{height}\""
+            );
+            let errors = parse(&src).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, expected);
+            assert_eq!(
+                errors[0].notes,
+                [format!("at `layout.areas.panel.{key}` in the theme")]
+            );
+        }
+    }
+
+    #[test]
+    fn a_slot_uses_a_named_area_or_replaces_its_columns() {
+        let base = SMALL.replace(
+            "region = { x = \"0pt\", y = \"0pt\", width = \"100%\", height = \"100%\" }",
+            "region = \"panel\"",
+        );
+        let theme = format!(
+            "{base}\n[layout.areas.panel]\ncolumns = [1, 12]\ny = \"10%\"\nheight = \"75%\""
+        );
+        for (text, x, width) in [
+            ("\"panel\"", 0, 100_000),
+            ("{ area = \"panel\", columns = [2,4] }", 8334, 25_002),
+            ("{ area = \"panel\", columns = [7,12] }", 50_002, 49_998),
+        ] {
+            let found = parse(&theme.replace("\"panel\"", text));
+            assert!(found.is_ok());
+            let loaded = found.unwrap();
+            let region = loaded.masters[0].slots[0].region;
+            assert_eq!(region.origin.x.millipoints(), x);
+            assert_eq!(region.size.width.millipoints(), width);
+            assert_eq!(region.origin.y.millipoints(), 10_000);
+            assert_eq!(region.size.height.millipoints(), 75_000);
+        }
+    }
+
+    #[test]
+    fn a_child_selects_a_named_area_and_can_replace_the_span() {
+        let root = "schema = 1\nextends = \"plain\"\n";
+        let layout = "[layout]\nmargin_x = \"60pt\"\ngutter = \"30pt\"\ncolumns = 2\n[layout.areas.content]\ncolumns = [1,2]\ny = \"40pt\"\nheight = \"440pt\"\n";
+        let with =
+            |region: &str| format!("{root}{layout}[masters.blank.slots.body]\nregion = {region}");
+        let found = parse(&with("\"content\""));
+        assert!(found.is_ok());
+        assert_eq!(found.unwrap(), parse(PLAIN).unwrap());
+        let actual = with("{ area = \"content\", columns = [2,2] }");
+        let absolute = format!(
+            "{root}[masters.blank.slots.body]\nregion = {{x=\"495pt\", y=\"40pt\", width=\"405pt\", height=\"440pt\"}}"
+        );
+        assert_eq!(parse(&actual).unwrap(), parse(&absolute).unwrap());
+    }
+
+    #[test]
+    fn only_effective_area_and_grid_values_have_source_rows() {
+        use sivi_core::span::Source;
+        let child = "schema = 1\nextends = 'plain'\n[layout]\ncolumns = 'none'\nmargin_x = 'none'\ngutter = 'none'\n[layout.areas]\ngone = 'none'\n[layout.areas.panel]\ny = '0pt'\nheight = '50%'\ncolumns = [1,12]\n[masters.blank.slots.body]\nregion = { area = 'panel', columns = [2,7] }";
+        let mut rows = Vec::new();
+        super::inspect(child, Some(&mut rows)).unwrap();
+        let mut names: Vec<_> = rows
+            .iter()
+            .filter(|r| {
+                r.path.starts_with("layout.")
+                    || r.path.starts_with("masters.blank.slots.body.region")
+            })
+            .map(|r| (r.path.as_str(), r.span.start.line, r.span.source))
+            .collect();
+        names.sort_unstable_by_key(|r| r.0);
+        assert_eq!(
+            names,
+            [
+                ("layout.areas.panel.columns", 12, Source::Theme),
+                ("layout.areas.panel.height", 11, Source::Theme),
+                ("layout.areas.panel.y", 10, Source::Theme),
+                ("masters.blank.slots.body.region.area", 14, Source::Theme),
+                ("masters.blank.slots.body.region.columns", 14, Source::Theme),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bad_area_reference_names_the_offending_value() {
+        let base = "schema = 1\r\nextends = 'plain'\r\n[layout.areas.panel]\r\ncolumns = [1,12]\r\ny = '10pt'\r\nheight = '90pt'\r\n[masters.blank.slots.body]\r\n";
+        for (reference, token, code) in [
+            ("'absent'", "'absent'", Code::UndefinedReference),
+            (
+                "{ area = 'absent', columns = [4,5] }",
+                "'absent'",
+                Code::UndefinedReference,
+            ),
+            (
+                "{ area = 'panel', columns = [3,2] }",
+                "[3,2]",
+                Code::ThemeValue,
+            ),
+            (
+                "{ area = 'panel', columns = [1,13] }",
+                "[1,13]",
+                Code::ThemeValue,
+            ),
+        ] {
+            let line = format!("region = {reference}");
+            let errors = parse(&format!("{base}{line}")).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let diagnostic = &errors[0];
+            assert_eq!(diagnostic.code, code);
+            let start = line.find(token).unwrap();
+            let span = diagnostic.primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(8, start.strict_add(1)));
+            assert_eq!(span.end, LineColumn::new(8, start.strict_add(token.len())));
         }
     }
 

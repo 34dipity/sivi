@@ -18,6 +18,20 @@ pub struct Setting {
 
 impl Setting {
     fn is_effective(&self, file: &crate::schema::ThemeFile) -> bool {
+        if let Some(field) = self.path.strip_prefix("layout.") {
+            let Some(layout) = &file.layout else {
+                return false;
+            };
+            return match field {
+                "columns" => layout.columns.is_some(),
+                "margin_x" => layout.margin_x.is_some(),
+                "gutter" => layout.gutter.is_some(),
+                _ => field
+                    .strip_prefix("areas.")
+                    .and_then(|path| path.split('.').next())
+                    .is_some_and(|name| layout.areas.contains_key(name)),
+            };
+        }
         match self.path.as_str() {
             "tables.gutter" => return file.tables.gutter.is_some(),
             "tables.rule_width" => return file.tables.rule_width.is_some(),

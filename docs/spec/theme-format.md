@@ -30,7 +30,7 @@ accent = "#173e72"
 
 Set `extends` before the first table to `plain`, `blank`, `editorial`, or `studio`.
 A path or an unknown name triggers [E0514](../diagnostics.md#e0514).
-A child theme accepts the optional `palette`, `colors`, `typography`, `text`, `tables`, and `masters` tables alongside `schema` and `extends`.
+A child theme accepts the optional `palette`, `colors`, `typography`, `text`, `tables`, `layout`, and `masters` tables alongside `schema` and `extends`.
 The child inherits any settings it leaves out.
 A [palette](#fonts-and-colors) in the child replaces the inherited colors for the roles it defines.
 A color under `colors` in the child takes precedence over both the palette and the parent.
@@ -330,6 +330,48 @@ The scheme replaces `code.background` and the text color with its own background
 Each token takes the color for its role.
 A slug the binary lacks reports `E0512` with the nearest slug.
 
+## Named areas
+
+Use [the column grid](../adr/themes-extend-one-parent-over-a-grid.md) to share positions across masters.
+In `[layout]`, set `margin_x` for both horizontal margins and `gutter` for the space between columns.
+Both default to zero.
+Use points or a percentage of the page width.
+The margins leave the vertical position unchanged.
+The grid defaults to twelve columns.
+
+```toml
+schema = 1
+extends = "plain"
+
+[layout]
+margin_x = "60pt"
+gutter = "30pt"
+columns = 2
+
+[layout.areas.panel]
+columns = [1, 2]
+y = "40pt"
+height = "440pt"
+
+[masters.blank.slots.body]
+region = { area = "panel", columns = [2, 2] }
+```
+
+On a 960 pt page, each column in the example spans 405 pt.
+The body starts 495 pt from the left edge.
+Set `region = "panel"` to use the entire 840 pt area, including the gutter.
+
+Number columns from one and include both ends of each span.
+A slot can replace the span with any valid pair of column numbers on the same grid.
+It keeps the area's `y` and `height` in points or percentages of the page height.
+Each column needs at least one millipoint after margins and gutters.
+When division leaves spare millipoints, the first columns each get one.
+
+A child inherits the grid and can replace a named area as a unit.
+Set `columns`, `margin_x`, or `gutter` to `"none"` in the child to restore the default.
+Use `[layout.areas]` with `panel = "none"` to remove the area.
+A slot that names an undefined area triggers [E0507](../diagnostics.md#e0507).
+
 ## Slots
 
 Set `binds` to `title`, `subtitle`, `section`, or `flow`.
@@ -340,7 +382,8 @@ A `#` needs a title slot.
 Each `##` labels the next section and leaves its block count at zero.
 Set `required` to `true` for a slot that needs content.
 A required section needs a block after its heading.
-Set `x`, `y`, `width`, and `height` in `region` and a style name in `text`.
+Use `text` for the slot's style name.
+Give `region` a [named area](#named-areas) or a table with `x`, `y`, `width`, and `height`.
 Choose `top`, `middle`, or `bottom` for `valign` and `left`, `center`, or `right` for `align`.
 Set `max_blocks` to limit the total number of blocks in the slot.
 A paragraph, a list of any length, and a table of any height together count as three blocks.
@@ -468,7 +511,7 @@ A region outside the page triggers `E0504`, and overlapping front slots trigger 
 For a master with up to eight slots, the check reports every region with no area and every region outside the page.
 It reports each overlapping pair of front slots whose regions have positive dimensions and fit on the page.
 Two regions can share an edge.
-Sizes below `typography.min_size` trigger `E0506`, and missing colors, styles, or fonts trigger `E0507`.
+Sizes below `typography.min_size` trigger `E0506`, and missing colors, styles, fonts, or named areas trigger `E0507`.
 
 Two masters with identical slots and `decor` or two title slots in one master trigger `E0508`.
 The same code covers gaps in section numbers, invalid backdrops, and `follows` cycles or references outside a master.

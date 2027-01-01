@@ -1,5 +1,7 @@
 //! The theme file read into the model, with every refused value named by its path in the file.
 
+mod areas;
+
 use crate::Locations;
 use crate::schema::DecorKind;
 use crate::schema::{
@@ -76,12 +78,15 @@ const UNIT_HELP: &str =
 const REGION_HELP: &str = "give the region a positive width and height";
 const INSIDE_HELP: &str = "keep the region inside the page size";
 
+#[derive(Default)]
 struct Loader<'src> {
     locations: Option<Locations<'src>>,
     diagnostics: Vec<Diagnostic>,
     colors: Vec<StyleName>,
     styles: Vec<StyleName>,
     page: Size,
+    grid: Option<sivi_core::layout_rules::ColumnGrid>,
+    areas: BTreeMap<String, Option<Rect>>,
 }
 
 impl Loader<'_> {
@@ -1230,7 +1235,7 @@ fn slot(loader: &mut Loader<'_>, path: &str, name: &str, section: &SlotSection) 
             .identifier(&format!("{path}.follows"), spelled)
             .map(Some)
     });
-    let region = loader.region(&format!("{path}.region"), &section.region);
+    let region = loader.slot_region(&format!("{path}.region"), &section.region);
     let (text, heading_style) = slot_styles(loader, path, binds, section);
     let gap_path = format!("{path}.gap");
     let gap = match section.gap.as_ref() {
@@ -1972,16 +1977,17 @@ pub(crate) fn build_at(
 ) -> Result<Theme, Vec<Diagnostic>> {
     let mut loader = Loader {
         locations: at,
-        diagnostics: Vec::new(),
-        colors: Vec::new(),
-        styles: Vec::new(),
-        page: Size::default(),
+        ..Loader::default()
     };
     let name = loader.identifier("theme.name", &file.theme.name);
     let width = loader.points("page.width", &file.page.width);
     let height = loader.points("page.height", &file.page.height);
     if let (Some(width), Some(height)) = (width, height) {
         loader.page = Size { width, height };
+        if let Some(layout) = &file.layout {
+            loader.read_grid(layout);
+            loader.read_areas(layout);
+        }
     }
     let colors = all_colors(&mut loader, file, child, child_colors);
     for style_key in file.text.keys() {
@@ -2052,7 +2058,7 @@ pub(crate) fn build_at(
 
 #[cfg(test)]
 mod tests {
-    use super::{Code, Loader, Size, ThemeFile, build, master};
+    use super::{Code, Loader, ThemeFile, build, master};
 
     #[test]
     fn a_master_needs_at_least_one_resolved_slot() {
@@ -2060,13 +2066,7 @@ mod tests {
             ("[slots]", Code::NoMasterOrSlot),
             ("[slots.body]\nbinds = false", Code::ThemeSchema),
         ] {
-            let mut loader = Loader {
-                locations: None,
-                diagnostics: Vec::new(),
-                colors: Vec::new(),
-                styles: Vec::new(),
-                page: Size::default(),
-            };
+            let mut loader = Loader::default();
             let raw: toml::Value = toml::from_str(definition).unwrap();
             assert!(master(&mut loader, "page", &raw).is_none());
             assert_eq!(loader.diagnostics.len(), 1);

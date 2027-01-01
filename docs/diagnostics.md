@@ -60,7 +60,7 @@ The [command line](spec/cli.md) explains the exit statuses and the JSON document
 | [E0504](#e0504) | error | `RegionOutsidePage` | a region outside the page |
 | [E0505](#e0505) | error | `RegionOverlap` | two slot regions that overlap |
 | [E0506](#e0506) | error | `BelowMinimumSize` | a text size below the theme's minimum |
-| [E0507](#e0507) | error | `UndefinedReference` | a reference to an undefined color or text style |
+| [E0507](#e0507) | error | `UndefinedReference` | a reference to an undefined color, text style, or named area |
 | [E0508](#e0508) | error | `BindingConflict` | slot bindings that contradict each other |
 | [E0509](#e0509) | error | `NoMasterOrSlot` | a theme without a master or a master without a slot |
 | [E0510](#e0510) | error | `MissingFace` | a font face the theme needs but no font provides |
@@ -357,7 +357,7 @@ A text size below the theme's minimum.
 ## E0507
 
 `UndefinedReference`, an error.
-A reference to an undefined color or text style.
+A reference to an undefined color, text style, or named area.
 
 ## E0508
 

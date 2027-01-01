@@ -713,6 +713,63 @@ fn a_child_can_reset_table_lengths_while_a_complete_theme_needs_points() {
 }
 
 #[test]
+fn the_cli_and_schema_accept_named_areas_and_complete_column_spans() {
+    use serde_json::{Value, json};
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let defs = &schema["definitions"];
+    let span = &defs["columnSpan"];
+    assert_eq!(span["minItems"], 2);
+    assert_eq!(span["maxItems"], 2);
+    assert_eq!(
+        span["items"],
+        json!({"$ref":"#/definitions/positiveColumn"})
+    );
+    assert_eq!(
+        defs["slot"]["properties"]["region"],
+        json!({"$ref":"#/definitions/slotRegion"})
+    );
+    assert_eq!(defs["area"]["required"], json!(["columns", "y", "height"]));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("theme.toml");
+    let mut disk = sivi::publish::Disk::default();
+    for (region, code) in [
+        ("'page'", None),
+        ("{ area='page',columns=[1,6] }", None),
+        ("{ area='page',columns=[7,6] }", Some("E0503")),
+        ("{ area='page',columns=[1,2,3] }", Some("E0502")),
+        ("{ area='page',columns=[1,2],x='5pt' }", Some("E0502")),
+        ("'missing'", Some("E0507")),
+    ] {
+        let src = format!(
+            "schema = 1\r\nextends = 'plain'\r\n[layout.areas.page]\r\ncolumns = [1,12]\r\ny = '0pt'\r\nheight = '100%'\r\n[masters.blank.slots.body]\r\nregion = {region}\r\n"
+        );
+        sivi::publish::publish(&mut disk, &path, src.as_bytes()).unwrap();
+        let run = sivi()
+            .args(["theme", "show"])
+            .arg(dir.path())
+            .args(["--format", "json"])
+            .assert()
+            .code(if code.is_some() { DIAGNOSTIC } else { SUCCESS });
+        let doc: Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+        if let Some(expected) = code {
+            let d = &doc["diagnostics"][0];
+            assert_eq!(d["code"], expected, "{region}");
+            assert_eq!(d["spans"][0]["start"]["line"], 8);
+        } else {
+            let row = doc["settings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["path"] == "layout.areas.page.columns")
+                .unwrap();
+            assert_eq!(row["value"], json!([1, 12]));
+            assert_eq!(row["start"], json!({"line":4,"column":11}));
+        }
+    }
+}
+
+#[test]
 fn the_cli_and_schema_keep_a_slot_gap_separate_from_the_list_gap() {
     use serde_json::{Value, json};
     let schema: Value =
@@ -1040,6 +1097,7 @@ fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
             "typography",
             "text",
             "tables",
+            "layout",
             "masters"
         ])
     );

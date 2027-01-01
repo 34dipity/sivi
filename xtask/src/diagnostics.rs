@@ -227,7 +227,7 @@ mod tests {
         );
         assert_eq!(
             meaning(Code::UndefinedReference),
-            "a reference to an undefined color or text style."
+            "a reference to an undefined color, text style, or named area."
         );
         assert_eq!(
             meaning(Code::LowContrast),
