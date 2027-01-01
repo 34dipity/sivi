@@ -117,6 +117,13 @@ Each region must have area and fit the page.
 Overlap is symmetric and a backdrop can lie under any region.
 Two front regions must never overlap.
 
+The [column grid](../../crates/sivi-core/src/layout_rules.rs) needs at least one millipoint per column after margins and gutters.
+For twelve columns, Kani checks both margins and an arbitrary pair of adjacent columns.
+The pair keeps one gutter, and a region covering both columns preserves their outer edges.
+The left column has the same width as the right column or one more millipoint.
+The proof covers page widths from 0 to 65,535 millipoints and margins and gutters from 0 to 255 millipoints.
+Native tests check other column counts and the limits of signed lengths.
+
 ### Input
 
 `escape_rules` round-trips each character without exposing raw control characters or quotes.
