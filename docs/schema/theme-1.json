@@ -151,6 +151,11 @@
     "slotPatch": {
       "type": "object",
       "additionalProperties": false,
+      "if": {
+        "required": ["heading_style"],
+        "properties": { "heading_style": { "not": { "const": "none" } } }
+      },
+      "then": { "properties": { "binds": { "const": "section" } } },
       "properties": {
         "binds": { "$ref": "#/definitions/slot/properties/binds" },
         "section": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/section" }] },
@@ -159,6 +164,7 @@
         "follows": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/follows" }] },
         "region": { "$ref": "#/definitions/slot/properties/region" },
         "text": { "$ref": "#/definitions/slot/properties/text" },
+        "heading_style": { "$ref": "#/definitions/slot/properties/heading_style" },
         "valign": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/valign" }] },
         "align": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/align" }] },
         "max_blocks": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/slot/properties/max_blocks" }] },
@@ -171,6 +177,8 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["binds", "region", "text"],
+      "if": { "required": ["heading_style"] },
+      "then": { "properties": { "binds": { "const": "section" } } },
       "properties": {
         "binds": { "type": "string", "enum": ["title", "subtitle", "section", "flow"] },
         "section": { "type": "integer", "minimum": 1 },
@@ -182,6 +190,7 @@
         "follows": { "$ref": "#/definitions/identifier" },
         "region": { "$ref": "#/definitions/region" },
         "text": { "$ref": "#/definitions/styleName" },
+        "heading_style": { "$ref": "#/definitions/styleName" },
         "valign": { "$ref": "#/definitions/valign" },
         "align": { "$ref": "#/definitions/align" },
         "max_blocks": { "type": "integer", "minimum": 0, "maximum": 4294967295 },

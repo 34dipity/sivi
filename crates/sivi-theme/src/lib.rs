@@ -1265,6 +1265,39 @@ mod tests {
     }
 
     #[test]
+    fn section_slots_name_their_heading_style() {
+        let complete = SMALL.replace(
+            "binds = \"flow\"",
+            "binds = \"section\"\nsection = 1\nheading_style = \"body\"",
+        );
+        assert_eq!(codes(&complete), vec![]);
+        let omitted = complete.replace("heading_style = \"body\"\n", "");
+        assert_ne!(omitted, complete);
+        assert_eq!(parse(&omitted).unwrap(), parse(&complete).unwrap());
+        let child =
+            "schema = 1\nextends = \"plain\"\n[masters.comparison.slots.left]\nheading_style = ";
+        assert_eq!(codes(&format!("{child}\"caption\"")), vec![]);
+        for (src, code) in [
+            (format!("{child}\"unlisted\""), Code::UndefinedReference),
+            (format!("{child}3"), Code::ThemeSchema),
+            (
+                format!("{child}\"caption\"").replace("comparison.slots.left", "blank.slots.body"),
+                Code::ThemeValue,
+            ),
+        ] {
+            let errors = parse(&src).unwrap_err();
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert_eq!(errors[0].code, code, "{errors:?}");
+            let span = errors[0].primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(4, 17));
+            assert_eq!(
+                span.end,
+                LineColumn::new(4, src.lines().last().unwrap().len())
+            );
+        }
+    }
+
+    #[test]
     fn ordered_lists_need_at_least_one_counting_symbol() {
         let declaration = "ordered = \"1.\"";
         let line = SMALL
@@ -1385,6 +1418,34 @@ region = { x = "124pt", y = "85pt", width = "686pt", height = "320pt" }
         let found = parse(child);
         assert!(found.is_ok());
         assert_eq!(found.unwrap(), parse(&standalone).unwrap());
+    }
+
+    #[test]
+    fn only_an_inherited_section_can_clear_its_implicit_heading_style() {
+        let base = "schema = 1\nextends = \"plain\"\n";
+        let clear = |slot: &str| {
+            format!("{base}[masters.comparison.slots.{slot}]\nheading_style = \"none\"\n")
+        };
+        let cleared = clear("right");
+        assert_eq!(codes(&cleared), vec![]);
+        assert_eq!(parse(&cleared).unwrap(), parse(base).unwrap());
+        for slot in ["title", "added"] {
+            assert_eq!(codes(&clear(slot)), vec![Code::ThemeSchema]);
+        }
+        let rebind = "binds = \"flow\"\nsection = \"none\"\n";
+        let implicit = format!("{base}[masters.comparison.slots.right]\n{rebind}");
+        assert_eq!(
+            parse(&implicit).unwrap(),
+            parse(&format!("{cleared}{rebind}")).unwrap()
+        );
+        assert_eq!(
+            parse(&implicit).unwrap(),
+            parse(&format!("{implicit}heading_style = \"none\"")).unwrap()
+        );
+        assert_eq!(
+            codes(&format!("{implicit}heading_style = \"title\"")),
+            vec![Code::ThemeValue]
+        );
     }
 
     #[test]

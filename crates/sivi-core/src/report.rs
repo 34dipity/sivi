@@ -350,6 +350,7 @@ impl Site<'_> {
             && slot.binds == self.slot.binds
             && slot.layer == self.slot.layer
             && slot.text == self.slot.text
+            && slot.heading_style == self.slot.heading_style
             && slot.align == self.slot.align
             && slot.region.size.width == self.bounds.size.width)
             .then_some(slot)
@@ -2587,6 +2588,35 @@ mod tests {
             masters_suggested(&sectioned_found[0].helps),
             vec!["sectioned"]
         );
+    }
+
+    #[test]
+    fn a_different_heading_style_requires_a_new_section_measurement() {
+        let mut chosen = theme();
+        let deck = deck_of(vec![slide_of(
+            1,
+            "pair",
+            vec![section_heading(1), paragraph(3, "a")],
+        )]);
+        let measured = measurement(vec![region(400_000)], Vec::new());
+        let suggestions = |theme: &Theme| {
+            let found = report_on(theme, &deck, &measured);
+            assert_eq!(found[0].code, Code::VerticalOverflow);
+            masters_suggested(&found[0].helps).len()
+        };
+        let set = |theme: &mut Theme, master: &str| {
+            theme
+                .masters
+                .iter_mut()
+                .find(|m| m.name.as_str() == master)
+                .unwrap()
+                .slots[0]
+                .heading_style = Some(StyleName::new("meta").unwrap());
+        };
+        set(&mut chosen, "sectioned");
+        assert_eq!(suggestions(&chosen), 0);
+        set(&mut chosen, "pair");
+        assert_eq!(suggestions(&chosen), 1);
     }
 
     #[test]

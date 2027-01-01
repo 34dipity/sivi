@@ -18,6 +18,7 @@ impl Level {
             Self::Slot => matches!(
                 name,
                 "section"
+                    | "heading_style"
                     | "accepts"
                     | "required"
                     | "follows"
@@ -66,10 +67,15 @@ fn merge<'s>(
         *parent = child.clone();
         return Ok(());
     };
+    let inherited_section = matches!(level, Level::Slot)
+        && items.get("binds").and_then(|v| v.get_ref().as_str()) == Some("section");
     for (key, value) in changes {
         let name: &str = key.get_ref();
         if level.can_remove(name) && value.get_ref().as_str() == Some("none") {
-            items.remove(name).ok_or_else(|| value.span())?;
+            let implicit = inherited_section && name == "heading_style";
+            if items.remove(name).is_none() && !implicit {
+                return Err(value.span());
+            }
         } else if let Some(nested) = level.nested(name) {
             let previous = items
                 .entry(key.clone())

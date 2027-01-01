@@ -650,6 +650,65 @@ fn a_ninth_slot_stops_the_theme_before_the_binder_sees_the_deck() {
 }
 
 #[test]
+fn the_heading_style_belongs_to_a_section_and_records_its_source() {
+    use serde_json::{Value, json};
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let defs = &schema["definitions"];
+    let slot = &defs["slot"];
+    let patch = &defs["slotPatch"];
+    assert_eq!(
+        slot["properties"]["heading_style"],
+        json!({"$ref":"#/definitions/styleName"})
+    );
+    assert_eq!(slot["if"], json!({"required":["heading_style"]}));
+    assert_eq!(
+        slot["then"],
+        json!({"properties":{"binds":{"const":"section"}}})
+    );
+    assert_eq!(
+        patch["properties"]["heading_style"],
+        json!({"$ref":"#/definitions/slot/properties/heading_style"})
+    );
+    assert_eq!(
+        patch["if"],
+        json!({"required":["heading_style"],"properties":{"heading_style":{"not":{"const":"none"}}}})
+    );
+    assert_eq!(patch["then"], slot["then"]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("theme.toml");
+    let mut disk = sivi::publish::Disk::default();
+    let setting = "masters.comparison.slots.left.heading_style";
+    for choice in ["caption", "none"] {
+        let text = format!(
+            "schema = 1\r\nextends = 'plain'\r\n[masters.comparison.slots.left]\r\nheading_style = '{choice}'\r\n"
+        );
+        sivi::publish::publish(&mut disk, &file, text.as_bytes()).unwrap();
+        let run = sivi()
+            .args(["theme", "show"])
+            .arg(dir.path())
+            .args(["--format", "json"])
+            .assert()
+            .code(SUCCESS);
+        let report: Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+        let row = report["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["path"] == setting);
+        if choice == "none" {
+            assert!(row.is_none());
+        } else {
+            assert_eq!(
+                row.unwrap(),
+                &json!({"path":setting,"file":sivi::io::path_label(&file),"value":choice,"start":{"line":4,"column":17},"end":{"line":4,"column":25}})
+            );
+        }
+    }
+}
+
+#[test]
 fn the_theme_schema_and_typst_agree_on_list_numbering() {
     use sivi_typst::{SiviWorld, compile};
     let schema: serde_json::Value =
