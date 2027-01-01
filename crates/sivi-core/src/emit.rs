@@ -604,10 +604,17 @@ impl Emitter<'_> {
         sole: bool,
     ) -> Option<String> {
         let theme = self.theme;
-        let Some(style) = theme.text_style(&slot.text) else {
+        let name = if let BlockBody::Heading(heading) = &block.body
+            && heading.level == HeadingLevel::Section
+        {
+            slot.heading_style.as_ref().unwrap_or(&slot.text)
+        } else {
+            &slot.text
+        };
+        let Some(style) = theme.text_style(name) else {
             self.internal(format!(
-                "slot `{}` names the text style `{}`, which the theme lacks",
-                slot.name, slot.text
+                "slot `{}` names the text style `{name}`, which the theme lacks",
+                slot.name
             ));
             return None;
         };
@@ -641,17 +648,9 @@ impl Emitter<'_> {
     }
 
     fn heading(&mut self, slot: &Slot, style: &TextStyle, heading: &Heading) -> String {
-        let theme = self.theme;
-        let (level, style) = match heading.level {
-            HeadingLevel::Title => (TITLE_LEVEL, style),
-            HeadingLevel::Section => (
-                SECTION_LEVEL,
-                theme
-                    .text_style(
-                        &StyleName::new("heading").unwrap_or_else(|_invalid| slot.text.clone()),
-                    )
-                    .unwrap_or(style),
-            ),
+        let level = match heading.level {
+            HeadingLevel::Title => TITLE_LEVEL,
+            HeadingLevel::Section => SECTION_LEVEL,
         };
         let inner = self.inlines(&heading.inlines);
         let fill = self.rgb(&style.color);
@@ -2241,6 +2240,67 @@ mod tests {
             "{}",
             emitted.source
         );
+    }
+
+    #[test]
+    fn a_section_style_changes_the_heading_alone() {
+        let mut theme = theme();
+        let section = &mut theme.masters.last_mut().unwrap().slots[1];
+        section.binds = Binding::Section(1);
+        section.heading_style = Some(style("meta"));
+        let heading = |level| {
+            block(BlockBody::Heading(Heading {
+                level,
+                inlines: vec![Inline::Text(String::from("Label"))],
+            }))
+        };
+        let deck = Deck {
+            head: Head::default(),
+            slides: vec![slide(
+                1,
+                None,
+                vec![
+                    heading(HeadingLevel::Title),
+                    heading(HeadingLevel::Section),
+                    block(BlockBody::Paragraph(Paragraph {
+                        inlines: vec![Inline::Text(String::from("Answer"))],
+                    })),
+                ],
+            )],
+        };
+        let (_, emitted) = super::compose(&deck, &theme).unwrap();
+        let sizes = emitted
+            .source
+            .as_str()
+            .split("show heading: set text(")
+            .skip(1)
+            .map(|part| {
+                part.split_once(", size: ")
+                    .unwrap()
+                    .1
+                    .split_once(',')
+                    .unwrap()
+                    .0
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(sizes, ["24.000pt", "18.000pt"]);
+        let paragraph = emitted
+            .source
+            .as_str()
+            .split_once("text(\"Answer\")")
+            .unwrap()
+            .0;
+        assert!(
+            paragraph
+                .rsplit_once(", size: ")
+                .unwrap()
+                .1
+                .starts_with("24.000pt,")
+        );
+        theme.masters.last_mut().unwrap().slots[1].heading_style = Some(style("absent"));
+        let bound = bind(&deck, &theme).unwrap();
+        let errors = bound.typst_source().unwrap_err();
+        assert_eq!(errors[0].code, crate::diagnostic::Code::Internal);
     }
 
     #[test]
