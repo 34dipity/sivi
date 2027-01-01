@@ -1549,6 +1549,33 @@ mod tests {
     }
 
     #[test]
+    fn only_effective_area_and_grid_values_have_source_rows() {
+        use sivi_core::span::Source;
+        let child = "schema = 1\nextends = 'plain'\n[layout]\ncolumns = 'none'\nmargin_x = 'none'\ngutter = 'none'\n[layout.areas]\ngone = 'none'\n[layout.areas.panel]\ny = '0pt'\nheight = '50%'\ncolumns = [1,12]\n[masters.blank.slots.body]\nregion = { area = 'panel', columns = [2,7] }";
+        let mut rows = Vec::new();
+        super::inspect(child, Some(&mut rows)).unwrap();
+        let mut names: Vec<_> = rows
+            .iter()
+            .filter(|r| {
+                r.path.starts_with("layout.")
+                    || r.path.starts_with("masters.blank.slots.body.region")
+            })
+            .map(|r| (r.path.as_str(), r.span.start.line, r.span.source))
+            .collect();
+        names.sort_unstable_by_key(|r| r.0);
+        assert_eq!(
+            names,
+            [
+                ("layout.areas.panel.columns", 12, Source::Theme),
+                ("layout.areas.panel.height", 11, Source::Theme),
+                ("layout.areas.panel.y", 10, Source::Theme),
+                ("masters.blank.slots.body.region.area", 14, Source::Theme),
+                ("masters.blank.slots.body.region.columns", 14, Source::Theme),
+            ]
+        );
+    }
+
+    #[test]
     fn a_child_changes_one_region_and_keeps_every_other_slot_setting() {
         let child = r#"schema = 1
 extends = "plain"
