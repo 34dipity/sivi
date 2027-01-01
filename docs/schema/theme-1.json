@@ -6,7 +6,7 @@
   "required": ["schema"],
   "if": { "required": ["extends"] },
   "then": {
-    "propertyNames": { "enum": ["schema", "extends", "palette", "colors", "typography", "text", "tables", "masters"] },
+    "propertyNames": { "enum": ["schema", "extends", "palette", "colors", "typography", "text", "tables", "layout", "masters"] },
     "properties": {
       "masters": {
         "additionalProperties": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/masterPatch" }] }
@@ -46,6 +46,14 @@
         "additionalProperties": { "$ref": "#/definitions/master" }
       },
       "typography": { "required": ["min_size", "paragraph_gap"] },
+      "layout": {
+        "properties": {
+          "margin_x": { "$ref": "#/definitions/along" },
+          "gutter": { "$ref": "#/definitions/along" },
+          "columns": { "$ref": "#/definitions/positiveColumn" },
+          "areas": { "additionalProperties": { "$ref": "#/definitions/area" } }
+        }
+      },
       "tables": {
         "required": ["text", "header_weight", "rule", "padding"],
         "properties": {
@@ -79,6 +87,38 @@
     "identifier": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
     "align": { "type": "string", "enum": ["left", "center", "right"] },
     "valign": { "type": "string", "enum": ["top", "middle", "bottom"] },
+    "positiveColumn": { "type": "integer", "minimum": 1, "maximum": 4294967295 },
+    "columnSpan": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "$ref": "#/definitions/positiveColumn" }
+    },
+    "area": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns", "y", "height"],
+      "properties": {
+        "columns": { "$ref": "#/definitions/columnSpan" },
+        "y": { "$ref": "#/definitions/along" },
+        "height": { "$ref": "#/definitions/along" }
+      }
+    },
+    "slotRegion": {
+      "oneOf": [
+        { "$ref": "#/definitions/region" },
+        { "$ref": "#/definitions/identifier" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["area", "columns"],
+          "properties": {
+            "area": { "$ref": "#/definitions/identifier" },
+            "columns": { "$ref": "#/definitions/columnSpan" }
+          }
+        }
+      ]
+    },
     "region": {
       "type": "object",
       "additionalProperties": false,
@@ -196,7 +236,7 @@
         },
         "required": { "type": "boolean" },
         "follows": { "$ref": "#/definitions/identifier" },
-        "region": { "$ref": "#/definitions/region" },
+        "region": { "$ref": "#/definitions/slotRegion" },
         "text": { "$ref": "#/definitions/styleName" },
         "heading_style": { "$ref": "#/definitions/styleName" },
         "gap": { "$ref": "#/definitions/measure" },
@@ -308,6 +348,20 @@
       "additionalProperties": false,
       "required": ["name"],
       "properties": { "name": { "$ref": "#/definitions/identifier" } }
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "margin_x": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/along" }] },
+        "gutter": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/along" }] },
+        "columns": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/positiveColumn" }] },
+        "areas": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/identifier" },
+          "additionalProperties": { "anyOf": [{ "const": "none" }, { "$ref": "#/definitions/area" }] }
+        }
+      }
     },
     "page": {
       "type": "object",
