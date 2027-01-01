@@ -1444,6 +1444,20 @@ region = { x = "124pt", y = "85pt", width = "686pt", height = "320pt" }
     }
 
     #[test]
+    fn a_child_can_restore_the_default_block_gap_only_on_an_inherited_slot() {
+        let root = "schema = 1\nextends = \"plain\"\n";
+        for slot in ["comparison.slots.left", "blank.slots.body"] {
+            let reset = format!("{root}[masters.{slot}]\ngap = \"none\"");
+            assert_eq!(codes(&reset), vec![]);
+            assert_eq!(parse(&reset).unwrap(), parse(root).unwrap());
+        }
+        let fresh = format!("{root}[masters.blank.slots.added]\nbinds = \"flow\"\ngap = \"none\"");
+        assert_eq!(codes(&fresh), vec![Code::ThemeSchema]);
+        let direct = format!("{SMALL}\ngap = \"none\"");
+        assert_eq!(codes(&direct), vec![Code::ThemeValue]);
+    }
+
+    #[test]
     fn only_an_inherited_section_can_clear_its_implicit_heading_style() {
         let base = "schema = 1\nextends = \"plain\"\n";
         let clear = |slot: &str| {
