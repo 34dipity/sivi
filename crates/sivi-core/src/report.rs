@@ -5,7 +5,7 @@
 use crate::bind::{self, BoundDeck, BoundRegion, BoundSlide};
 use crate::binder::{self, BindState, Step};
 use crate::diagnostic::{Code, Diagnostic, SlideRef};
-use crate::emit::{bleed, mark_reach};
+use crate::emit::{bleed, inline_bleed};
 use crate::fit_rules::{Fit, PageVerdict, fit, overrun, pages};
 use crate::image::{self, MIN_PIXELS_PER_INCH};
 use crate::ir::{self, Block, BlockBody, BlockKind, Slide};
@@ -291,7 +291,7 @@ impl Site<'_> {
     fn excesses(&self, theme: &Theme) -> BTreeMap<usize, Excess<'_>> {
         let room = theme.code.spacing().room(self.bounds.size.width);
         let table = bleed(theme);
-        let marks = mark_reach(theme);
+        let marks = inline_bleed(theme);
         let mut widest = BTreeMap::new();
         for item in &self.boxes {
             let part = item.part;
@@ -1943,6 +1943,30 @@ mod tests {
         assert_eq!(found(vec![rule(0, 400_250)]), Vec::new());
         let bled = found(vec![rule(-1_250, 401_250)]);
         assert_eq!(bled, vec![wider("2pt", 1)]);
+    }
+
+    #[test]
+    fn a_paragraph_keeps_the_same_shape_tolerance_at_every_rule_width() {
+        let deck = deck(vec![paragraph(1, "inline")]);
+        for width in [None, Some(mp(0)), Some(mp(4000))] {
+            let mut theme = theme();
+            theme.tables.rule_width = width;
+            let report = |extra| {
+                let mark = Leaf {
+                    kind: ItemKind::Shape,
+                    ..leaf((0, 0), (REGION_WIDTH.strict_add(extra), 1_000))
+                };
+                report_on(
+                    &theme,
+                    &deck,
+                    &measurement(vec![region(20_000)], vec![mark]),
+                )
+            };
+            assert_eq!(report(260), Vec::<Diagnostic>::new());
+            let outside = report(261);
+            assert_eq!(outside.len(), 1);
+            assert_eq!(outside[0].code, Code::HorizontalOverflow);
+        }
     }
 
     #[test]

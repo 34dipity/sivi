@@ -180,7 +180,12 @@ pub fn bleed(theme: &Theme) -> Length {
     mark_reach(theme).max(half(rule_width(theme)))
 }
 
-pub(crate) fn mark_reach(theme: &Theme) -> Length {
+/// Preserve the original allowance for shapes in paragraphs and cells.
+pub(crate) fn inline_bleed(theme: &Theme) -> Length {
+    mark_reach(theme).max(half(DEFAULT_TABLE_RULE))
+}
+
+fn mark_reach(theme: &Theme) -> Length {
     let InlineStyles {
         emphasis,
         strong,
