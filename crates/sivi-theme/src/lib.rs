@@ -1421,6 +1421,34 @@ region = { x = "124pt", y = "85pt", width = "686pt", height = "320pt" }
     }
 
     #[test]
+    fn only_an_inherited_section_can_clear_its_implicit_heading_style() {
+        let base = "schema = 1\nextends = \"plain\"\n";
+        let clear = |slot: &str| {
+            format!("{base}[masters.comparison.slots.{slot}]\nheading_style = \"none\"\n")
+        };
+        let cleared = clear("right");
+        assert_eq!(codes(&cleared), vec![]);
+        assert_eq!(parse(&cleared).unwrap(), parse(base).unwrap());
+        for slot in ["title", "added"] {
+            assert_eq!(codes(&clear(slot)), vec![Code::ThemeSchema]);
+        }
+        let rebind = "binds = \"flow\"\nsection = \"none\"\n";
+        let implicit = format!("{base}[masters.comparison.slots.right]\n{rebind}");
+        assert_eq!(
+            parse(&implicit).unwrap(),
+            parse(&format!("{cleared}{rebind}")).unwrap()
+        );
+        assert_eq!(
+            parse(&implicit).unwrap(),
+            parse(&format!("{implicit}heading_style = \"none\"")).unwrap()
+        );
+        assert_eq!(
+            codes(&format!("{implicit}heading_style = \"title\"")),
+            vec![Code::ThemeValue]
+        );
+    }
+
+    #[test]
     fn a_child_removes_masters_slots_and_optional_settings_in_document_order() {
         let src = r#"schema = 1
 extends = "plain"
