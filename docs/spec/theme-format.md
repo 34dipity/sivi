@@ -175,6 +175,11 @@ Set `font` to a family name or a nonempty list of names, or use the [default fon
 The `inline` table gives a mark for `emphasis`, `strong`, `code`, `link`, and `mark`.
 
 Use `lists` for `bullets`, `ordered`, `indent`, and `gap`.
+The `ordered` pattern needs at least one [counting symbol](https://github.com/typst/typst/blob/9dfd3a08500b7896045f907433cf7b4b02434fad/crates/typst-library/src/model/numbering.rs#L292-L313).
+For example, `"1."`, `"a)"`, and `"（一）"` number the items.
+A pattern such as `"?"` triggers [E0503](../diagnostics.md#e0503) when the theme loads, even if the slide has no list.
+If none of the fonts in the theme can display the marker, the compiler reports [E0604](../diagnostics.md#e0604) during layout.
+
 In `code`, set `font`, `size`, `line_height`, `background`, `padding`, `highlight`, `tab_width`, and optional `theme`.
 Set `tab_width` to an integer from 1 to 16 for the number of spaces per tab.
 For example, `tab_width = 17` triggers `E0503`.

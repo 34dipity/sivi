@@ -349,7 +349,7 @@
       "required": ["bullets", "ordered", "indent", "gap"],
       "properties": {
         "bullets": { "type": "array", "minItems": 1, "items": { "type": "string" } },
-        "ordered": { "type": "string" },
+        "ordered": { "type": "string", "pattern": "[1①⓵aAiI\u03b1\u0391\u0561\u0531\u05d0一壹あいアイ\u3131\uac00\u0661\u0623\u06f1\u0967\u0f21\u09e7\u0995*]" },
         "indent": { "$ref": "#/definitions/measure" },
         "gap": { "$ref": "#/definitions/measure" }
       }
