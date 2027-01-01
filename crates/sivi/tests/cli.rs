@@ -1097,6 +1097,7 @@ fn a_child_lists_only_bundled_parents_in_the_schema_and_the_reader() {
             "typography",
             "text",
             "tables",
+            "layout",
             "masters"
         ])
     );
