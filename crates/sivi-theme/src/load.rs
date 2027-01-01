@@ -1235,7 +1235,7 @@ fn slot(loader: &mut Loader<'_>, path: &str, name: &str, section: &SlotSection) 
             .identifier(&format!("{path}.follows"), spelled)
             .map(Some)
     });
-    let region = loader.region(&format!("{path}.region"), &section.region);
+    let region = loader.slot_region(&format!("{path}.region"), &section.region);
     let (text, heading_style) = slot_styles(loader, path, binds, section);
     let gap_path = format!("{path}.gap");
     let gap = match section.gap.as_ref() {

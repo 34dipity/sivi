@@ -341,6 +341,15 @@ pub struct RegionSection {
     pub height: String,
 }
 
+/// A slot can keep a named area's height and choose a different span of columns.
+#[derive(Debug, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum SlotRegion {
+    Absolute(RegionSection),
+    Named(String),
+    Span { area: String, columns: [u32; 2] },
+}
+
 /// Keep a section in the layout when an optional string has the wrong type.
 /// Dropping the slot would also report a gap in the section numbers.
 #[derive(Debug, Deserialize)]
@@ -360,7 +369,7 @@ pub struct SlotSection {
     #[serde(default)]
     pub required: bool,
     pub follows: Option<String>,
-    pub region: RegionSection,
+    pub region: SlotRegion,
     pub text: String,
     pub heading_style: Option<SlotString>,
     pub gap: Option<SlotString>,

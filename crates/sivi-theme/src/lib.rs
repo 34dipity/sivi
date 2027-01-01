@@ -1502,6 +1502,31 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_uses_a_named_area_or_replaces_its_columns() {
+        let base = SMALL.replace(
+            "region = { x = \"0pt\", y = \"0pt\", width = \"100%\", height = \"100%\" }",
+            "region = \"panel\"",
+        );
+        let theme = format!(
+            "{base}\n[layout.areas.panel]\ncolumns = [1, 12]\ny = \"10%\"\nheight = \"75%\""
+        );
+        for (text, x, width) in [
+            ("\"panel\"", 0, 100_000),
+            ("{ area = \"panel\", columns = [2,4] }", 8334, 25_002),
+            ("{ area = \"panel\", columns = [7,12] }", 50_002, 49_998),
+        ] {
+            let found = parse(&theme.replace("\"panel\"", text));
+            assert!(found.is_ok());
+            let loaded = found.unwrap();
+            let region = loaded.masters[0].slots[0].region;
+            assert_eq!(region.origin.x.millipoints(), x);
+            assert_eq!(region.size.width.millipoints(), width);
+            assert_eq!(region.origin.y.millipoints(), 10_000);
+            assert_eq!(region.size.height.millipoints(), 75_000);
+        }
+    }
+
+    #[test]
     fn a_child_changes_one_region_and_keeps_every_other_slot_setting() {
         let child = r#"schema = 1
 extends = "plain"

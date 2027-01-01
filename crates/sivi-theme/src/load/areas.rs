@@ -1,9 +1,36 @@
 use super::{Code, GeometryError, Loader, Rect, geometry_rules, value};
-use crate::schema::{AreaSection, LayoutSection};
+use crate::schema::{AreaSection, LayoutSection, SlotRegion};
 use sivi_core::layout_rules::{ColumnGrid, DEFAULT_COLUMNS};
 use sivi_core::length::Length;
 
 impl Loader<'_> {
+    pub(super) fn slot_region(&mut self, path: &str, region: &SlotRegion) -> Option<Rect> {
+        match region {
+            SlotRegion::Absolute(spec) => self.region(path, spec),
+            SlotRegion::Named(name) => self.area_reference(path, name),
+            SlotRegion::Span { area, columns } => {
+                let found = self.area_reference(&format!("{path}.area"), area)?;
+                self.span(path, *columns, (found.origin.y, found.size.height))
+            }
+        }
+    }
+
+    fn area_reference(&mut self, path: &str, name: &str) -> Option<Rect> {
+        self.identifier(path, name)?;
+        if let Some(found) = self.areas.get(name) {
+            return *found;
+        }
+        self.refuse(
+            path,
+            super::Fault {
+                code: Code::UndefinedReference,
+                message: format!("the theme has no area named `{name}`"),
+                help: "declare the area under `layout.areas` or use the name of an existing area",
+            },
+        );
+        None
+    }
+
     pub(super) fn read_areas(&mut self, layout: &LayoutSection) {
         for (name, area) in &layout.areas {
             let found = self.named("layout.areas", name, |loader| loader.read_area(name, area));
