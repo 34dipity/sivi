@@ -3,10 +3,10 @@
 use crate::Locations;
 use crate::schema::DecorKind;
 use crate::schema::{
-    CodeSection, DecorSection, FontSection, FontSpec, HeadingStyle, ImageSection, InlineSection,
-    ListsSection, MarkSection, MarkerSection, MasterSection, PaletteSection, QuotesSection,
-    RegionSection, ScrimSection, ShadowSection, ShadowSpec, SlotSection, TablesSection,
-    TextSection, ThemeFile, TypographySection, UnderlineSection, UnderlineSpec,
+    CodeSection, DecorSection, FontSection, FontSpec, ImageSection, InlineSection, ListsSection,
+    MarkSection, MarkerSection, MasterSection, PaletteSection, QuotesSection, RegionSection,
+    ScrimSection, ShadowSection, ShadowSpec, SlotSection, SlotString, TablesSection, TextSection,
+    ThemeFile, TypographySection, UnderlineSection, UnderlineSpec,
 };
 use crate::units::{self, Unit};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -1170,7 +1170,7 @@ fn slot_styles(
     let text = loader.style_ref(&format!("{path}.text"), &section.text);
     let field = format!("{path}.heading_style");
     let heading = match (binds, section.heading_style.as_ref()) {
-        (_, Some(HeadingStyle::Invalid(_))) => {
+        (_, Some(SlotString::Invalid(_))) => {
             loader.refuse(
                 &field,
                 Fault {
@@ -1181,16 +1181,14 @@ fn slot_styles(
             );
             None
         }
-        (Some(Binding::Section(_)), Some(HeadingStyle::Name(name))) => {
-            loader.style_ref(&field, name)
-        }
+        (Some(Binding::Section(_)), Some(SlotString::Text(name))) => loader.style_ref(&field, name),
         (Some(Binding::Section(_)), None) => loader
             .styles
             .iter()
             .find(|name| name.as_str() == "heading")
             .or(text.as_ref())
             .cloned(),
-        (Some(_), Some(HeadingStyle::Name(_))) => {
+        (Some(_), Some(SlotString::Text(_))) => {
             loader.related(
                 &field,
                 &format!("{path}.binds"),
@@ -1224,6 +1222,22 @@ fn slot(loader: &mut Loader<'_>, path: &str, name: &str, section: &SlotSection) 
     });
     let region = loader.region(&format!("{path}.region"), &section.region);
     let (text, heading_style) = slot_styles(loader, path, binds, section);
+    let gap_path = format!("{path}.gap");
+    let gap = match section.gap.as_ref() {
+        Some(SlotString::Text(length)) => loader.measure(&gap_path, length),
+        Some(SlotString::Invalid(_)) => {
+            loader.refuse(
+                &gap_path,
+                Fault {
+                    code: Code::ThemeSchema,
+                    message: String::from("a block gap must be a string"),
+                    help: "write a length in points or ems",
+                },
+            );
+            None
+        }
+        None => None,
+    };
     let valign = section
         .valign
         .as_ref()
@@ -1247,6 +1261,7 @@ fn slot(loader: &mut Loader<'_>, path: &str, name: &str, section: &SlotSection) 
         region: region?,
         text: text?,
         heading_style,
+        gap,
         valign: valign?,
         align: align?,
         layer: layer?,

@@ -19,6 +19,7 @@ impl Level {
                 name,
                 "section"
                     | "heading_style"
+                    | "gap"
                     | "accepts"
                     | "required"
                     | "follows"
@@ -67,12 +68,14 @@ fn merge<'s>(
         *parent = child.clone();
         return Ok(());
     };
-    let inherited_section = matches!(level, Level::Slot)
-        && items.get("binds").and_then(|v| v.get_ref().as_str()) == Some("section");
+    let inherited_slot = matches!(level, Level::Slot) && items.contains_key("binds");
+    let inherited_section =
+        inherited_slot && items.get("binds").and_then(|v| v.get_ref().as_str()) == Some("section");
     for (key, value) in changes {
         let name: &str = key.get_ref();
         if level.can_remove(name) && value.get_ref().as_str() == Some("none") {
-            let implicit = inherited_section && name == "heading_style";
+            let implicit =
+                (name == "gap" && inherited_slot) || (name == "heading_style" && inherited_section);
             if items.remove(name).is_none() && !implicit {
                 return Err(value.span());
             }

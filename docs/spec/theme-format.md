@@ -151,6 +151,7 @@ max_depth = "none"
 ```
 
 A section slot inherits its [heading style](#section-headings) even when the parent uses the default.
+Each slot inherits a [block gap](#block-spacing) too.
 Removing any other declaration that the parent lacks triggers [E0502](../diagnostics.md#e0502).
 If two slots overlap after a change, the diagnostic can point to both the change and the inherited region.
 
@@ -199,6 +200,7 @@ In every [line box](../adr/baseline-distance-across-font-families.md), the basel
 The rest of the distance is [leading](https://typst.app/docs/reference/model/par/#parameters-leading).
 
 `typography.paragraph_gap` adds space to the leading between blocks.
+A [slot gap](#block-spacing) takes precedence over the default for the slot.
 `lists.gap` does the same between list items.
 Both gaps use the text style of the slot.
 The compiler rounds each sum to the nearest 0.001 pt, with ties up.
@@ -335,6 +337,29 @@ The compiler rejects unknown keys.
 
 For each flow block, the [binder](../adr/slot-binding-grammar.md) prefers the first slot whose `follows` names the previous block's slot.
 If no follower exists or the follower refuses the block, the binder tries flow slots in declaration order.
+
+### Block spacing
+
+Use `gap` on a slot to change the space between blocks in that slot.
+The default comes from `typography.paragraph_gap`.
+A child can use `gap = "none"` on an inherited slot to restore the default.
+
+In the following example, consecutive one-line paragraphs in the left column have a baseline distance of 40.8 pt.
+The text size is 24 pt and the line height is 1.45 times the text size.
+The compiler adds the 6 pt gap to the 34.8 pt line height.
+The right column keeps the default gap of 0.15 em and a baseline distance of 38.4 pt.
+
+```toml
+schema = 1
+extends = "plain"
+
+[masters.comparison.slots.left]
+gap = "6pt"
+```
+
+Use points or ems relative to the slot's text size.
+The setting leaves the distance between lines of a paragraph and between list items unchanged.
+A larger gap leaves less room for [pictures](#pictures-and-backdrops) between blocks.
 
 ### Section headings
 

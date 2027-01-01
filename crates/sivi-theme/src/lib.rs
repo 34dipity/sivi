@@ -1265,6 +1265,29 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_gap_is_a_length_in_points_or_ems() {
+        let child = "schema = 1\nextends = \"plain\"\n[masters.comparison.slots.left]\ngap = ";
+        for length in ["6pt", ".25em", "0pt"] {
+            assert_eq!(codes(&format!("{SMALL}\ngap = \"{length}\"")), vec![]);
+            assert_eq!(codes(&format!("{child}\"{length}\"")), vec![]);
+        }
+        for (raw, code) in [
+            ("3", Code::ThemeSchema),
+            ("false", Code::ThemeSchema),
+            ("\"-1pt\"", Code::ThemeValue),
+            ("\"10%\"", Code::ThemeValue),
+            ("\"1.0001em\"", Code::ThemeValue),
+        ] {
+            let errors = parse(&format!("{child}{raw}")).unwrap_err();
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert_eq!(errors[0].code, code, "{errors:?}");
+            let span = errors[0].primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(4, 7));
+            assert_eq!(span.end, LineColumn::new(4, 6usize.strict_add(raw.len())));
+        }
+    }
+
+    #[test]
     fn section_slots_name_their_heading_style() {
         let complete = SMALL.replace(
             "binds = \"flow\"",
@@ -1418,6 +1441,20 @@ region = { x = "124pt", y = "85pt", width = "686pt", height = "320pt" }
         let found = parse(child);
         assert!(found.is_ok());
         assert_eq!(found.unwrap(), parse(&standalone).unwrap());
+    }
+
+    #[test]
+    fn a_child_can_restore_the_default_block_gap_only_on_an_inherited_slot() {
+        let root = "schema = 1\nextends = \"plain\"\n";
+        for slot in ["comparison.slots.left", "blank.slots.body"] {
+            let reset = format!("{root}[masters.{slot}]\ngap = \"none\"");
+            assert_eq!(codes(&reset), vec![]);
+            assert_eq!(parse(&reset).unwrap(), parse(root).unwrap());
+        }
+        let fresh = format!("{root}[masters.blank.slots.added]\nbinds = \"flow\"\ngap = \"none\"");
+        assert_eq!(codes(&fresh), vec![Code::ThemeSchema]);
+        let direct = format!("{SMALL}\ngap = \"none\"");
+        assert_eq!(codes(&direct), vec![Code::ThemeValue]);
     }
 
     #[test]

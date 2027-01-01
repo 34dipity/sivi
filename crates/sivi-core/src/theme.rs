@@ -699,6 +699,8 @@ pub struct Slot {
     pub text: StyleName,
     /// The resolved style for a `##` heading in a section slot.
     pub heading_style: Option<StyleName>,
+    /// Extra space between blocks, defaulting to `typography.paragraph_gap`.
+    pub gap: Option<Measure>,
     pub valign: VerticalAlign,
     pub align: Option<Align>,
     /// Whether the slot lies in front with the content or behind it as a backdrop.
@@ -819,6 +821,14 @@ impl Theme {
             .map(|(_, style)| style)
     }
 
+    pub(crate) fn slot_size_and_spacing(&self, slot: &Slot) -> (Length, Length) {
+        self.text_style(&slot.text)
+            .map_or((Length::ZERO, Length::ZERO), |style| {
+                let gap = slot.gap.unwrap_or(self.typography.paragraph_gap);
+                (style.size, spacing(style.size, style.line_height, gap))
+            })
+    }
+
     /// Every family the theme sets text in, each once, in the order the theme names them.
     #[must_use]
     pub fn families(&self) -> Vec<&FamilyName> {
@@ -902,6 +912,7 @@ pub mod fixture {
             region: Rect::default(),
             text: style("body"),
             heading_style: None,
+            gap: None,
             valign: VerticalAlign::Top,
             align: None,
             layer: Layer::Front,

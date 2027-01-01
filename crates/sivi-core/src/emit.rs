@@ -549,19 +549,7 @@ impl Emitter<'_> {
         }
         let bounds: Rect = slot.region;
         let (width, height) = (bounds.size.width, bounds.size.height);
-        let (size, gap) =
-            self.theme
-                .text_style(&slot.text)
-                .map_or((Length::ZERO, Length::ZERO), |style| {
-                    (
-                        style.size,
-                        spacing(
-                            style.size,
-                            style.line_height,
-                            self.theme.typography.paragraph_gap,
-                        ),
-                    )
-                });
+        let (size, gap) = self.theme.slot_size_and_spacing(slot);
         let (parameter, layout) = if pictures == 0 {
             (
                 "",
@@ -1371,6 +1359,30 @@ mod tests {
                     ],
                 ),
             ],
+        }
+    }
+
+    #[test]
+    fn a_slot_adds_its_own_gap_to_the_leading_between_blocks_only() {
+        use crate::theme::Measure;
+        let mut theme = theme();
+        theme.text[0].1.line_height = Thousandths(1450);
+        for gap in [
+            Measure::Points(Length::from_millipoints(6000)),
+            Measure::Em(Thousandths(250)),
+        ] {
+            theme.masters.last_mut().unwrap().slots[1].gap = Some(gap);
+            let (_, emitted) = super::compose(&sample(), &theme).unwrap();
+            let source = emitted.source.as_str();
+            for part in [
+                "stack(dir: ttb, spacing: 16.800pt, ..parts)",
+                "stack(dir: ttb, spacing: 16.800pt, ..parts(h))",
+                "spacing: 19.200pt, tight: true",
+                "set par(leading: 10.800pt, justify: false); set align(center);",
+            ] {
+                assert!(source.contains(part));
+            }
+            assert!(source.contains("stack(dir: ttb, spacing: 25.200pt, ..parts)"));
         }
     }
 
