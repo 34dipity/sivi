@@ -35,6 +35,7 @@ pub mod geometry_rules;
 pub mod home_rules;
 pub mod image;
 pub mod ir;
+pub mod layout_rules;
 pub mod length;
 pub mod lints;
 pub mod mark_rules;

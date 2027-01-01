@@ -82,6 +82,17 @@ mod tests {
     use super::{Manifest, Obligation};
 
     #[test]
+    fn the_manifest_keeps_the_column_grid_proof() {
+        let manifest = super::load(&crate::root().unwrap()).unwrap();
+        assert!(manifest.obligation.iter().any(|entry| matches!(
+            entry,
+            Obligation::Kani { source, harnesses }
+                if source == "crates/sivi-core/src/layout_rules.rs"
+                && harnesses.iter().any(|proof| proof.name == "adjacent_columns_keep_the_gutter" && proof.covers == 3)
+        )));
+    }
+
+    #[test]
     fn the_manifest_keeps_the_section_and_follower_checks() {
         let manifest = super::load(&crate::root().unwrap());
         assert!(manifest.is_ok());
