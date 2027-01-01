@@ -301,13 +301,22 @@ impl Site<'_> {
                     .is_some_and(|b| matches!(b.body, BlockBody::Table(_)));
             let reach = if outer_table { table } else { marks };
             let drawn = Leaf::excess(&item.items, item.frame, reach);
-            let content = item.content;
-            let by = match content {
-                BlockContent::Whole
-                | BlockContent::Quote
-                | BlockContent::TableCell(_)
-                | BlockContent::ListItem(_) => drawn,
-                BlockContent::CodeLine(_) => drawn.max(item.frame.size.width.saturating_sub(room)),
+            let (by, content) = match item.content {
+                BlockContent::TableCell(_) => {
+                    let outside = overrun(item.frame, self.bounds).width;
+                    if outside > drawn {
+                        (outside, BlockContent::Whole)
+                    } else {
+                        (drawn, item.content)
+                    }
+                }
+                BlockContent::CodeLine(_) => (
+                    drawn.max(item.frame.size.width.saturating_sub(room)),
+                    item.content,
+                ),
+                BlockContent::Whole | BlockContent::Quote | BlockContent::ListItem(_) => {
+                    (drawn, item.content)
+                }
             };
             if fit(by, Length::ZERO, EPSILON) != Fit::Fits {
                 let known = widest.entry(part).or_insert(Excess { by, content });
@@ -1966,6 +1975,45 @@ mod tests {
             let outside = report(261);
             assert_eq!(outside.len(), 1);
             assert_eq!(outside[0].code, Code::HorizontalOverflow);
+        }
+    }
+
+    #[test]
+    fn a_gutter_can_push_an_empty_cell_past_the_slot_without_a_rule() {
+        let mut theme = theme();
+        theme.tables.rule_width = Some(Length::ZERO);
+        for slot in theme
+            .masters
+            .iter_mut()
+            .flat_map(|master| &mut master.slots)
+        {
+            slot.accepts = slot.accepts.with(BlockKind::Table);
+        }
+        let [body, _] = table_and_nested_list();
+        let span = Span::line(1, 8);
+        let deck = deck(vec![Block { body, span }]);
+        let examine = |by| {
+            let initial = measurement(vec![region(80_000)], Vec::new());
+            let (expected, mut measured) = layout(&theme, &deck, &initial);
+            let (cell, _) = expected
+                .find(SlideIndex(0), Held::Cell(RegionIndex(0), 0, 1))
+                .unwrap();
+            let frame = &mut measured.boxes[cell.0].frame;
+            frame.origin.x = mp(REGION_WIDTH.strict_add(by));
+            frame.size.width = Length::ZERO;
+            report_on(&theme, &deck, &measured)
+        };
+        assert_eq!(examine(10), Vec::<Diagnostic>::new());
+        for excess in [11, 160_000] {
+            let found = examine(excess);
+            assert_eq!(found.len(), 1, "{found:?}");
+            let error = &found[0];
+            assert_eq!(error.code, Code::HorizontalOverflow);
+            assert_eq!(error.primary.as_ref().unwrap().span, span);
+            assert!(
+                error.message.ends_with(&format!("{:#}", mp(excess))),
+                "{error:?}"
+            );
         }
     }
 
