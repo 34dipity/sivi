@@ -20,9 +20,45 @@ pub(crate) struct ChildTheme {
     #[serde(default)]
     pub(crate) typography: ChildTypography,
     #[serde(default)]
+    pub(crate) tables: ChildTables,
+    #[serde(default)]
     pub(crate) text: BTreeMap<String, ChildTextStyle>,
     #[serde(default)]
     pub(crate) masters: toml::Table,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChildTables {
+    text: Option<String>,
+    header_weight: Option<u16>,
+    rule: Option<String>,
+    padding: Option<String>,
+    gutter: Option<String>,
+    rule_width: Option<String>,
+}
+
+impl ChildTables {
+    pub(crate) fn apply_to(self, table: &mut TablesSection) {
+        if let Some(value) = self.text {
+            table.text = value;
+        }
+        if let Some(value) = self.header_weight {
+            table.header_weight = value;
+        }
+        if let Some(value) = self.rule {
+            table.rule = value;
+        }
+        if let Some(value) = self.padding {
+            table.padding = value;
+        }
+        if let Some(value) = self.gutter {
+            table.gutter = (value != "none").then_some(value);
+        }
+        if let Some(value) = self.rule_width {
+            table.rule_width = (value != "none").then_some(value);
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

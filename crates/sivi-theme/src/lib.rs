@@ -178,6 +178,7 @@ fn layers<'src>(
     let starts = LineStarts::new(base.text);
     let fonts = FontLocations::read(&file, &Locations::new(&starts, root.get_ref()));
     inherit_text(&mut file, &mut child, &source)?;
+    std::mem::take(&mut child.tables).apply_to(&mut file.tables);
     let fonts = fonts.inherited(
         base.name,
         lines.span(parent.span()),
@@ -2029,6 +2030,47 @@ field = 'date'
         }
         let errors = parse(&format!("{child}\n{palette}\nseed = \"#123456\"")).unwrap_err();
         assert_eq!(errors[0].code, Code::ThemeValue);
+    }
+
+    #[test]
+    fn a_child_inherits_table_fields_and_can_reset_the_gutter_and_rule_width() {
+        use sivi_core::span::Source;
+        let parent = parse(PLAIN).unwrap();
+        for (values, reset) in [
+            ("gutter = '0pt'\nrule_width = '0pt'", false),
+            ("gutter = 'none'\nrule_width = 'none'", true),
+        ] {
+            let child = format!("schema = 1\nextends = 'plain'\n[tables]\n{values}");
+            let mut rows = Vec::new();
+            let found = super::inspect(&child, Some(&mut rows));
+            assert!(found.is_ok());
+            let (actual, _) = found.unwrap();
+            let mut expected = parent.tables.clone();
+            if !reset {
+                expected.gutter = Some(sivi_core::length::Length::ZERO);
+                expected.rule_width = Some(sivi_core::length::Length::ZERO);
+            }
+            assert_eq!(actual.tables, expected);
+            for (i, field) in ["gutter", "rule_width"].into_iter().enumerate() {
+                let path = format!("tables.{field}");
+                let seen = rows
+                    .iter()
+                    .filter(|row| row.path == path)
+                    .map(|row| (row.span.source, row.span.start.line))
+                    .collect::<Vec<_>>();
+                if reset {
+                    assert_eq!(seen, []);
+                } else {
+                    assert_eq!(seen, [(Source::Theme, i.strict_add(4))]);
+                }
+            }
+        }
+        let child = "schema = 1\nextends = 'plain'\n[tables]\ntext = 'body'\nheader_weight = 400\nrule = 'ink'\npadding = '1pt'\n";
+        let changed = parse(child).unwrap().tables;
+        assert_eq!(changed.text.as_str(), "body");
+        assert_eq!(changed.rule.as_str(), "ink");
+        assert_eq!(changed.header_weight.value(), 400);
+        assert_eq!(changed.padding.millipoints(), 1000);
     }
 
     #[test]

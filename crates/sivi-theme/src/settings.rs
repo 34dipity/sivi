@@ -18,6 +18,11 @@ pub struct Setting {
 
 impl Setting {
     fn is_effective(&self, file: &crate::schema::ThemeFile) -> bool {
+        match self.path.as_str() {
+            "tables.gutter" => return file.tables.gutter.is_some(),
+            "tables.rule_width" => return file.tables.rule_width.is_some(),
+            _ => {}
+        }
         let Some((name, field)) = self
             .path
             .strip_prefix("text.")
