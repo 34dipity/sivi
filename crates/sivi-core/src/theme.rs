@@ -697,6 +697,8 @@ pub struct Slot {
     pub capacity: Capacity,
     pub region: Rect,
     pub text: StyleName,
+    /// The resolved style for a `##` heading in a section slot.
+    pub heading_style: Option<StyleName>,
     pub valign: VerticalAlign,
     pub align: Option<Align>,
     /// Whether the slot lies in front with the content or behind it as a backdrop.
@@ -899,6 +901,7 @@ pub mod fixture {
             capacity: Capacity::default(),
             region: Rect::default(),
             text: style("body"),
+            heading_style: None,
             valign: VerticalAlign::Top,
             align: None,
             layer: Layer::Front,

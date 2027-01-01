@@ -284,6 +284,15 @@ pub struct RegionSection {
     pub height: String,
 }
 
+/// Keep a section in the layout when its heading style has the wrong type.
+/// Dropping the slot would also report a gap in the section numbers.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum HeadingStyle {
+    Name(String),
+    Invalid(serde::de::IgnoredAny),
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlotSection {
@@ -296,6 +305,7 @@ pub struct SlotSection {
     pub follows: Option<String>,
     pub region: RegionSection,
     pub text: String,
+    pub heading_style: Option<HeadingStyle>,
     pub valign: Option<String>,
     pub align: Option<String>,
     pub max_blocks: Option<u32>,

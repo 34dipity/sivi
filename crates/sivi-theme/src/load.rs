@@ -3,10 +3,10 @@
 use crate::Locations;
 use crate::schema::DecorKind;
 use crate::schema::{
-    CodeSection, DecorSection, FontSection, FontSpec, ImageSection, InlineSection, ListsSection,
-    MarkSection, MarkerSection, MasterSection, PaletteSection, QuotesSection, RegionSection,
-    ScrimSection, ShadowSection, ShadowSpec, SlotSection, TablesSection, TextSection, ThemeFile,
-    TypographySection, UnderlineSection, UnderlineSpec,
+    CodeSection, DecorSection, FontSection, FontSpec, HeadingStyle, ImageSection, InlineSection,
+    ListsSection, MarkSection, MarkerSection, MasterSection, PaletteSection, QuotesSection,
+    RegionSection, ScrimSection, ShadowSection, ShadowSpec, SlotSection, TablesSection,
+    TextSection, ThemeFile, TypographySection, UnderlineSection, UnderlineSpec,
 };
 use crate::units::{self, Unit};
 use serde::de::{DeserializeOwned, IntoDeserializer};
@@ -1161,6 +1161,51 @@ fn backdrop_fault(loader: &mut Loader<'_>, path: &str, slot: &Slot) {
     );
 }
 
+fn slot_styles(
+    loader: &mut Loader<'_>,
+    path: &str,
+    binds: Option<Binding>,
+    section: &SlotSection,
+) -> (Option<StyleName>, Option<StyleName>) {
+    let text = loader.style_ref(&format!("{path}.text"), &section.text);
+    let field = format!("{path}.heading_style");
+    let heading = match (binds, section.heading_style.as_ref()) {
+        (_, Some(HeadingStyle::Invalid(_))) => {
+            loader.refuse(
+                &field,
+                Fault {
+                    code: Code::ThemeSchema,
+                    message: String::from("a heading style must be a string"),
+                    help: "name a style from the text table",
+                },
+            );
+            None
+        }
+        (Some(Binding::Section(_)), Some(HeadingStyle::Name(name))) => {
+            loader.style_ref(&field, name)
+        }
+        (Some(Binding::Section(_)), None) => loader
+            .styles
+            .iter()
+            .find(|name| name.as_str() == "heading")
+            .or(text.as_ref())
+            .cloned(),
+        (Some(_), Some(HeadingStyle::Name(_))) => {
+            loader.related(
+                &field,
+                &format!("{path}.binds"),
+                value(
+                    String::from("only a section slot can set a heading style"),
+                    "remove `heading_style` or bind a numbered section",
+                ),
+            );
+            None
+        }
+        (None, _) | (_, None) => None,
+    };
+    (text, heading)
+}
+
 fn slot(loader: &mut Loader<'_>, path: &str, name: &str, section: &SlotSection) -> Option<Slot> {
     let slot_name = loader.identifier(path, name);
     let binds = binding(loader, path, section);
@@ -1178,7 +1223,7 @@ fn slot(loader: &mut Loader<'_>, path: &str, name: &str, section: &SlotSection) 
             .map(Some)
     });
     let region = loader.region(&format!("{path}.region"), &section.region);
-    let text = loader.style_ref(&format!("{path}.text"), &section.text);
+    let (text, heading_style) = slot_styles(loader, path, binds, section);
     let valign = section
         .valign
         .as_ref()
@@ -1201,6 +1246,7 @@ fn slot(loader: &mut Loader<'_>, path: &str, name: &str, section: &SlotSection) 
         .with_max_blocks(section.max_blocks),
         region: region?,
         text: text?,
+        heading_style,
         valign: valign?,
         align: align?,
         layer: layer?,
