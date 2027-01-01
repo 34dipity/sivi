@@ -160,7 +160,10 @@ fn faint_text(theme: &Theme, paper: Color) -> Vec<Diagnostic> {
     for (name, style) in &theme.text {
         // A backdrop sets no text, so only the front slots read their style.
         let uses: Vec<(String, Ground<'_>)> = slots(theme)
-            .filter(|(_, _, slot)| slot.text == *name && slot.layer == Layer::Front)
+            .filter(|(_, _, slot)| {
+                slot.layer == Layer::Front
+                    && (slot.text == *name || slot.heading_style.as_ref() == Some(name))
+            })
             .map(|(path, master, slot)| {
                 let Some(backdrop) = backdrop_under(master, slot) else {
                     return (path, Ground::Paper);
@@ -344,6 +347,25 @@ mod tests {
         format!(
             "{themed}\n[masters.only.slots.backdrop]\nbinds = \"flow\"\naccepts = [\"image\"]\nlayer = \"back\"\nregion = {{ x = \"0pt\", y = \"0pt\", width = \"100%\", height = \"100%\" }}\ntext = \"body\"\nmax_blocks = 1\nimage = {{ fit = \"cover\"{scrim} }}\n"
         )
+    }
+
+    #[test]
+    fn a_section_heading_reads_against_the_scrim_behind_its_slot() {
+        let heading = "\n[text.label]\nfont = \"BIZ UDPGothic\"\nsize = \"20pt\"\nweight = 400\ncolor = \"ink\"\nline_height = 1.4\n";
+        let mut stacked = over_backdrop(", scrim = { color = \"ink\", opacity = 0.9 }", "#ffffff")
+            .replacen(
+                "binds = \"flow\"",
+                "binds = \"section\"\nsection = 1\nheading_style = \"label\"",
+                1,
+            );
+        stacked.push_str(heading);
+        let theme = crate::parse(&stacked).unwrap();
+        let found = lints(&theme);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].code, Code::LowContrast);
+        assert!(found[0].message.contains("over the scrim of `backdrop`"));
+        let pale = stacked.replace("heading_style = \"label\"", "heading_style = \"body\"");
+        assert_eq!(codes(&pale), Vec::<Code>::new());
     }
 
     #[test]
