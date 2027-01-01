@@ -150,7 +150,8 @@ title = "none"
 max_depth = "none"
 ```
 
-Removing a declaration that the parent lacks triggers [E0502](../diagnostics.md#e0502).
+A section slot inherits its [heading style](#section-headings) even when the parent uses the default.
+Removing any other declaration that the parent lacks triggers [E0502](../diagnostics.md#e0502).
 If two slots overlap after a change, the diagnostic can point to both the change and the inherited region.
 
 ## Units and names
@@ -334,6 +335,30 @@ The compiler rejects unknown keys.
 
 For each flow block, the [binder](../adr/slot-binding-grammar.md) prefers the first slot whose `follows` names the previous block's slot.
 If no follower exists or the follower refuses the block, the binder tries flow slots in declaration order.
+
+### Section headings
+
+Use `heading_style` on a section slot to choose the text style for its `##` heading.
+A child of `plain` can use `caption` for the left heading alone.
+The right heading keeps the style from `plain`.
+The `text` setting still controls the body of each section.
+
+```toml
+schema = 1
+extends = "plain"
+
+[masters.comparison.slots.left]
+heading_style = "caption"
+```
+
+By default, the heading uses `text.heading`.
+If the theme lacks `text.heading`, the slot's `text` style applies to the heading too.
+A child can set `heading_style = "none"` on an inherited section to restore the default.
+The [settings report](#tracing-a-setting) omits the implicit value.
+
+Only a section can use a heading style.
+A title, subtitle, or flow slot with a heading style triggers [E0503](../diagnostics.md#e0503).
+A reference to a style the theme lacks triggers [E0507](../diagnostics.md#e0507).
 
 ### Pictures and backdrops
 
