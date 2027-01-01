@@ -30,7 +30,7 @@ accent = "#173e72"
 
 Set `extends` before the first table to `plain`, `blank`, `editorial`, or `studio`.
 A path or an unknown name triggers [E0514](../diagnostics.md#e0514).
-A child theme accepts the optional `palette`, `colors`, `typography`, `text`, and `masters` tables alongside `schema` and `extends`.
+A child theme accepts the optional `palette`, `colors`, `typography`, `text`, `tables`, and `masters` tables alongside `schema` and `extends`.
 The child inherits any settings it leaves out.
 A [palette](#fonts-and-colors) in the child replaces the inherited colors for the roles it defines.
 A color under `colors` in the child takes precedence over both the palette and the parent.
@@ -186,7 +186,8 @@ In `code`, set `font`, `size`, `line_height`, `background`, `padding`, `highligh
 Set `tab_width` to an integer from 1 to 16 for the number of spaces per tab.
 For example, `tab_width = 17` triggers `E0503`.
 The optional `theme` names a [bundled scheme](#code-colors).
-Use `tables` for `text`, `header_weight`, `rule`, and `padding`, and `quotes` for `bar`, `bar_width`, and `indent`.
+Set `text`, `header_weight`, `rule`, and `padding` under [`tables`](#tables-and-quotations).
+Set `bar`, `bar_width`, and `indent` under `quotes`.
 The `fonts` array lists the `family`, `path`, and `sha256` of each font file beside the theme.
 Each master under `masters` declares one to eight slots in a `slots` table.
 The loader counts slots per master.
@@ -264,10 +265,29 @@ An `opacity` needs a `color` beside it, since the plain line takes the text colo
 
 Typst sizes table columns from the cell contents.
 The top and bottom insets of each cell equal `padding`.
-The gap between columns is twice `padding`.
+Set `gutter` in points for the horizontal gap between columns.
+The default is twice `padding`.
 The outer edges have no horizontal padding.
 The only border is a line in the color `rule` under each row.
 It crosses the gaps and stops at the last column, leaving any spare space to the right.
+Set `rule_width` in points to change the thickness from 0.5 pt.
+Use `rule_width = "0pt"` to omit the lines.
+
+A child theme inherits each field it leaves out.
+For example, the following theme brings the columns closer together and draws thicker rules.
+The top and bottom insets stay at 6 pt.
+
+```toml
+schema = 1
+extends = "plain"
+
+[tables]
+gutter = "3pt"
+rule_width = "1pt"
+```
+
+Use `gutter = "none"` or `rule_width = "none"` in a child to restore the default.
+The default gap follows the child's `padding` when the child changes it.
 
 When text exceeds its cell width by more than 0.010 pt, [E0402](../diagnostics.md#e0402) identifies the row with the largest excess.
 
