@@ -1267,13 +1267,13 @@ mod tests {
     #[test]
     fn ordered_lists_need_at_least_one_counting_symbol() {
         let declaration = "ordered = \"1.\"";
-        let line = PLAIN
+        let line = SMALL
             .lines()
             .position(|entry| entry == declaration)
             .unwrap()
             .strict_add(1);
         let with =
-            |pattern: &str| PLAIN.replacen(declaration, &format!("ordered = \"{pattern}\""), 1);
+            |pattern: &str| SMALL.replacen(declaration, &format!("ordered = \"{pattern}\""), 1);
         for invalid in ["", " ", "?", "0.", "2)", "数字", "②", "１．"] {
             let errors = parse(&with(invalid)).err().unwrap_or_default();
             assert_eq!(errors.len(), 1, "{invalid}");
@@ -1301,7 +1301,7 @@ mod tests {
             let theme = parse(&with(valid)).unwrap();
             assert_eq!(theme.lists.ordered, valid);
         }
-        let both = with("?").replace("bullets = [\"•\", \"–\", \"·\"]", "bullets = []");
+        let both = with("?").replace("bullets = [\"•\"]", "bullets = []");
         assert_eq!(codes(&both), [Code::ThemeValue, Code::ThemeValue]);
     }
 

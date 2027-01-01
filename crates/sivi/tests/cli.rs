@@ -650,6 +650,58 @@ fn a_ninth_slot_stops_the_theme_before_the_binder_sees_the_deck() {
 }
 
 #[test]
+fn the_theme_schema_and_typst_agree_on_list_numbering() {
+    use sivi_typst::{SiviWorld, compile};
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../docs/schema/theme-1.json")).unwrap();
+    let ordered = &schema["properties"]["lists"]["properties"]["ordered"];
+    assert_eq!(ordered["type"], "string");
+    let pattern = ordered["pattern"].as_str().unwrap_or_default();
+    let symbols = pattern
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or_default();
+    let distinct: std::collections::BTreeSet<_> = symbols.chars().collect();
+    assert_eq!(distinct.len(), 28);
+    assert_eq!(symbols.chars().count(), distinct.len());
+    let mut world = SiviWorld::new("", Vec::new(), Vec::new()).unwrap();
+    for c in symbols.chars().chain("02②１漢\u{3b2}?".chars()) {
+        let marker = format!("第{c}章");
+        let text =
+            sivi_theme::PLAIN.replacen("ordered = \"1.\"", &format!("ordered = \"{marker}\""), 1);
+        world.replace_source(&format!("#metadata(numbering(\"{marker}\", 1))"));
+        let accepted = symbols.contains(c);
+        assert_eq!(compile(&world).is_ok(), accepted, "{marker}");
+        assert_eq!(sivi_theme::parse(&text).is_ok(), accepted, "{marker}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let bad = sivi_theme::PLAIN.replacen("ordered = \"1.\"", "ordered = \"?\"", 1);
+    let file = dir.path().join("theme.toml");
+    let deck = dir.path().join("items.md");
+    let mut disk = sivi::publish::Disk::default();
+    sivi::publish::publish(&mut disk, &file, bad.as_bytes()).unwrap();
+    sivi::publish::publish(
+        &mut disk,
+        &deck,
+        b"---\nlang: en\ntitle: Ink\ndefault_master: blank\n---\n1. One\n2. Two\n",
+    )
+    .unwrap();
+    let run = sivi()
+        .arg("check")
+        .arg(deck)
+        .arg("--theme")
+        .arg(dir.path())
+        .args(["--format", "json"])
+        .assert()
+        .code(DIAGNOSTIC);
+    let report: serde_json::Value = serde_json::from_slice(&run.get_output().stdout).unwrap();
+    let errors = report["diagnostics"].as_array().unwrap();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0]["code"], "E0503");
+    assert_eq!(errors[0]["spans"][0]["file"], sivi::io::path_label(&file));
+}
+
+#[test]
 fn the_theme_schema_and_reader_agree_on_fonts_code_and_units() {
     use serde_json::{Value, json};
 
