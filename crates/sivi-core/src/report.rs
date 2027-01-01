@@ -546,6 +546,9 @@ impl<'a> Reporter<'a> {
             if master.name != site.master.name
                 && let Some(slot) = site.alternative(master)
                 && slot.region.size.height >= required
+                && (site.region.blocks().len() == 1
+                    || self.theme.slot_size_and_spacing(site.slot)
+                        == self.theme.slot_size_and_spacing(slot))
             {
                 found.push(format!(
                     "try master `{}` with slot `{}` ({:#} high){destination}",
@@ -2521,6 +2524,28 @@ mod tests {
                     .map(|(name, _)| String::from(name))
             })
             .collect()
+    }
+
+    #[test]
+    fn a_taller_slot_needs_the_same_spacing_for_stacked_blocks() {
+        use crate::theme::Measure;
+        let measured = measurement(vec![region(400_000)], Vec::new());
+        let suggested = |gap, blocks| {
+            let mut theme = theme();
+            let wide = theme
+                .masters
+                .iter_mut()
+                .find(|master| master.name.as_str() == "wide")
+                .unwrap();
+            wide.slots[0].gap = Some(Measure::Points(mp(gap)));
+            let found = report_on(&theme, &deck(blocks), &measured);
+            assert_eq!(found[0].code, Code::VerticalOverflow);
+            masters_suggested(&found[0].helps)
+        };
+        let pair = || vec![paragraph(1, "a"), paragraph(3, "b")];
+        assert_eq!(suggested(14_401, pair()), Vec::<String>::new());
+        assert_eq!(suggested(14_400, pair()), vec!["wide"]);
+        assert_eq!(suggested(14_401, vec![paragraph(1, "a")]), vec!["wide"]);
     }
 
     #[test]
