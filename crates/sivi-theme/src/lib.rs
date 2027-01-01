@@ -1576,6 +1576,39 @@ mod tests {
     }
 
     #[test]
+    fn a_bad_area_reference_names_the_offending_value() {
+        let base = "schema = 1\r\nextends = 'plain'\r\n[layout.areas.panel]\r\ncolumns = [1,12]\r\ny = '10pt'\r\nheight = '90pt'\r\n[masters.blank.slots.body]\r\n";
+        for (reference, token, code) in [
+            ("'absent'", "'absent'", Code::UndefinedReference),
+            (
+                "{ area = 'absent', columns = [4,5] }",
+                "'absent'",
+                Code::UndefinedReference,
+            ),
+            (
+                "{ area = 'panel', columns = [3,2] }",
+                "[3,2]",
+                Code::ThemeValue,
+            ),
+            (
+                "{ area = 'panel', columns = [1,13] }",
+                "[1,13]",
+                Code::ThemeValue,
+            ),
+        ] {
+            let line = format!("region = {reference}");
+            let errors = parse(&format!("{base}{line}")).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            let diagnostic = &errors[0];
+            assert_eq!(diagnostic.code, code);
+            let start = line.find(token).unwrap();
+            let span = diagnostic.primary.as_ref().unwrap().span;
+            assert_eq!(span.start, LineColumn::new(8, start.strict_add(1)));
+            assert_eq!(span.end, LineColumn::new(8, start.strict_add(token.len())));
+        }
+    }
+
+    #[test]
     fn a_child_changes_one_region_and_keeps_every_other_slot_setting() {
         let child = r#"schema = 1
 extends = "plain"
