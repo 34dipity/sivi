@@ -94,6 +94,102 @@ mod tests {
     use super::{ColumnGrid, Length};
 
     #[test]
+    fn spans_match_a_row_filled_one_column_at_a_time() {
+        use alloc::vec::Vec;
+        for count in 1_u32..=17 {
+            for room in count..=64 {
+                let gutter = 2_u32;
+                let margin = 3_u32;
+                let gaps = count.strict_sub(1).strict_mul(gutter);
+                let width = room.strict_add(gaps).strict_add(margin.strict_mul(2));
+                let grid = ColumnGrid::new(
+                    Length(i64::from(width)),
+                    Length(i64::from(margin)),
+                    count,
+                    Length(i64::from(gutter)),
+                )
+                .unwrap();
+                let mut available = room;
+                let mut cursor = margin;
+                let mut starts = Vec::new();
+                for last in 1..=count {
+                    starts.push(cursor);
+                    let left = count.strict_sub(last).strict_add(1);
+                    let take = available.div_ceil(left);
+                    available = available.strict_sub(take);
+                    cursor = cursor.strict_add(take);
+                    for (offset, start) in starts.iter().enumerate() {
+                        let first = u32::try_from(offset).unwrap().strict_add(1);
+                        let rect = grid.region([first, last], Length(5), Length(7)).unwrap();
+                        assert_eq!(rect.origin.x, Length(i64::from(*start)));
+                        assert_eq!(rect.right(), Some(Length(i64::from(cursor))));
+                        assert_eq!((rect.origin.y, rect.size.height), (Length(5), Length(7)));
+                    }
+                    cursor = cursor.strict_add(gutter);
+                }
+                assert_eq!(cursor.strict_sub(gutter).strict_add(margin), width);
+                assert_eq!(available, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_largest_margin_gap_and_column_count_do_not_wrap() {
+        let width = Length(i64::MAX);
+        let zero = Length::ZERO;
+        let margin = Length(i64::MAX.strict_div(2));
+        let grid = ColumnGrid::new(width, margin, 1, width).unwrap();
+        let cell = grid.region([1, 1], zero, width).unwrap();
+        assert_eq!(cell.origin.x, margin);
+        assert_eq!(cell.size.width, Length(1));
+        let limit = u32::MAX;
+        let row = ColumnGrid::new(width, zero, limit, Length(1)).unwrap();
+        assert_eq!(
+            row.region([limit, limit], zero, width).unwrap().right(),
+            Some(width)
+        );
+        assert_eq!(
+            row.region([1, limit], zero, width).unwrap().size.width,
+            width
+        );
+        for (inset, count, gutter) in [
+            (width, 1, zero),
+            (zero, 3, margin),
+            (zero, 3, width),
+            (zero, limit, width),
+            (zero, 0, zero),
+            (Length(-1), 2, zero),
+            (zero, 1, Length(-1)),
+        ] {
+            assert!(ColumnGrid::new(width, inset, count, gutter).is_none());
+        }
+    }
+
+    #[test]
+    fn rejects_column_bounds_outside_the_row_and_backwards_spans() {
+        assert_eq!(super::DEFAULT_COLUMNS, 12);
+        let grid = ColumnGrid::new(Length(3), Length::ZERO, 3, Length::ZERO).unwrap();
+        for pair in [
+            [0, 0],
+            [0, 1],
+            [1, 4],
+            [2, 1],
+            [3, 2],
+            [4, 4],
+            [3, u32::MAX],
+        ] {
+            assert_eq!(grid.region(pair, Length(8), Length(9)), None);
+        }
+        assert_eq!(
+            grid.region([1, 3], Length(8), Length(9))
+                .unwrap()
+                .size
+                .width,
+            Length(3)
+        );
+    }
+
+    #[test]
     fn rejects_a_grid_that_leaves_one_column_empty() {
         assert!(ColumnGrid::new(Length(10), Length(2), 3, Length(2)).is_none());
     }
