@@ -117,6 +117,16 @@ pub struct LayoutSection {
     pub columns: Option<u32>,
     pub margin_x: Option<String>,
     pub gutter: Option<String>,
+    #[serde(default)]
+    pub areas: BTreeMap<String, AreaSection>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AreaSection {
+    pub columns: [u32; 2],
+    pub y: String,
+    pub height: String,
 }
 
 #[derive(Debug, Deserialize)]

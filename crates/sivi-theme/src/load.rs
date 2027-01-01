@@ -85,6 +85,8 @@ struct Loader<'src> {
     colors: Vec<StyleName>,
     styles: Vec<StyleName>,
     page: Size,
+    grid: Option<sivi_core::layout_rules::ColumnGrid>,
+    areas: BTreeMap<String, Option<Rect>>,
 }
 
 impl Loader<'_> {
@@ -1984,6 +1986,7 @@ pub(crate) fn build_at(
         loader.page = Size { width, height };
         if let Some(layout) = &file.layout {
             loader.read_grid(layout);
+            loader.read_areas(layout);
         }
     }
     let colors = all_colors(&mut loader, file, child, child_colors);

@@ -1480,6 +1480,28 @@ mod tests {
     }
 
     #[test]
+    fn a_named_area_must_fit_its_page_even_without_a_reference() {
+        for (columns, height, expected, key) in [
+            ("[0,2]", "80pt", Code::ThemeValue, "columns"),
+            ("[2,1]", "80pt", Code::ThemeValue, "columns"),
+            ("[2,13]", "80pt", Code::ThemeValue, "columns"),
+            ("[1,12]", "0pt", Code::ThemeValue, "height"),
+            ("[1,12]", "80.001pt", Code::RegionOutsidePage, "height"),
+        ] {
+            let src = format!(
+                "{SMALL}\n[layout.areas.panel]\ncolumns = {columns}\ny = \"20%\"\nheight = \"{height}\""
+            );
+            let errors = parse(&src).unwrap_err();
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, expected);
+            assert_eq!(
+                errors[0].notes,
+                [format!("at `layout.areas.panel.{key}` in the theme")]
+            );
+        }
+    }
+
+    #[test]
     fn a_child_changes_one_region_and_keeps_every_other_slot_setting() {
         let child = r#"schema = 1
 extends = "plain"
