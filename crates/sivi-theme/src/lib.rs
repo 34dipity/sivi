@@ -1463,6 +1463,23 @@ mod tests {
     }
 
     #[test]
+    fn every_column_needs_a_millipoint_after_the_margins_and_gutters() {
+        let with = |gap: &str| {
+            format!("{SMALL}\n[layout]\nmargin_x = \"40%\"\ncolumns = 3\ngutter = \"{gap}\"\n")
+        };
+        let bad = with("9.999pt");
+        let errors = parse(&bad).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, Code::ThemeValue);
+        assert_eq!(errors[0].notes, ["at `layout.gutter` in the theme"]);
+        assert_eq!(
+            errors[0].primary.as_ref().unwrap().span.start.line,
+            bad.lines().count()
+        );
+        assert_eq!(parse(&with("9.998pt")).unwrap(), parse(SMALL).unwrap());
+    }
+
+    #[test]
     fn a_child_changes_one_region_and_keeps_every_other_slot_setting() {
         let child = r#"schema = 1
 extends = "plain"

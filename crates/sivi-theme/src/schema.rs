@@ -111,12 +111,21 @@ pub(crate) struct ChildTypography {
     pub(crate) font: Option<FontSpec>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutSection {
+    pub columns: Option<u32>,
+    pub margin_x: Option<String>,
+    pub gutter: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThemeFile {
     pub schema: u32,
     pub theme: ThemeSection,
     pub page: PageSection,
+    pub layout: Option<LayoutSection>,
     /// The colors by name; a theme that grows a palette may leave this out and name the palette's roles.
     #[serde(default)]
     pub colors: BTreeMap<String, String>,

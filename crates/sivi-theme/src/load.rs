@@ -1,5 +1,7 @@
 //! The theme file read into the model, with every refused value named by its path in the file.
 
+mod areas;
+
 use crate::Locations;
 use crate::schema::DecorKind;
 use crate::schema::{
@@ -76,6 +78,7 @@ const UNIT_HELP: &str =
 const REGION_HELP: &str = "give the region a positive width and height";
 const INSIDE_HELP: &str = "keep the region inside the page size";
 
+#[derive(Default)]
 struct Loader<'src> {
     locations: Option<Locations<'src>>,
     diagnostics: Vec<Diagnostic>,
@@ -1972,16 +1975,16 @@ pub(crate) fn build_at(
 ) -> Result<Theme, Vec<Diagnostic>> {
     let mut loader = Loader {
         locations: at,
-        diagnostics: Vec::new(),
-        colors: Vec::new(),
-        styles: Vec::new(),
-        page: Size::default(),
+        ..Loader::default()
     };
     let name = loader.identifier("theme.name", &file.theme.name);
     let width = loader.points("page.width", &file.page.width);
     let height = loader.points("page.height", &file.page.height);
     if let (Some(width), Some(height)) = (width, height) {
         loader.page = Size { width, height };
+        if let Some(layout) = &file.layout {
+            loader.read_grid(layout);
+        }
     }
     let colors = all_colors(&mut loader, file, child, child_colors);
     for style_key in file.text.keys() {
