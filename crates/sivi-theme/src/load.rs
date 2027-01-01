@@ -2055,7 +2055,7 @@ pub(crate) fn build_at(
 
 #[cfg(test)]
 mod tests {
-    use super::{Code, Loader, Size, ThemeFile, build, master};
+    use super::{Code, Loader, ThemeFile, build, master};
 
     #[test]
     fn a_master_needs_at_least_one_resolved_slot() {
@@ -2063,13 +2063,7 @@ mod tests {
             ("[slots]", Code::NoMasterOrSlot),
             ("[slots.body]\nbinds = false", Code::ThemeSchema),
         ] {
-            let mut loader = Loader {
-                locations: None,
-                diagnostics: Vec::new(),
-                colors: Vec::new(),
-                styles: Vec::new(),
-                page: Size::default(),
-            };
+            let mut loader = Loader::default();
             let raw: toml::Value = toml::from_str(definition).unwrap();
             assert!(master(&mut loader, "page", &raw).is_none());
             assert_eq!(loader.diagnostics.len(), 1);
