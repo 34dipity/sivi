@@ -28,6 +28,13 @@ harnesses = [
 
 [[obligation]]
 verifier = "kani"
+source = "crates/sivi-core/src/layout_rules.rs"
+harnesses = [
+  { name = "adjacent_columns_keep_the_gutter", covers = 3, contract = "A row needs one millipoint per column, preserves both margins, and joins each adjacent pair across one gutter with unchanged outside edges and at most one millipoint of width difference", input_domain = "The default twelve columns, every width from 0 through 65535 millipoints, both horizontal margins equal from 0 through 255 millipoints, gutters from 0 through 255 millipoints, and every adjacent pair", bound = "Complete for these widths and counts, with native tests for other counts and signed limits" },
+]
+
+[[obligation]]
+verifier = "kani"
 source = "crates/sivi-core/src/escape_rules.rs"
 harnesses = [
   { name = "proofs::every_character_reads_back_from_its_spelling_without_a_raw_control_or_quote", covers = 4, contract = "escaped yields a nonempty spelling that decodes to the character, holds no control character, and holds a quote only as the escaped pair", input_domain = "every character", bound = "complete for one character" },
