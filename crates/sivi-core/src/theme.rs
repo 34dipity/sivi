@@ -821,6 +821,14 @@ impl Theme {
             .map(|(_, style)| style)
     }
 
+    pub(crate) fn slot_size_and_spacing(&self, slot: &Slot) -> (Length, Length) {
+        self.text_style(&slot.text)
+            .map_or((Length::ZERO, Length::ZERO), |style| {
+                let gap = slot.gap.unwrap_or(self.typography.paragraph_gap);
+                (style.size, spacing(style.size, style.line_height, gap))
+            })
+    }
+
     /// Every family the theme sets text in, each once, in the order the theme names them.
     #[must_use]
     pub fn families(&self) -> Vec<&FamilyName> {
